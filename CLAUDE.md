@@ -11,8 +11,9 @@ conventions. Start here, then read `docs/PLAN.md` (milestones, performance, deci
 
 M0 done, M1 nearly: the interpreter with the whole CGB plays into the first level (scripted input),
 saves, gives identical frame hashes run after run; Blargg's CPU and timing ROMs and `cgb-acid2` pass
-(`tools/test-roms`). `RC_TRACE=code` writes run traces to `traces/`. Next: M2, `recomp discover`
-(docs/PLAN.md, RESEARCH.md for banking and `rst $28`). The maintainer
+(`tools/test-roms`). `RC_TRACE=code` writes run traces to `traces/`. M2 in progress: `recomp discover`
+builds the code map from traces and bank summaries (no problems, no dynamic sites with the first trace);
+what remains is traces of a whole playthrough. Next: M3, lifting (docs/PLAN.md). The maintainer
 also wants the tiles as textures (M6b: packs, scaler, outline font).
 
 ```sh

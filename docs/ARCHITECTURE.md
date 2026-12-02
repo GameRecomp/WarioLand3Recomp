@@ -39,7 +39,7 @@ page and conventions. What differs:
 | Stage | Crate | Job |
 |-------|-------|-----|
 | identify | `rc-manifest`, `rc-gb` | Load `games/warioland3/game.toml`; match bytes by size and SHA-256; check the header (logo, checksums, MBC5, sizes) against what the manifest records. |
-| discover | `rc-discover` (M2) | The code map: functions and blocks by (bank, address). Recursive descent from `0x0100`, the `rst` and interrupt vectors and the manifest's seeds; the ROM bank as an abstract value; far calls and jump tables by hint; addresses from run traces. Coverage report per bank. |
+| discover | `rc-discover` | The code map by (bank, address). What the run traces executed first; then recursive descent from the reset, the vectors, the seeds and every entry found; in bank 0 the set of banks that can be mapped, from constant writes, the bank shadow variable and a summary per routine of the bank it leaves mapped; inline jump tables by hint. Unresolvable banks stay dynamic sites. Coverage report per bank, `codemap.json`. |
 | lift | `rc-sm83` → `rc-ir` (M3) | Decode each instruction (shared table with the interpreter) and express it as IR: 8/16-bit values, the flags apart, memory accesses with their known region, the cycle count. |
 | emit | `rc-emit-rust` (M3), `rc-emit-native` (M7), `rc-emit-wasm` (M8) | Rust for development builds; Cranelift machine code for the converter; WebAssembly for the browser. Deterministic. |
 | convert | `rc-convert`, `rc-web` (M7, M8) | Without a compiler: dump → identify → discover (manifest + seeds) → Cranelift → shell template + code blob (+ the dump in `data/`), or WebAssembly into the browser's storage. |

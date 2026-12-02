@@ -16,14 +16,18 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    intro and the first level, no banked code wrote the MBC. The bank in use is kept at `0xC5FF`. Its
    trampolines take the bank from a register or a variable (`00:3a22`: B; `00:0dbe`, `00:0ac9`: `0xC0AC`),
    save `0xC5FF`, switch, call, and restore: so code at `0x4000..0x8000` always runs in the bank it was
-   entered with, and which bank a trampoline enters is often known only at run time. **(open)**: the full
-   list of trampolines and where their banks come from.
+   entered with, and which bank a trampoline enters is often known only at run time. Not every routine
+   restores: `00:3f4e` maps bank `0x0C` (the sound engine's) and keeps the old bank in `0xD001`; the stubs at
+   `00:3f00..3f4b` call it (or `00:3f62`/`00:3f75`, which may instead return past their caller) and jump
+   into bank `0x0C`. The discovery summarises every bank-0 routine by the bank it leaves mapped.
 2. **Jump tables (answered in part).** `rst $28` (`00:0028`) is a jump table dispatcher: A is the index, the
    table of 16-bit addresses follows the `rst` inline; it pops the return address as the table's address
    and jumps with `jp hl`. The targets then return to the caller of the function that used `rst $28`. In
    the trace, `jp hl` runs at only three places, and no return goes anywhere but to its call (once frames
    the code popped itself are dropped). **(open)**: where each table ends.
-3. **Code in RAM (open).** The OAM DMA routine in HRAM is expected; anything else copied to WRAM and run there?
+3. **Code in RAM (answered in part).** A routine at `0xFF80` in HRAM is called from some 580 places, another at
+   `0xFFE8`; code also runs at `0xC200`, `0xC210` and `0xC800` in WRAM (353 RAM instructions executed in the
+   first trace). **(open)**: what each does, and whether a native stand-in pays off.
 4. **Hardware use (open).** Mid-scanline effects (palette, scroll or LCDC writes in mode 3), HBlank HDMA,
    double speed, the infrared port (`RP`, `0xFF56`), the joypad interrupt, `stop`. How does the game keep its
    day and night cycle without a clock (MBC5 has none)?
@@ -42,6 +46,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
   and B returns; the map's first level is "Out of the Woods".
 - A trace through the intro, the temple, the map and the start of the first level (12 600 frames) executed
   18 719 distinct instructions and found 501 function entries.
+
+- `recomp discover` with that trace: about 109 KB of code in 24 of the 128 banks (35 KB of it executed by
+  the trace), 2 469 entries, 123 inline tables, no dynamic sites, no problems; every instruction the trace
+  ran is in the map.
 
 ## Hardware accuracy
 

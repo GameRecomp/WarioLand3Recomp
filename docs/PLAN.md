@@ -71,7 +71,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 |----|-----------|--------|----------------|
 | M0 | Foundation | ✅ | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump; `recomp identify`/`info`; audit, hooks, CI; the shell opens an SDL3 window. |
 | M1 | Interpreter and hardware | 🔶 | The SM83 interpreter and the whole CGB (PPU, APU, timer, MBC5, DMA/HDMA, double speed) in the runtime; the test ROMs below pass; Wario Land 3 boots and plays its first level interpreted in the SDL3 window, with sound and saving. |
-| M2 | Find the code | ⬜ | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
+| M2 | Find the code | 🔶 | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
 | M3 | Lift and build | ⬜ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
@@ -140,18 +140,24 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M2 – Find the code
 
-- [ ] Recursive descent from `0x0100`, the `rst` vectors and the interrupt vectors, bank 0 and banked code
-      kept apart: a function is (bank, address)
-- [ ] The MBC5 bank register as an abstract value: constant writes to `0x2000..0x3000`, the game's bank switch
-      and far call routines (manifest hints: which registers carry bank and address), bank restored on return
-- [ ] Jump tables: `rst` dispatchers with an inline table, `jp hl` after a table read; data after calls
-      (inline arguments) where the game uses them
-- [ ] Run traces folded in (`recomp discover --trace traces/*.txt`); the seeds the manifest needs written out
-- [ ] Bank-0 code that calls banked addresses with the bank its caller left (callbacks) resolved by the
-      caller's bank at run time
-- [ ] Code executed from RAM identified (the OAM DMA routine in HRAM, anything copied to WRAM): the
-      interpreter keeps those, or a recognised routine gets a native stand-in
-- [ ] Coverage report per bank (code, data, unknown) and `codemap.json`, deterministic
+- [x] Recursive descent from `0x0100`, the vectors, the seeds and everything the traces saw, bank 0 and
+      banked code kept apart: code is keyed by (bank, address); executed instructions placed first, so a
+      path through data can never claim their bytes
+- [x] The mapped bank as a set of possible banks in bank-0 code: constant writes, the bank shadow variable
+      (manifest `bank_shadow`), and for every bank-0 routine a summary of the bank it leaves mapped
+      (its caller's, fixed ones or unknown; `push af`/`pop af` and the stack depth followed, so restoring
+      trampolines and returns past the caller come out right)
+- [x] Jump tables: dispatchers with an inline table (manifest `inline_tables`: `rst $28`), read until known
+      code, an impossible target or their first target; `jp hl` targets from the traces. No inline arguments
+      after calls (no return in the traces goes anywhere but to its call)
+- [x] Run traces folded in (`recomp discover --trace traces/*.txt`)
+- [x] Bank-0 code that calls banked addresses with the bank its caller left (callbacks): the caller's bank
+      is carried into it; sites with no known bank kept as dynamic (none left with the first trace)
+- [ ] Traces of a whole playthrough (by hand, `RC_TRACE=code`), and the seeds the manifest needs
+- [x] Code executed from RAM identified: transfers into RAM and RAM code the traces ran, listed
+- [ ] RAM routines: the interpreter runs them, or a recognised one gets a native stand-in
+- [x] Coverage report per bank (code found, code executed, entries, dynamic sites) and `codemap.json`,
+      deterministic (a test); every problem reported with where the path came from
 
 ### M3 – Lift and build
 
@@ -342,4 +348,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |
 | 2026-12-02 | **The guest on the main thread, paced in its VBlank**: the runtime calls `Host::frame` when the PPU enters VBlank; the platform shows the picture, reads input and waits there. No guest thread, no hand-over (TechnoMageRecomp needed one for Bevy's loop). |
 | 2026-12-02 | **Tiles as textures** (the maintainer's call: edit tiles, upscale them, draw text from an outline font): the PPU records each pixel's source tile as an option, and the platform draws the frame from SDL textures of the tiles in use (section "Tiles as textures"). Done with SDL's renderer (`SDL_RenderGeometry` on an atlas), no shaders. The scaler is our own (MIT, TechnoMageRecomp's), not xBRZ: xBRZ is GPL-3, the project MIT. Fonts are rasterised in Rust, not with SDL3_ttf, which would be a second C library. |
+| 2026-12-02 | **Discovery trusts the traces first, then bank summaries, never a guess about the bank**: what a trace executed is code for certain and placed before any walk; the bank in bank-0 code is a set of possible banks, carried from callers and changed by what each called routine is known to leave mapped (a summary per routine); where it is not known, the site stays dynamic (the lifted code will dispatch on the mapped bank there) rather than being guessed. A wrong static target would run the wrong bank's code; a dynamic one only costs a lookup. |
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |

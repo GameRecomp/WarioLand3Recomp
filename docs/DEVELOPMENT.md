@@ -37,7 +37,17 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo check --target wasm32-unknown-unknown -p rc-platform -p warioland3-web -p rc-web   # the browser side
 ```
 
-Planned (docs/PLAN.md): `recomp discover` (M2), `recomp lift` and the shards (M3),
+Discovery (M2): play with a trace, then build the code map from every trace you have:
+
+```sh
+RC_TRACE=code RC_TRACE_OUT=traces/world-n1.txt cargo run --release -p warioland3
+cargo run --release -p rc-cli -- discover --trace traces/world-n1.txt --trace traces/... "orig/Wario Land 3 (World) (En,Ja).gbc"
+```
+
+It prints the coverage per bank and the problems (overlapping code, illegal opcodes, each with where the
+path came from) and writes `generated/warioland3/codemap.json`. Traces stay local (`traces/`).
+
+Planned (docs/PLAN.md): `recomp lift` and the shards (M3),
 `recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
 
 ## Run options
