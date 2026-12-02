@@ -62,6 +62,30 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 | Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug` | pass |
 | `cgb-acid2` | pass, identical to the reference image pixel for pixel |
 | Blargg `cgb_sound` | 8 of 12: **(open)** 03 (trigger), 05 (sweep details), 09 (wave RAM read while playing), 12 (wave RAM write while playing) |
+| mooneye-test-suite (CGB's: no suffix, or `C`/`cgb`; MBC5 only) | 60 of 67. **(open)**: `oam_dma_start` (the bus conflicts while OAM DMA runs), `intr_2_mode0_timing_sprites` (mode 3's length with objects, to the dot); and five that test a CGB running a DMG cartridge (`unused_hwio-C`, `boot_div-cgb0`, `boot_div-cgbABCDE`, `boot_hwio-C`, `boot_regs-cgb`: compatibility mode, which the machine never enters) |
+
+What mooneye taught (2026-12-03), each now in the runtime:
+
+- **An access happens at the start of its machine cycle.** `cycles` already counts the cycle of a memory
+  access when the bus sees it; the hardware is caught up only to the cycle before, while interrupts are taken
+  at the end of the instruction. The PPU tests that poll STAT and the timer's `rapid_toggle` tell the two
+  apart; Blargg's timing tests and every other test agree either way.
+- **OAM DMA** takes a cycle to start and 160 to run; the CPU's OAM reads see 0xFF meanwhile and its writes are
+  lost, and a restart keeps OAM held through its own start. The instruction timing tests (`call`, `ret`,
+  `push`, `rst`, `jp`, `add sp`) measure with this; the bytes are still copied at once.
+- **Interrupt dispatch** picks the vector after pushing the return address's high byte and before the low
+  byte, so a push onto IE cancels it (`ie_push`).
+- **Mode 3 starts at dot 84** of a line (the CGB shows mode 0 for its first four dots, here mode 2), so mode 0
+  after 256 dots without objects or scrolling; **VBlank's mode-2 STAT interrupt** comes four dots before VBlank's
+  own; the **first line after switching the screen on** has no OAM search (mode 0 until mode 3); the **LY=LYC
+  bit** keeps its value while the screen is off. The CPU's **OAM accesses are refused in modes 2 and 3**.
+- **TIMA's reload** wins over a TIMA write in the same cycle, and a TMA write in that cycle is loaded too.
+- Not done **(open)**: VRAM refused in mode 3 (the lifted code maps VRAM straight; a wrong edge would drop
+  writes the game needs, so not before mode 3's length is exact with objects and the window); line 153's
+  LY quirk.
+- In the game: 51 of the recorded session's 18 400 frames change (two bursts where a coin springs from a
+  block another way: the game draws on DIV or LY for chance, read a cycle earlier now); interpreter and
+  lifted code stay identical.
 
 ## Measurements
 

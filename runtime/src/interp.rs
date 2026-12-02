@@ -277,10 +277,14 @@ pub fn interrupt(c: &mut Cpu, b: &mut Bus) -> bool {
     }
     idle(c);
     idle(c);
-    let pc = c.pc;
-    push(c, b, pc);
-    // The highest priority still pending after the push (the push may have changed IE).
+    let [lo, hi] = c.pc.to_le_bytes();
+    c.sp = c.sp.wrapping_sub(1);
+    write(c, b, c.sp, hi);
+    // The highest priority still pending after the high byte (which may have gone to IE); the
+    // low byte's write comes too late to change it.
     let pending = b.ie & b.iflag & 0x1f;
+    c.sp = c.sp.wrapping_sub(1);
+    write(c, b, c.sp, lo);
     idle(c);
     if pending == 0 {
         c.pc = 0;

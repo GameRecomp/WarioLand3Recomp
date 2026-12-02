@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 #
-# Fetches the public test ROMs into orig/test-roms/ (git-ignored, never committed) and checks
+# Fetches the public test ROMs (Blargg's, cgb-acid2, mooneye-test-suite) into orig/test-roms/ (git-ignored, never committed) and checks
 # them by SHA-256. Then: cargo test -p rc-runtime -- --ignored
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -30,4 +30,17 @@ for entry in "${roms[@]}"; do
     exit 1
   fi
 done
-echo "test-roms: ${#roms[@]} ROMs in $dir"
+# Gekkio's mooneye-test-suite, a published build (MIT), unpacked into $dir/mts.
+mts=mts-20240926-1737-443f6e1
+mts_sha=d9ab11a01351e0eb2dea485237027c4dd66c0528c707d21ff78604157b967837
+if [[ ! -d "$dir/mts/acceptance" ]]; then
+  curl -sfL -o "$dir/$mts.tar.xz.part" "https://gekkio.fi/files/mooneye-test-suite/$mts/$mts.tar.xz"
+  if ! echo "$mts_sha  $dir/$mts.tar.xz.part" | sha256sum -c --quiet; then
+    echo "test-roms: $mts.tar.xz does not match its pinned SHA-256" >&2
+    exit 1
+  fi
+  mkdir -p "$dir/mts"
+  tar -xJf "$dir/$mts.tar.xz.part" -C "$dir/mts" --strip-components=1
+  rm "$dir/$mts.tar.xz.part"
+fi
+echo "test-roms: ${#roms[@]} ROMs and mooneye-test-suite in $dir"

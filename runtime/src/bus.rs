@@ -61,6 +61,10 @@ pub struct Bus {
     rp: u8,
     undoc: [u8; 4],
     dma: u8,
+    /// OAM DMA's transfer: the CPU's OAM accesses at cycles in `dma_from < c <= dma_to` see 0xFF
+    /// and change nothing (the bytes themselves are copied at once).
+    dma_from: u64,
+    dma_to: u64,
     hdma_src: u16,
     hdma_dst: u16,
     /// Blocks of 16 bytes left in an HBlank HDMA, minus one; `None` when idle.
@@ -144,6 +148,8 @@ impl Bus {
             rp: 0,
             undoc: [0; 4],
             dma: 0xff,
+            dma_from: 0,
+            dma_to: 0,
             hdma_src: 0,
             hdma_dst: 0x8000,
             hdma_left: None,
@@ -219,6 +225,21 @@ impl Bus {
             cpu.write_page[i] = w.map_or(std::ptr::null_mut(), |o| self.ptr(o));
         }
         cpu.rom_bank = self.rom_bank;
+    }
+
+    /// Whether the CPU's OAM access in this cycle is shut out: by OAM DMA, or by the PPU reading
+    /// OAM (modes 2 and 3).
+    fn oam_locked(&mut self, cpu: &mut Cpu) -> bool {
+        if self.oam_dma_busy(cpu.cycles) {
+            return true;
+        }
+        self.sync(cpu);
+        self.ppu.oam_locked()
+    }
+
+    /// Whether OAM DMA holds OAM at cycle `c`.
+    fn oam_dma_busy(&self, c: u64) -> bool {
+        self.dma_from < c && c <= self.dma_to
     }
 
     /// A byte of memory as the CPU would read it, without side effects (DMA sources, debugging;
@@ -350,10 +371,22 @@ impl Bus {
     // ---- slow paths ----
 
     /// A read the page tables do not serve.
+    ///
+    /// An access happens at the start of its machine cycle, `cpu.cycles` already counting that
+    /// cycle: the hardware is seen as it was one cycle earlier, while interrupts are taken at the
+    /// end of the instruction (mooneye's PPU and timer timing tests tell the two apart).
     pub fn read_slow(&mut self, cpu: &mut Cpu, a: u16) -> u8 {
+        cpu.cycles -= 1;
+        let v = self.read_slow_at(cpu, a);
+        cpu.cycles += 1;
+        v
+    }
+
+    fn read_slow_at(&mut self, cpu: &mut Cpu, a: u16) -> u8 {
         match a {
             0xa000..=0xbfff => self.peek(a),
             0xf000..=0xfdff => self.peek(a),
+            0xfe00..=0xfe9f if self.oam_locked(cpu) => 0xff,
             0xfe00..=0xfe9f => self.ppu.oam[usize::from(a - 0xfe00)],
             0xfea0..=0xfeff => 0,
             0xff80..=0xfffe => self.hram[usize::from(a - 0xff80)],
@@ -365,7 +398,14 @@ impl Bus {
     }
 
     /// A write the page tables do not serve.
+    /// At the start of its machine cycle, as [`Bus::read_slow`].
     pub fn write_slow(&mut self, cpu: &mut Cpu, a: u16, v: u8) {
+        cpu.cycles -= 1;
+        self.write_slow_at(cpu, a, v);
+        cpu.cycles += 1;
+    }
+
+    fn write_slow_at(&mut self, cpu: &mut Cpu, a: u16, v: u8) {
         match a {
             0x0000..=0x1fff => {
                 let on = v & 0x0f == 0x0a;
@@ -400,6 +440,7 @@ impl Bus {
                 // SAFETY: inside WRAM bank n.
                 unsafe { *self.ptr(self.wram_off + n * 0x1000 + usize::from(a & 0xfff)) = v };
             }
+            0xfe00..=0xfe9f if self.oam_locked(cpu) => {}
             0xfe00..=0xfe9f => self.ppu.oam[usize::from(a - 0xfe00)] = v,
             0xfea0..=0xfeff => {}
             0xff80..=0xfffe => self.hram[usize::from(a - 0xff80)] = v,
@@ -449,13 +490,7 @@ impl Bus {
             0xff41 => self.ppu.stat(),
             0xff42 => self.ppu.scy,
             0xff43 => self.ppu.scx,
-            0xff44 => {
-                if self.ppu.on() {
-                    self.ppu.ly
-                } else {
-                    0
-                }
-            }
+            0xff44 => self.ppu.ly_read(),
             0xff45 => self.ppu.lyc,
             0xff46 => self.dma,
             0xff47 => self.ppu.bgp,
@@ -544,6 +579,13 @@ impl Bus {
             0xff45 => self.iflag |= self.ppu.write_lyc(v).irq,
             0xff46 => {
                 self.dma = v;
+                // One cycle to set up, then 160 to transfer; a DMA already running goes on
+                // through the new one's set-up cycle.
+                let at = cpu.cycles;
+                if !self.oam_dma_busy(at + 1) {
+                    self.dma_from = at + 1;
+                }
+                self.dma_to = at + 161;
                 let src = u16::from(v) << 8;
                 for i in 0..160u16 {
                     self.ppu.oam[usize::from(i)] = self.peek(src.wrapping_add(i));

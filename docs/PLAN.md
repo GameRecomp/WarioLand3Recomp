@@ -118,7 +118,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] `rc-hw::ppu`: modes and timing (mode 3 length by scroll and objects), STAT and LYC interrupts,
       BG/window/objects with CGB attributes and priorities, palettes (BCPS/BCPD/OCPS/OCPD), OPRI;
       a line drawn as mode 3 ends, writes inside mode 3 drawn from their place on; `cgb-acid2` pixel-exact
-- [ ] PPU details: the LY=153 quirk, mode 3's exact length with the window, VRAM/OAM blocked in modes 2–3
+- [x] PPU details from mooneye: mode 3 from dot 84, VBlank's early mode-2 STAT interrupt, the first line after
+      switching on, the LY=LYC bit kept while off, OAM refused in modes 2–3; accesses at the start of their
+      cycle (docs/RESEARCH.md)
+- [ ] PPU details still open: the LY=153 quirk, mode 3's exact length with objects and the window, VRAM
+      refused in mode 3
 - [x] OAM DMA (at once), general and HBlank HDMA (CPU stalled for its cycles)
 - [x] `timer` (closed form), joypad (and its interrupt), `serial` (no partner), KEY1, the undocumented
       `FF72..FF77`
@@ -127,7 +131,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Test ROMs (fetched by `tools/test-roms`, pinned by hash, never committed): Blargg's `cpu_instrs`,
       `instr_timing`, `mem_timing`, `halt_bug`, `cgb_sound`; `cgb-acid2`; as ignored tests
       (`cargo test -p rc-runtime -- --ignored`)
-- [ ] mooneye-test-suite (acceptance subset for CGB)
+- [x] mooneye-test-suite (fetched by `tools/test-roms`): 60 of the 67 for a CGB pass; the 7 open ones pinned
+      in the test with their reasons (5 are DMG compatibility mode, which the machine never enters)
 - [x] The game boots and runs its intro interpreted, in the SDL3 window with sound
 - [x] Through the intro, the temple and the map into the first level ("Out of the Woods") by scripted
       input: walking, jumping, scrolling, enemies; the game saves ("Save Complete")

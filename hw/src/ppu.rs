@@ -16,7 +16,7 @@ use crate::{DOTS_PER_FRAME, DOTS_PER_LINE, SCREEN_H, SCREEN_W};
 pub const IRQ_VBLANK: u8 = 1;
 pub const IRQ_STAT: u8 = 2;
 
-const MODE2_DOTS: u64 = 80;
+const MODE2_DOTS: u64 = 84;
 
 /// What a catch-up produced besides interrupts.
 #[derive(Debug, Default, Clone, Copy)]
@@ -36,6 +36,8 @@ pub struct Ppu {
     pub scy: u8,
     pub scx: u8,
     pub lyc: u8,
+    /// STAT's LY=LYC bit: compared while the screen is on, kept as it was while it is off.
+    coincidence: bool,
     pub wy: u8,
     pub wx: u8,
     /// DMG palettes: kept for reads only (CGB mode colours from palette RAM).
@@ -56,6 +58,10 @@ pub struct Ppu {
     line_start: u64,
     pub ly: u8,
     mode: u8,
+    /// The first line after the screen was switched on: no OAM search, mode 0 until mode 3.
+    first_line: bool,
+    /// Whether line 143's early STAT event (mode 2's source at VBlank, 4 dots before it) is done.
+    vblank_stat_done: bool,
     /// The STAT interrupt line (its rising edge raises the interrupt).
     stat_line: bool,
     /// Mode 3 of this line ends this many dots after the line's start.
@@ -93,6 +99,7 @@ impl Default for Ppu {
             scy: 0,
             scx: 0,
             lyc: 0,
+            coincidence: true,
             wy: 0,
             wx: 0,
             bgp: 0xfc,
@@ -109,6 +116,8 @@ impl Default for Ppu {
             line_start: 0,
             ly: 0,
             mode: 2,
+            vblank_stat_done: false,
+            first_line: false,
             stat_line: false,
             mode3_end: MODE2_DOTS + 172,
             drawn_x: 0,
@@ -183,20 +192,31 @@ impl Ppu {
     }
 
     pub fn stat(&self) -> u8 {
-        let coincidence = if self.on() && self.ly == self.lyc {
-            4
-        } else {
-            0
-        };
+        let coincidence = if self.coincidence { 4 } else { 0 };
         0x80 | self.stat_enable | coincidence | if self.on() { self.mode } else { 0 }
     }
 
-    fn compute_stat_line(&self) -> bool {
-        if !self.on() {
-            return false;
+    /// LY as the CPU reads it.
+    pub fn ly_read(&self) -> u8 {
+        if self.on() {
+            self.ly
+        } else {
+            0
         }
+    }
+
+    /// Whether the PPU holds OAM (modes 2 and 3).
+    pub fn oam_locked(&self) -> bool {
+        self.on() && matches!(self.mode, 2 | 3)
+    }
+
+    fn compute_stat_line(&self) -> bool {
         let e = self.stat_enable;
-        (e & 0x40 != 0 && self.ly == self.lyc)
+        if !self.on() {
+            // Only the kept comparison: the modes stand still.
+            return e & 0x40 != 0 && self.coincidence;
+        }
+        (e & 0x40 != 0 && self.coincidence)
             || (e & 0x08 != 0 && self.mode == 0)
             || (e & 0x10 != 0 && self.mode == 1)
             || (e & 0x20 != 0 && self.mode == 2)
@@ -204,6 +224,9 @@ impl Ppu {
 
     /// Re-evaluates the STAT line; a rising edge raises the interrupt.
     fn update_stat(&mut self, ev: &mut Events) {
+        if self.on() {
+            self.coincidence = self.ly == self.lyc;
+        }
         let line = self.compute_stat_line();
         if line && !self.stat_line {
             ev.irq |= IRQ_STAT;
@@ -217,11 +240,17 @@ impl Ppu {
         if !self.on() {
             return self.off_frame_at;
         }
+        if self.first_line {
+            return self.line_start + MODE2_DOTS;
+        }
         if self.ly < SCREEN_H as u8 && self.mode != 0 {
             if self.mode == 2 {
                 return self.line_start + MODE2_DOTS;
             }
             return self.line_start + self.mode3_end;
+        }
+        if self.ly == SCREEN_H as u8 - 1 && !self.vblank_stat_done {
+            return self.line_start + u64::from(DOTS_PER_LINE) - 4;
         }
         self.line_start + u64::from(DOTS_PER_LINE)
     }
@@ -256,6 +285,11 @@ impl Ppu {
     fn step(&mut self, vram: &Vram, ev: &mut Events) {
         let visible = self.ly < SCREEN_H as u8;
         match self.mode {
+            0 if self.first_line => {
+                self.first_line = false;
+                self.mode = 3;
+                self.start_line(vram);
+            }
             2 if visible => {
                 self.mode = 3;
                 self.start_line(vram);
@@ -268,8 +302,18 @@ impl Ppu {
                 self.mode = 0;
                 ev.hblanks += 1;
             }
+            0 if self.ly == SCREEN_H as u8 - 1 && !self.vblank_stat_done => {
+                // Mode 2's STAT source fires for VBlank too, a machine cycle before VBlank's own
+                // interrupt (the CGB's timing; mooneye's vblank_stat_intr-C).
+                self.vblank_stat_done = true;
+                if self.stat_enable & 0x20 != 0 && !self.stat_line {
+                    ev.irq |= IRQ_STAT;
+                }
+                return;
+            }
             _ => {
                 // The next line.
+                self.vblank_stat_done = false;
                 self.line_start = self.now;
                 self.ly += 1;
                 if self.ly == 154 {
@@ -285,10 +329,6 @@ impl Ppu {
                     self.mode = 1;
                     ev.irq |= IRQ_VBLANK;
                     ev.frame = true;
-                    // Mode 2's STAT source also fires at the start of VBlank.
-                    if self.stat_enable & 0x20 != 0 && !self.stat_line {
-                        ev.irq |= IRQ_STAT;
-                    }
                 }
             }
         }
@@ -304,7 +344,7 @@ impl Ppu {
         if was_on && !self.on() {
             self.ly = 0;
             self.mode = 0;
-            self.stat_line = false;
+            self.update_stat(&mut ev);
             self.off_frame_at = now + u64::from(DOTS_PER_FRAME);
             // The screen shows white while it is off.
             self.picture.fill(0x00ff_ffff);
@@ -316,8 +356,10 @@ impl Ppu {
             self.now = now;
             self.line_start = now;
             self.ly = 0;
-            self.mode = 2;
+            self.mode = 0;
+            self.first_line = true;
             self.window_line = 0;
+            self.vblank_stat_done = false;
             if let Some(t) = &mut self.tiles {
                 t.clear();
             }

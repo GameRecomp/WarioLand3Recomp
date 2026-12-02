@@ -18,6 +18,9 @@ pub struct Timer {
     /// TIMA overflowed at this clock: it reads 0 for one machine cycle, then TMA is loaded and
     /// the interrupt raised.
     reload_at: Option<u64>,
+    /// The clock of the last reload: writes in that machine cycle meet it (a TIMA write is lost,
+    /// a TMA write is loaded too).
+    reloaded_at: Option<u64>,
 }
 
 impl Default for Timer {
@@ -31,6 +34,7 @@ impl Default for Timer {
             tma: 0,
             tac: 0xf8,
             reload_at: None,
+            reloaded_at: None,
         }
     }
 }
@@ -67,6 +71,7 @@ impl Timer {
                     self.advance_counting(at + 4);
                     self.tima = self.tma;
                     self.reload_at = None;
+                    self.reloaded_at = Some(at + 4);
                     irq = true;
                     continue;
                 }
@@ -139,7 +144,16 @@ impl Timer {
         }
     }
 
+    /// Whether the reload happened in the machine cycle that ends now.
+    fn reloading_now(&self) -> bool {
+        self.reloaded_at == Some(self.now)
+    }
+
     pub fn write_tima(&mut self, v: u8) {
+        if self.reloading_now() {
+            // The reload wins.
+            return;
+        }
         // A write during the cycle of the overflow cancels the reload.
         self.reload_at = None;
         self.tima = v;
@@ -147,6 +161,9 @@ impl Timer {
 
     pub fn write_tma(&mut self, v: u8) {
         self.tma = v;
+        if self.reloading_now() {
+            self.tima = v;
+        }
     }
 
     pub fn write_tac(&mut self, v: u8) {
