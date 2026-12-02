@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! The SDL3 window: the picture as a streaming texture scaled by SDL's renderer (whichever GPU
-//! API it picks: Vulkan, Direct3D 12, Metal, OpenGL), the keyboard, and pacing to the Game Boy's
-//! frame rate, the sound as an audio stream. Gamepads, touch and rate control follow in M6
-//! (docs/PLAN.md).
+//! API it picks: Vulkan, Direct3D 12, Metal, OpenGL), keyboard, gamepads and touch, the sound as
+//! an audio stream, and pacing.
+//!
+//! Pacing: with vsync on and a display near 60 Hz the display's refresh paces the game (smooth,
+//! no tearing); otherwise the clock does, at 59.7275 frames a second. Either way the sound never
+//! runs dry or piles up: the stream's playback rate is nudged (at most one percent) by how much is
+//! queued, so the two clocks may differ.
 
-use crate::{button, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W};
+use crate::settings::{PadLayout, Touch};
+use crate::{
+    button, touch, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W,
+};
 use sdl3_sys::everything::*;
+use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -16,9 +24,20 @@ pub struct Window {
     texture: *mut SDL_Texture,
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
+    gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
+    /// Fingers on the screen: id to position in output pixels.
+    fingers: BTreeMap<SDL_FingerID, (f32, f32)>,
+    touch_seen: bool,
+    keys: [Vec<SDL_Scancode>; 9],
+    options: Options,
     fullscreen: bool,
     quit: bool,
     next: Instant,
+    /// Pacing by vsync (the display runs near 60 Hz).
+    vsync_paced: bool,
+    previous: Box<Picture>,
+    blended: Box<Picture>,
+    volume: f32,
 }
 
 fn error(what: &str) -> String {
@@ -27,16 +46,65 @@ fn error(what: &str) -> String {
     format!("{what}: {}", msg.to_string_lossy())
 }
 
+fn scancode(name: &str) -> SDL_Scancode {
+    let Ok(c) = CString::new(name) else {
+        return SDL_SCANCODE_UNKNOWN;
+    };
+    // SAFETY: a NUL-terminated name; SDL returns UNKNOWN for names it does not know.
+    unsafe { SDL_GetScancodeFromName(c.as_ptr()) }
+}
+
 impl Window {
     pub fn open(options: &Options) -> Result<Window, String> {
+        let set = &options.settings;
         let title = CString::new(options.title.as_str()).map_err(|e| e.to_string())?;
-        let scale = options.scale.max(1) as i32;
+        let scale = set.scale.max(1) as i32;
         // SAFETY: plain SDL calls in the documented order; every pointer is checked before use
         // and owned by the returned Window, which destroys them in Drop.
         unsafe {
             if !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) {
                 return Err(error("SDL_Init"));
             }
+            let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+            if set.fullscreen {
+                flags |= SDL_WINDOW_FULLSCREEN;
+            }
+            let window = SDL_CreateWindow(
+                title.as_ptr(),
+                SCREEN_W as i32 * scale,
+                SCREEN_H as i32 * scale,
+                flags,
+            );
+            if window.is_null() {
+                return Err(error("SDL_CreateWindow"));
+            }
+            let renderer = SDL_CreateRenderer(window, std::ptr::null());
+            if renderer.is_null() {
+                return Err(error("SDL_CreateRenderer"));
+            }
+            let texture = SDL_CreateTexture(
+                renderer,
+                SDL_PIXELFORMAT_XRGB8888,
+                SDL_TEXTUREACCESS_STREAMING,
+                SCREEN_W as i32,
+                SCREEN_H as i32,
+            );
+            if texture.is_null() {
+                return Err(error("SDL_CreateTexture"));
+            }
+            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+            // Vsync paces only where the display runs close to the Game Boy's 59.73 Hz.
+            let mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+            let refresh = if mode.is_null() {
+                0.0
+            } else {
+                (*mode).refresh_rate
+            };
+            let vsync_paced = set.vsync && (58.5..=61.5).contains(&refresh);
+            SDL_SetRenderVSync(renderer, i32::from(set.vsync));
+
             let mut audio = std::ptr::null_mut();
             if SDL_InitSubSystem(SDL_INIT_AUDIO) {
                 let spec = SDL_AudioSpec {
@@ -56,56 +124,64 @@ impl Window {
                     SDL_ResumeAudioStreamDevice(audio);
                 }
             }
-            let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-            if options.fullscreen {
-                flags |= SDL_WINDOW_FULLSCREEN;
-            }
-            let window = SDL_CreateWindow(
-                title.as_ptr(),
-                SCREEN_W as i32 * scale,
-                SCREEN_H as i32 * scale,
-                flags,
-            );
-            if window.is_null() {
-                return Err(error("SDL_CreateWindow"));
-            }
-            let renderer = SDL_CreateRenderer(window, std::ptr::null());
-            if renderer.is_null() {
-                return Err(error("SDL_CreateRenderer"));
-            }
-            let presentation = if options.integer_scale {
-                SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
-            } else {
-                SDL_LOGICAL_PRESENTATION_LETTERBOX
-            };
-            SDL_SetRenderLogicalPresentation(
-                renderer,
-                SCREEN_W as i32,
-                SCREEN_H as i32,
-                presentation,
-            );
-            // Pacing is ours (FRAME_NANOS): vsync only keeps the picture from tearing.
-            SDL_SetRenderVSync(renderer, i32::from(options.vsync));
-            let texture = SDL_CreateTexture(
-                renderer,
-                SDL_PIXELFORMAT_XRGB8888,
-                SDL_TEXTUREACCESS_STREAMING,
-                SCREEN_W as i32,
-                SCREEN_H as i32,
-            );
-            if texture.is_null() {
-                return Err(error("SDL_CreateTexture"));
-            }
-            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+            let keys = std::array::from_fn(|i| {
+                set.keys[i]
+                    .split(',')
+                    .map(|k| scancode(k.trim()))
+                    .filter(|&s| s != SDL_SCANCODE_UNKNOWN)
+                    .collect()
+            });
             Ok(Window {
                 window,
                 renderer,
                 texture,
                 audio,
-                fullscreen: options.fullscreen,
+                gamepads: Vec::new(),
+                fingers: BTreeMap::new(),
+                touch_seen: false,
+                keys,
+                options: options.clone(),
+                fullscreen: set.fullscreen,
                 quit: false,
                 next: Instant::now(),
+                vsync_paced,
+                previous: Box::new([0; SCREEN_W * SCREEN_H]),
+                blended: Box::new([0; SCREEN_W * SCREEN_H]),
+                volume: set.volume.min(100) as f32 / 100.0,
             })
+        }
+    }
+
+    fn output_size(&self) -> (f32, f32) {
+        let (mut w, mut h) = (0, 0);
+        // SAFETY: the renderer is alive; SDL writes the two ints.
+        unsafe { SDL_GetRenderOutputSize(self.renderer, &mut w, &mut h) };
+        (w.max(1) as f32, h.max(1) as f32)
+    }
+
+    /// Where the picture goes in the output: as large as fits with its proportions, or in whole
+    /// multiples.
+    fn picture_rect(&self) -> SDL_FRect {
+        let (w, h) = self.output_size();
+        let (pw, ph) = (SCREEN_W as f32, SCREEN_H as f32);
+        let mut s = (w / pw).min(h / ph);
+        if self.options.settings.integer_scale && s >= 1.0 {
+            s = s.floor();
+        }
+        let (dw, dh) = (pw * s, ph * s);
+        SDL_FRect {
+            x: ((w - dw) / 2.0).floor(),
+            y: ((h - dh) / 2.0).floor(),
+            w: dw,
+            h: dh,
+        }
+    }
+
+    fn touch_shown(&self) -> bool {
+        match self.options.settings.touch {
+            Touch::On => true,
+            Touch::Off => false,
+            Touch::Auto => self.touch_seen,
         }
     }
 
@@ -128,56 +204,194 @@ impl Window {
                         self.fullscreen = false;
                         SDL_SetWindowFullscreen(self.window, false);
                     }
+                } else if ty == SDL_EVENT_GAMEPAD_ADDED {
+                    let id = ev.gdevice.which;
+                    let pad = SDL_OpenGamepad(id);
+                    if !pad.is_null() {
+                        self.gamepads.push((id, pad));
+                    }
+                } else if ty == SDL_EVENT_GAMEPAD_REMOVED {
+                    let id = ev.gdevice.which;
+                    self.gamepads.retain(|&(i, p)| {
+                        if i == id {
+                            SDL_CloseGamepad(p);
+                        }
+                        i != id
+                    });
+                } else if ty == SDL_EVENT_FINGER_DOWN || ty == SDL_EVENT_FINGER_MOTION {
+                    self.touch_seen = true;
+                    let (w, h) = self.output_size();
+                    let f = ev.tfinger;
+                    self.fingers.insert(f.fingerID, (f.x * w, f.y * h));
+                } else if ty == SDL_EVENT_FINGER_UP || ty == SDL_EVENT_FINGER_CANCELED {
+                    self.fingers.remove(&ev.tfinger.fingerID);
+                } else if ty == SDL_EVENT_WINDOW_FOCUS_LOST {
+                    self.fingers.clear();
                 }
             }
         }
     }
 
-    fn buttons(&self) -> u8 {
-        const KEYS: [(SDL_Scancode, u8); 9] = [
-            (SDL_SCANCODE_RIGHT, button::RIGHT),
-            (SDL_SCANCODE_LEFT, button::LEFT),
-            (SDL_SCANCODE_UP, button::UP),
-            (SDL_SCANCODE_DOWN, button::DOWN),
-            (SDL_SCANCODE_X, button::A),
-            (SDL_SCANCODE_Z, button::B),
-            (SDL_SCANCODE_BACKSPACE, button::SELECT),
-            (SDL_SCANCODE_RSHIFT, button::SELECT),
-            (SDL_SCANCODE_RETURN, button::START),
-        ];
+    fn keyboard(&self) -> (u8, bool) {
         let mut n = 0;
         // SAFETY: SDL_GetKeyboardState returns an array of `n` bools that lives as long as SDL.
-        let keys = unsafe {
+        let state = unsafe {
             let p = SDL_GetKeyboardState(&mut n);
             std::slice::from_raw_parts(p, n as usize)
         };
-        let held = |sc: SDL_Scancode| keys.get(sc.0 as usize).copied().unwrap_or(false);
+        let held = |i: usize| {
+            self.keys[i]
+                .iter()
+                .any(|sc| state.get(sc.0 as usize).copied().unwrap_or(false))
+        };
+        const BITS: [u8; 8] = [
+            button::UP,
+            button::DOWN,
+            button::LEFT,
+            button::RIGHT,
+            button::A,
+            button::B,
+            button::START,
+            button::SELECT,
+        ];
         let mut b = 0;
-        for (sc, bit) in KEYS {
-            if held(sc) {
+        for (i, bit) in BITS.iter().enumerate() {
+            if held(i) {
                 b |= bit;
             }
         }
-        // Opposite directions cancel, as the cartridge never sees both on real hardware.
-        if b & (button::LEFT | button::RIGHT) == button::LEFT | button::RIGHT {
-            b &= !(button::LEFT | button::RIGHT);
-        }
-        if b & (button::UP | button::DOWN) == button::UP | button::DOWN {
-            b &= !(button::UP | button::DOWN);
-        }
-        b
+        (b, held(8))
     }
 
-    fn fast_forward(&self) -> bool {
-        let mut n = 0;
-        // SAFETY: as in `buttons`.
-        let keys = unsafe {
-            let p = SDL_GetKeyboardState(&mut n);
-            std::slice::from_raw_parts(p, n as usize)
+    fn gamepad(&self) -> (u8, bool) {
+        let (a, b) = match self.options.settings.gamepad {
+            PadLayout::Positional => (SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH),
+            PadLayout::Labels => (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST),
         };
-        keys.get(SDL_SCANCODE_TAB.0 as usize)
-            .copied()
-            .unwrap_or(false)
+        let mut out = 0;
+        let mut fast = false;
+        for &(_, p) in &self.gamepads {
+            // SAFETY: `p` is an open gamepad (closed and removed when it goes).
+            unsafe {
+                let on = |x: SDL_GamepadButton| SDL_GetGamepadButton(p, x);
+                let axis = |x: SDL_GamepadAxis| i32::from(SDL_GetGamepadAxis(p, x));
+                let (x, y) = (axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY));
+                const DEAD: i32 = 16000;
+                if on(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -DEAD {
+                    out |= button::UP;
+                }
+                if on(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > DEAD {
+                    out |= button::DOWN;
+                }
+                if on(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -DEAD {
+                    out |= button::LEFT;
+                }
+                if on(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > DEAD {
+                    out |= button::RIGHT;
+                }
+                if on(a) {
+                    out |= button::A;
+                }
+                // The left face button works as B too.
+                if on(b) || on(SDL_GAMEPAD_BUTTON_WEST) {
+                    out |= button::B;
+                }
+                if on(SDL_GAMEPAD_BUTTON_START) {
+                    out |= button::START;
+                }
+                if on(SDL_GAMEPAD_BUTTON_BACK) {
+                    out |= button::SELECT;
+                }
+                if axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > DEAD {
+                    fast = true;
+                }
+            }
+        }
+        (out, fast)
+    }
+
+    fn touch_buttons(&self) -> u8 {
+        if !self.touch_shown() {
+            return 0;
+        }
+        let (w, h) = self.output_size();
+        let controls = touch::layout(w, h);
+        self.fingers
+            .values()
+            .fold(0, |b, &(x, y)| b | touch::press(&controls, x, y))
+    }
+
+    /// The on-screen pad over the picture: translucent circles, the pressed ones brighter.
+    fn draw_touch(&self, pressed: u8) {
+        let (w, h) = self.output_size();
+        let mut vertices: Vec<SDL_Vertex> = Vec::new();
+        let mut circle = |x: f32, y: f32, r: f32, alpha: f32| {
+            const N: usize = 32;
+            let color = SDL_FColor {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: alpha,
+            };
+            let v = |x: f32, y: f32| SDL_Vertex {
+                position: SDL_FPoint { x, y },
+                color,
+                tex_coord: SDL_FPoint { x: 0.0, y: 0.0 },
+            };
+            for i in 0..N {
+                let a0 = i as f32 / N as f32 * std::f32::consts::TAU;
+                let a1 = (i + 1) as f32 / N as f32 * std::f32::consts::TAU;
+                vertices.push(v(x, y));
+                vertices.push(v(x + r * a0.cos(), y + r * a0.sin()));
+                vertices.push(v(x + r * a1.cos(), y + r * a1.sin()));
+            }
+        };
+        for c in touch::layout(w, h) {
+            let on = pressed & c.buttons != 0;
+            circle(c.x, c.y, c.r, if on { 0.45 } else { 0.22 });
+            if c.buttons == touch::PAD {
+                for (dx, dy, bit) in [
+                    (0.0, -0.6, button::UP),
+                    (0.0, 0.6, button::DOWN),
+                    (-0.6, 0.0, button::LEFT),
+                    (0.6, 0.0, button::RIGHT),
+                ] {
+                    let lit = pressed & bit != 0;
+                    circle(
+                        c.x + dx * c.r,
+                        c.y + dy * c.r,
+                        c.r * 0.22,
+                        if lit { 0.6 } else { 0.3 },
+                    );
+                }
+            }
+        }
+        // SAFETY: the vertices are plain data that live through the call.
+        unsafe {
+            SDL_RenderGeometry(
+                self.renderer,
+                std::ptr::null_mut(),
+                vertices.as_ptr(),
+                vertices.len() as i32,
+                std::ptr::null(),
+                0,
+            );
+        }
+    }
+
+    fn pace(&mut self, fast_forward: bool) {
+        if self.vsync_paced && !fast_forward {
+            // The present waited for the display.
+            self.next = Instant::now();
+            return;
+        }
+        let now = Instant::now();
+        self.next += Duration::from_nanos(FRAME_NANOS);
+        if fast_forward || self.next < now {
+            self.next = now;
+        } else {
+            std::thread::sleep(self.next - now);
+        }
     }
 }
 
@@ -186,13 +400,28 @@ impl Host for Window {
         if self.audio.is_null() || samples.is_empty() {
             return;
         }
+        let scaled: Vec<i16>;
+        let samples = if self.volume < 1.0 {
+            scaled = samples
+                .iter()
+                .map(|&s| (f32::from(s) * self.volume) as i16)
+                .collect();
+            &scaled[..]
+        } else {
+            samples
+        };
         // SAFETY: the stream is open; SDL copies the samples.
         unsafe {
-            // More than a tenth of a second queued (the pacing ran late): drop, rather than lag.
-            let limit = (AUDIO_RATE / 10 * 4) as i32;
-            if SDL_GetAudioStreamQueued(self.audio) > limit {
-                return;
+            let queued = SDL_GetAudioStreamQueued(self.audio);
+            // About three frames queued is the aim; far more (the program stalled): start over.
+            let bytes_per_frame = (AUDIO_RATE as f32 / 59.7275) * 4.0;
+            let target = 3.0 * bytes_per_frame;
+            if queued as f32 > 12.0 * bytes_per_frame {
+                SDL_ClearAudioStream(self.audio);
             }
+            let error = (queued as f32 - target) / target;
+            let ratio = 1.0 + (error * 0.01).clamp(-0.01, 0.01);
+            SDL_SetAudioStreamFrequencyRatio(self.audio, ratio);
             SDL_PutAudioStreamData(
                 self.audio,
                 samples.as_ptr().cast(),
@@ -202,36 +431,58 @@ impl Host for Window {
     }
 
     fn frame(&mut self, picture: &Picture) -> Input {
-        // SAFETY: the texture is SCREEN_W × SCREEN_H XRGB8888 and `picture` holds exactly that.
+        if self.options.settings.frame_blend {
+            for ((o, &a), &b) in self
+                .blended
+                .iter_mut()
+                .zip(picture.iter())
+                .zip(self.previous.iter())
+            {
+                *o = ((a & 0x00fe_fefe) >> 1) + ((b & 0x00fe_fefe) >> 1);
+            }
+            self.previous.copy_from_slice(picture);
+        }
+        let shown: &Picture = if self.options.settings.frame_blend {
+            &self.blended
+        } else {
+            picture
+        };
+        // SAFETY: the texture is SCREEN_W × SCREEN_H XRGB8888 and `shown` holds exactly that.
         unsafe {
             SDL_UpdateTexture(
                 self.texture,
                 std::ptr::null(),
-                picture.as_ptr().cast(),
+                shown.as_ptr().cast(),
                 (SCREEN_W * 4) as i32,
             );
-            SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
-            SDL_RenderClear(self.renderer);
-            SDL_RenderTexture(
-                self.renderer,
-                self.texture,
-                std::ptr::null(),
-                std::ptr::null(),
-            );
-            SDL_RenderPresent(self.renderer);
         }
         self.events();
-        let fast_forward = self.fast_forward();
-        // Pace to the Game Boy's frame rate; a late frame does not make the next one come sooner.
-        let now = Instant::now();
-        self.next += Duration::from_nanos(FRAME_NANOS);
-        if fast_forward || self.next < now {
-            self.next = now;
-        } else {
-            std::thread::sleep(self.next - now);
+        let (keys, key_fast) = self.keyboard();
+        let (pad, pad_fast) = self.gamepad();
+        let touched = self.touch_buttons();
+        let fast_forward = key_fast || pad_fast;
+        let dst = self.picture_rect();
+        // SAFETY: the renderer and texture are alive.
+        unsafe {
+            SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
+            SDL_RenderClear(self.renderer);
+            SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
+        }
+        if self.touch_shown() {
+            self.draw_touch(touched);
+        }
+        // SAFETY: as above.
+        unsafe { SDL_RenderPresent(self.renderer) };
+        self.pace(fast_forward);
+        let mut buttons = keys | pad | touched;
+        // Opposite directions cancel, as the cartridge never sees both on real hardware.
+        for pair in [button::LEFT | button::RIGHT, button::UP | button::DOWN] {
+            if buttons & pair == pair {
+                buttons &= !pair;
+            }
         }
         Input {
-            buttons: self.buttons(),
+            buttons,
             quit: self.quit,
             fast_forward,
         }
@@ -242,6 +493,9 @@ impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: the pointers were made in `open` and are destroyed once, in reverse order.
         unsafe {
+            for &(_, p) in &self.gamepads {
+                SDL_CloseGamepad(p);
+            }
             if !self.audio.is_null() {
                 SDL_DestroyAudioStream(self.audio);
             }

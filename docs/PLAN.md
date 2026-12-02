@@ -75,7 +75,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M3 | Lift and build | ✅ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
-| M6 | Platform | ⬜ | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
+| M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ⬜ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | ⬜ | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
@@ -200,15 +200,23 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M6 – Platform
 
-- [ ] Gamepads (SDL3 gamepad API: the mapping database, hot plug, Nintendo or Xbox layout), rumble not needed
-- [ ] Touch: a directional pad and A, B, Start, Select drawn over or beside the picture (Android, iOS, tablets)
-- [ ] Sound: an `SDL_AudioStream` at 48 kHz, fed after every frame; dynamic rate control (the resampling
-      ratio nudged by the queue's fill) so pacing by the display and sound never drift apart
-- [ ] Pacing: by vsync when the display runs near 60 Hz (rate control absorbs 59.73 against 60), else by the
-      clock; fast forward (Tab)
-- [ ] Picture options: scale (integer or fit), colour correction (the CGB LCD's curve, a 32768-entry table),
-      frame blending (for effects that flicker), kept in `WarioLand3Recomp.cfg` in the user directory
-- [ ] Key bindings in the settings file; a small overlay menu (open)
+- [x] Settings file `WarioLand3Recomp.cfg` in the user directory (`rc_platform::settings`): written with the
+      defaults and explanations on the first start; scale, full screen, integer scaling, vsync, colours,
+      frame blending, volume, gamepad layout, touch, key bindings; the command line over it
+- [x] Gamepads (SDL3's gamepad API and its mapping database, hot plug): d-pad and left stick, A and B by
+      position (as on the Game Boy) or by an Xbox pad's labels, Start, Select (Back), the right trigger
+      for fast forward
+- [x] Touch: a pad (eight directions) and A, B, Select, Start drawn translucent over the picture once a
+      finger touches the screen (`touch = auto`), or always, or never; the layout and hit test in
+      `rc_platform::touch` (tested), shared with the browser later
+- [x] Sound: the stream's playback rate follows the queue (three frames' worth, at most one percent off),
+      so pacing by the display and the Game Boy's clock never drift apart; volume
+- [x] Pacing by vsync when the display runs at 58.5 to 61.5 Hz, else by the clock; fast forward (Tab, the
+      right trigger)
+- [x] Picture: aspect-kept or whole multiples (the rectangle computed here, so overlays may use the bars),
+      colour correction (`colors = lcd`), frame blending
+- [ ] Gamepads, touch, vsync pacing and the sound's rate control tried by hand on devices (none here)
+- [ ] An in-game overlay menu for the settings (open: the file serves for now)
 - [ ] Windows, Linux, macOS checked by hand
 
 ### M6b – Tiles as textures

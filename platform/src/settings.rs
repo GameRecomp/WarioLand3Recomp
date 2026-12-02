@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: MIT
+//! `WarioLand3Recomp.cfg` in the user directory: `key = value` lines, `#` comments. Written with
+//! the defaults and their explanations when missing; unknown keys are kept as they are ignored.
+
+use std::path::Path;
+
+/// The settings file's name.
+pub const FILE: &str = "WarioLand3Recomp.cfg";
+
+/// How a gamepad's face buttons map to the Game Boy's A and B.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadLayout {
+    /// By position, as on the Game Boy: A is the right button, B the bottom one.
+    Positional,
+    /// By the letters an Xbox pad prints: A is the bottom button, B the right one.
+    Labels,
+}
+
+/// Whether the on-screen pad is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Touch {
+    /// When a finger touches the screen.
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Debug, Clone)]
+pub struct Settings {
+    pub scale: u32,
+    pub fullscreen: bool,
+    pub integer_scale: bool,
+    pub vsync: bool,
+    /// `raw` or `lcd`.
+    pub colors: String,
+    pub frame_blend: bool,
+    /// 0..=100.
+    pub volume: u32,
+    pub gamepad: PadLayout,
+    pub touch: Touch,
+    /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
+    pub keys: [String; 9],
+}
+
+pub const KEY_NAMES: [&str; 9] = [
+    "key_up",
+    "key_down",
+    "key_left",
+    "key_right",
+    "key_a",
+    "key_b",
+    "key_start",
+    "key_select",
+    "key_fast_forward",
+];
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            scale: 4,
+            fullscreen: false,
+            integer_scale: false,
+            vsync: true,
+            colors: "raw".into(),
+            frame_blend: false,
+            volume: 100,
+            gamepad: PadLayout::Positional,
+            touch: Touch::Auto,
+            keys: [
+                "Up",
+                "Down",
+                "Left",
+                "Right",
+                "X",
+                "Z",
+                "Return",
+                "Backspace",
+                "Tab",
+            ]
+            .map(String::from),
+        }
+    }
+}
+
+const TEMPLATE: &str = "\
+# Wario Land 3, recompiled: settings. One `key = value` a line; delete the file for the defaults.
+
+# The window's size as a multiple of 160x144, and full screen (Alt+Enter or F11 switch).
+scale = {scale}
+fullscreen = {fullscreen}
+# Whole multiples only: the sharpest pixels, black bars around them.
+integer_scale = {integer_scale}
+# Pace by the display when it runs near 60 Hz (smoothest); else by the clock.
+vsync = {vsync}
+# raw: the colours as the game stores them; lcd: closer to the Color Game Boy's screen.
+colors = {colors}
+# Blend each picture with the one before (effects that flicker look as on the screen of old).
+frame_blend = {frame_blend}
+# 0 to 100.
+volume = {volume}
+# positional: A is the right button, B the bottom one (as on the Game Boy);
+# labels: A and B as an Xbox pad prints them.
+gamepad = {gamepad}
+# The on-screen pad: auto (when the screen is touched), on, off.
+touch = {touch}
+# Keys, by SDL's names (Up, Return, Left Shift, A, ...).
+key_up = {key_up}
+key_down = {key_down}
+key_left = {key_left}
+key_right = {key_right}
+key_a = {key_a}
+key_b = {key_b}
+key_start = {key_start}
+key_select = {key_select}
+key_fast_forward = {key_fast_forward}
+";
+
+/// Stores `v` in `slot` when there is one; says whether there was.
+fn set<T>(slot: &mut T, v: Option<T>) -> bool {
+    match v {
+        Some(v) => {
+            *slot = v;
+            true
+        }
+        None => false,
+    }
+}
+
+impl Settings {
+    /// Reads `text`; unknown keys and bad values are reported and skipped.
+    pub fn parse(text: &str) -> (Settings, Vec<String>) {
+        let mut s = Settings::default();
+        let mut warnings = Vec::new();
+        for (n, line) in text.lines().enumerate() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                warnings.push(format!("line {}: no `=`", n + 1));
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim());
+            let flag = |v: &str| match v {
+                "true" | "on" | "1" | "yes" => Some(true),
+                "false" | "off" | "0" | "no" => Some(false),
+                _ => None,
+            };
+            let ok = match k {
+                "scale" => set(
+                    &mut s.scale,
+                    v.parse().ok().filter(|x| (1..=16).contains(x)),
+                ),
+                "fullscreen" => set(&mut s.fullscreen, flag(v)),
+                "integer_scale" => set(&mut s.integer_scale, flag(v)),
+                "vsync" => set(&mut s.vsync, flag(v)),
+                "colors" => set(
+                    &mut s.colors,
+                    ["raw", "lcd"].contains(&v).then(|| v.to_string()),
+                ),
+                "frame_blend" => set(&mut s.frame_blend, flag(v)),
+                "volume" => set(&mut s.volume, v.parse().ok().filter(|&x| x <= 100)),
+                "gamepad" => set(
+                    &mut s.gamepad,
+                    match v {
+                        "positional" => Some(PadLayout::Positional),
+                        "labels" => Some(PadLayout::Labels),
+                        _ => None,
+                    },
+                ),
+                "touch" => set(
+                    &mut s.touch,
+                    match v {
+                        "auto" => Some(Touch::Auto),
+                        "on" => Some(Touch::On),
+                        "off" => Some(Touch::Off),
+                        _ => None,
+                    },
+                ),
+                _ => match KEY_NAMES.iter().position(|&x| x == k) {
+                    Some(i) => set(&mut s.keys[i], (!v.is_empty()).then(|| v.to_string())),
+                    None => false,
+                },
+            };
+            if !ok {
+                warnings.push(format!("line {}: `{k} = {v}` not understood", n + 1));
+            }
+        }
+        (s, warnings)
+    }
+
+    /// The settings as the file writes them, with the explanations.
+    pub fn to_text(&self) -> String {
+        let b = |x: bool| if x { "true" } else { "false" };
+        let mut t = TEMPLATE
+            .replace("{scale}", &self.scale.to_string())
+            .replace("{fullscreen}", b(self.fullscreen))
+            .replace("{integer_scale}", b(self.integer_scale))
+            .replace("{vsync}", b(self.vsync))
+            .replace("{colors}", &self.colors)
+            .replace("{frame_blend}", b(self.frame_blend))
+            .replace("{volume}", &self.volume.to_string())
+            .replace(
+                "{gamepad}",
+                match self.gamepad {
+                    PadLayout::Positional => "positional",
+                    PadLayout::Labels => "labels",
+                },
+            )
+            .replace(
+                "{touch}",
+                match self.touch {
+                    Touch::Auto => "auto",
+                    Touch::On => "on",
+                    Touch::Off => "off",
+                },
+            );
+        for (i, name) in KEY_NAMES.iter().enumerate() {
+            t = t.replace(&format!("{{{name}}}"), &self.keys[i]);
+        }
+        t
+    }
+
+    /// The file in `dir`, written with the defaults when missing.
+    pub fn load(dir: &Path) -> Settings {
+        let path = dir.join(FILE);
+        match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                let (s, warnings) = Settings::parse(&text);
+                for w in warnings {
+                    eprintln!("{}: {w}", path.display());
+                }
+                s
+            }
+            Err(_) => {
+                let s = Settings::default();
+                let _ = std::fs::create_dir_all(dir);
+                let _ = std::fs::write(&path, s.to_text());
+                s
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_round_trip() {
+        let d = Settings::default();
+        let (s, w) = Settings::parse(&d.to_text());
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(s.to_text(), d.to_text());
+    }
+
+    #[test]
+    fn values_and_mistakes() {
+        let (s, w) = Settings::parse("scale = 6\ncolors = lcd # note\ngamepad = labels\nkey_a = Space\nnope = 1\nvolume = 400");
+        assert_eq!(s.scale, 6);
+        assert_eq!(s.colors, "lcd");
+        assert_eq!(s.gamepad, PadLayout::Labels);
+        assert_eq!(s.keys[4], "Space");
+        assert_eq!(w.len(), 2);
+    }
+}

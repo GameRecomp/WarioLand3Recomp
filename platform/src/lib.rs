@@ -15,6 +15,10 @@ pub mod sdl;
 
 pub mod null;
 pub mod png;
+pub mod settings;
+pub mod touch;
+
+pub use settings::Settings;
 
 /// The screen in pixels.
 pub const SCREEN_W: usize = 160;
@@ -50,23 +54,14 @@ pub struct Input {
 #[derive(Debug, Clone)]
 pub struct Options {
     pub title: String,
-    /// Window size as a multiple of 160×144.
-    pub scale: u32,
-    pub fullscreen: bool,
-    /// Keep the picture's pixels square and whole multiples (black bars as needed).
-    pub integer_scale: bool,
-    pub vsync: bool,
+    pub settings: Settings,
 }
 
 impl Default for Options {
     fn default() -> Options {
         Options {
             title: "Wario Land 3".into(),
-            scale: 4,
-            fullscreen: false,
-            integer_scale: false,
-            // Until M6's rate control, pacing is by the clock alone.
-            vsync: false,
+            settings: Settings::default(),
         }
     }
 }

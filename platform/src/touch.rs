@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+//! The on-screen pad: where its controls are for an output of a given size, and which buttons
+//! the fingers press. Independent of SDL, so it can be tested (and used by the browser's player).
+
+use crate::button;
+
+/// A control: a circle in output pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Control {
+    pub x: f32,
+    pub y: f32,
+    pub r: f32,
+    /// The buttons it presses (the pad: all four directions, decided by the angle).
+    pub buttons: u8,
+}
+
+pub const PAD: u8 = button::UP | button::DOWN | button::LEFT | button::RIGHT;
+
+/// The controls for an output of `w` × `h` pixels: the pad at the bottom left, A and B at the
+/// bottom right, Select and Start between them.
+pub fn layout(w: f32, h: f32) -> [Control; 5] {
+    let u = h.min(w) / 8.0;
+    [
+        Control {
+            x: 2.0 * u,
+            y: h - 2.2 * u,
+            r: 1.5 * u,
+            buttons: PAD,
+        },
+        Control {
+            x: w - 1.3 * u,
+            y: h - 3.0 * u,
+            r: 0.75 * u,
+            buttons: button::A,
+        },
+        Control {
+            x: w - 3.0 * u,
+            y: h - 1.8 * u,
+            r: 0.75 * u,
+            buttons: button::B,
+        },
+        Control {
+            x: w / 2.0 - 1.0 * u,
+            y: h - 0.6 * u,
+            r: 0.45 * u,
+            buttons: button::SELECT,
+        },
+        Control {
+            x: w / 2.0 + 1.0 * u,
+            y: h - 0.6 * u,
+            r: 0.45 * u,
+            buttons: button::START,
+        },
+    ]
+}
+
+/// The buttons a finger at (x, y) presses. The pad has eight directions; its radius is a little
+/// larger to the touch than drawn, so a thumb sliding off its rim keeps walking.
+pub fn press(controls: &[Control], x: f32, y: f32) -> u8 {
+    for c in controls {
+        let (dx, dy) = (x - c.x, y - c.y);
+        let d = (dx * dx + dy * dy).sqrt();
+        if c.buttons == PAD {
+            if d <= c.r * 1.4 && d >= c.r * 0.2 {
+                let a = dy.atan2(dx).to_degrees(); // 0 right, 90 down
+                let mut b = 0;
+                if (-67.5..=67.5).contains(&a) {
+                    b |= button::RIGHT;
+                }
+                if !(-112.5..=112.5).contains(&a) {
+                    b |= button::LEFT;
+                }
+                if (22.5..=157.5).contains(&a) {
+                    b |= button::DOWN;
+                }
+                if (-157.5..=-22.5).contains(&a) {
+                    b |= button::UP;
+                }
+                return b;
+            }
+        } else if d <= c.r * 1.2 {
+            return c.buttons;
+        }
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pad_has_eight_directions() {
+        let l = layout(1600.0, 900.0);
+        let p = l[0];
+        assert_eq!(press(&l, p.x + p.r * 0.8, p.y), button::RIGHT);
+        assert_eq!(press(&l, p.x, p.y - p.r * 0.8), button::UP);
+        let d = p.r * 0.6;
+        assert_eq!(press(&l, p.x + d, p.y + d), button::RIGHT | button::DOWN);
+        assert_eq!(press(&l, p.x, p.y), 0);
+        assert_eq!(press(&l, l[1].x, l[1].y), button::A);
+        assert_eq!(press(&l, 800.0, 100.0), 0);
+    }
+}

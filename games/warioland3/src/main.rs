@@ -39,7 +39,8 @@ USAGE:
     warioland3 [OPTIONS] [ROM]
 
 ROM is your cartridge image (.gbc); without it the program looks at $RC_ROM, then in orig/
-and data/ beside the program.
+and data/ beside the program. Settings: WarioLand3Recomp.cfg in the user directory (written with
+the defaults and explanations on the first start).
 
 OPTIONS:
     --headless        no window (scripted runs)
@@ -56,7 +57,10 @@ struct Args {
     frames: u64,
     check: bool,
     any_rom: bool,
-    options: Options,
+    /// Command-line options over the settings file: scale, full screen, integer scaling.
+    scale: Option<u32>,
+    fullscreen: bool,
+    integer_scale: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -69,7 +73,9 @@ fn parse_args() -> Result<Args, String> {
             .unwrap_or(0),
         check: false,
         any_rom: false,
-        options: Options::default(),
+        scale: None,
+        fullscreen: false,
+        integer_scale: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -81,9 +87,9 @@ fn parse_args() -> Result<Args, String> {
         match arg.as_str() {
             "--headless" => a.headless = true,
             "--frames" => a.frames = number("--frames")?,
-            "--scale" => a.options.scale = number("--scale")? as u32,
-            "--fullscreen" => a.options.fullscreen = true,
-            "--integer-scale" => a.options.integer_scale = true,
+            "--scale" => a.scale = Some(number("--scale")? as u32),
+            "--fullscreen" => a.fullscreen = true,
+            "--integer-scale" => a.integer_scale = true,
             "--check" => a.check = true,
             "--any-rom" => a.any_rom = true,
             "-h" | "--help" => {
@@ -191,7 +197,27 @@ fn run() -> Result<(), String> {
     if catalog.identify(&bytes).is_some() {
         register_lifted();
     }
-    let host = rc_platform::open(&args.options, args.headless)?;
+    // The settings file in the user directory (headless runs leave it alone and take the
+    // defaults), then the command line over it.
+    let mut settings = if args.headless {
+        rc_platform::Settings::default()
+    } else {
+        rc_platform::Settings::load(&rc_platform::user_dir())
+    };
+    if let Some(s) = args.scale {
+        settings.scale = s;
+    }
+    settings.fullscreen |= args.fullscreen;
+    settings.integer_scale |= args.integer_scale;
+    let colors = match settings.colors.as_str() {
+        "lcd" => rc_runtime::hw::color::Colors::Lcd,
+        _ => rc_runtime::hw::color::Colors::Raw,
+    };
+    let options = Options {
+        settings,
+        ..Options::default()
+    };
+    let host = rc_platform::open(&options, args.headless)?;
     // Headless runs keep the player's save untouched unless RC_USER_DIR says where to write.
     let battery: Box<dyn rc_runtime::Battery> =
         if args.headless && std::env::var_os("RC_USER_DIR").is_none() {
@@ -200,6 +226,7 @@ fn run() -> Result<(), String> {
             Box::new(SaveFile(rc_platform::user_dir().join("WarioLand3.sav")))
         };
     let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
+    machine.bus.ppu.set_colors(colors);
     let trace = std::env::var("RC_TRACE").unwrap_or_default();
     let trace: Vec<&str> = trace.split(',').collect();
     if trace.contains(&"pc") {

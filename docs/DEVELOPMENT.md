@@ -99,10 +99,16 @@ Planned: `RC_TRACE=io,fps`, `--bench N`, `--interp` (force the interpreter).
 `recomp disasm ROM BANK:ADDR [COUNT]` prints the code at an address. Disassembly is for looking only: never
 commit, paste or upload it (CONTRIBUTING.md).
 
-## Keys
+## Keys and settings
 
-Arrows: the pad · X: A · Z: B · Enter: Start · Backspace or right Shift: Select · Tab (held): fast forward ·
-Alt+Enter or F11: full screen · Escape: leave full screen.
+Arrows: the pad · X: A · Z: B · Enter: Start · Backspace: Select · Tab (held): fast forward ·
+Alt+Enter or F11: full screen · Escape: leave full screen. Gamepads: the d-pad or the left stick, the
+right face button A and the bottom one B (or by an Xbox pad's labels), Start, Back as Select, the right
+trigger for fast forward. A touch screen gets an on-screen pad.
+
+Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user
+directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
+first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
 
 ## Testing
 
