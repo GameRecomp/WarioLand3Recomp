@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-platform"
+description = "The host: window, picture, input, sound (SDL3), and a null backend for scripted runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["sdl"]
+# The SDL3 window. Without it only the null backend exists (CI's wasm check, headless tools).
+sdl = ["dep:sdl3-sys"]
+# SDL3 built from its source and linked statically (CI, the shell templates): nothing to install
+# beside the program. Without it the system's SDL3 is linked (development).
+sdl-static = ["sdl", "sdl3-sys/build-from-source-static"]
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+sdl3-sys = { workspace = true, optional = true }
+
+# SDL is called through its C API (each block with a `// SAFETY:` comment).
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

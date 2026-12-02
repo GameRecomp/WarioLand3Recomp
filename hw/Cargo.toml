@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-hw"
+description = "The Game Boy Color's hardware besides the CPU: PPU, APU, timer, joypad, DMA, serial"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

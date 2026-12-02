@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: MIT
+# One workspace for everything: the recompiler (recomp/), the runtime, the Game Boy Color
+# hardware, the platform layer (SDL3) and the game shell. Our code is Rust only (docs/PLAN.md).
+[workspace]
+resolver = "2"
+members = [
+  "recomp/crates/*",
+  "runtime",
+  "runtime/abi",
+  "hw",
+  "platform",
+  "games/warioland3",
+  "games/warioland3-web",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+publish = false
+
+[workspace.dependencies]
+rc-gb = { path = "recomp/crates/rc-gb" }
+rc-manifest = { path = "recomp/crates/rc-manifest" }
+rc-abi = { path = "runtime/abi" }
+rc-hw = { path = "hw" }
+rc-platform = { path = "platform", default-features = false }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+toml = "0.8"
+# SDL3 through its C API (sdl3-sys, a thin layer of our own in platform/src/sdl.rs). By default
+# the system's SDL3 is linked (development); rc-platform's feature `sdl-static` builds SDL3 from
+# source and links it statically (CI, the shell templates): decision log in docs/PLAN.md.
+# Crates join this list when a crate first depends on them (cargo warns about unused entries).
+sdl3-sys = "0.7"
+
+# The recompiler crates forbid unsafe code; the runtime and the platform layer, which need it
+# (the memory map, executable memory, SDL), set their own lints.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+debug = 1
+codegen-units = 16
+
+# What players get (the release workflow): no debug information, stripped, one codegen unit
+# and fat LTO, so the runtime's memory accessors inline into the lifted code (docs/PLAN.md, M5).
+[profile.dist]
+inherits = "release"
+debug = false
+strip = true
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+
+# The runtime and the hardware do per-access and per-pixel work: optimised even in dev builds,
+# or the game runs too slowly to test.
+[profile.dev.package.rc-runtime]
+opt-level = 2
+
+[profile.dev.package.rc-abi]
+opt-level = 2
+
+[profile.dev.package.rc-hw]
+opt-level = 2

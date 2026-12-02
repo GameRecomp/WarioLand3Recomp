@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "warioland3"
+description = "The Wario Land 3 shell: links the lifted code, the runtime and the platform into one program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["window"]
+# The SDL3 window (without it the program runs headless, as with --headless).
+window = ["rc-platform/sdl"]
+# SDL3 built from source and linked statically: CI and the shell templates.
+sdl-static = ["window", "rc-platform/sdl-static"]
+
+[[bin]]
+name = "warioland3"
+path = "src/main.rs"
+
+[dependencies]
+rc-gb.workspace = true
+rc-manifest.workspace = true
+rc-platform.workspace = true
+
+[lints]
+workspace = true

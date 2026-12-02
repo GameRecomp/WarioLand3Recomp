@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+# Manifest for Wario Land 3 (Nintendo, 2000, Game Boy Color).
+# Human-readable overview: docs/TARGETS.md. Only hashes and facts here, never game data.
+schema = 1
+
+[game]
+id = "warioland3"
+title = "Wario Land 3"
+title_ja = "Wario Land 3: Fushigi na Orgel"
+# File and folder names of the packages (WarioLand3.exe, WarioLand3.app, ...).
+stem = "WarioLand3"
+
+# One cartridge was sold everywhere: the ROM speaks English and Japanese and picks the language
+# itself (docs/RESEARCH.md). Pinned by hash: the converter refuses any other file.
+[[rom]]
+id = "world"
+name = "Wario Land 3 (World) (En,Ja)"
+languages = ["en", "ja"]
+size = 2097152
+sha256 = "b625ed03e7553cc29ebc4203d919838312fc9f9f85915f5d2eddfe14aec77406"
+sha1 = "bb7877309834441fd03adb7fa65738e5d5b2d7ba"
+crc32 = "480d0259"
+# What the header says (checked by `recomp identify` and a test).
+title = "WARIOLAND3"
+manufacturer = "AW8A"
+cart_type = 0x1b
+rom_banks = 128
+ram_size = 32768
+notes = """The No-Intro dump. CGB only (0xC0), MBC5 with 32 KiB battery-backed RAM, 2 MiB in 128 \
+banks of 16 KiB. Header and global checksums correct."""
+
+# Discovery (M2): seeds are code entry points the recursive descent cannot reach on its own,
+# as "bank:address" in hex; hints name routines whose arguments decide a call's target (far calls,
+# jump tables). Filled in from the analysis and from run traces (docs/DEVELOPMENT.md).
+[discover]
+seeds = []

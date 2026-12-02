@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+//! The host, behind a small API that names no SDL type (docs/ARCHITECTURE.md, "Platform").
+//!
+//! The runtime calls [`Host::frame`] once per emulated frame, from inside the guest's VBlank: it
+//! hands over the picture, gets the buttons back and is paced there. So the guest runs on the
+//! program's main thread with no hand-over between threads: SDL wants its window and events
+//! there, and a Game Boy frame costs far less than a display refresh.
+//!
+//! Backends: [`sdl`] (the window, natively on every system) and [`null`] (no window: scripted
+//! runs, tests, benchmarks). In the browser there is no SDL: `web/player.js` is the host there
+//! (docs/PLAN.md, decision log).
+
+#[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+pub mod sdl;
+
+pub mod null;
+
+/// The screen in pixels.
+pub const SCREEN_W: usize = 160;
+pub const SCREEN_H: usize = 144;
+
+/// One picture: `SCREEN_W × SCREEN_H` pixels as `0x00RRGGBB`.
+pub type Picture = [u32; SCREEN_W * SCREEN_H];
+
+/// The Game Boy's buttons, in the bit order of the joypad register's two halves.
+pub mod button {
+    pub const RIGHT: u8 = 1 << 0;
+    pub const LEFT: u8 = 1 << 1;
+    pub const UP: u8 = 1 << 2;
+    pub const DOWN: u8 = 1 << 3;
+    pub const A: u8 = 1 << 4;
+    pub const B: u8 = 1 << 5;
+    pub const SELECT: u8 = 1 << 6;
+    pub const START: u8 = 1 << 7;
+}
+
+/// What the host reports after a frame.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Input {
+    /// Held buttons ([`button`]).
+    pub buttons: u8,
+    /// The player closed the window (or the scripted run is over).
+    pub quit: bool,
+    /// Held: run as fast as possible (no pacing, sound skipped).
+    pub fast_forward: bool,
+}
+
+/// How the program starts.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub title: String,
+    /// Window size as a multiple of 160×144.
+    pub scale: u32,
+    pub fullscreen: bool,
+    /// Keep the picture's pixels square and whole multiples (black bars as needed).
+    pub integer_scale: bool,
+    pub vsync: bool,
+}
+
+impl Default for Options {
+    fn default() -> Options {
+        Options {
+            title: "Wario Land 3".into(),
+            scale: 4,
+            fullscreen: false,
+            integer_scale: false,
+            vsync: true,
+        }
+    }
+}
+
+/// A host the runtime drives.
+pub trait Host {
+    /// A finished picture: show it, pace to the Game Boy's ~59.73 frames a second and return the
+    /// input as it is now.
+    fn frame(&mut self, picture: &Picture) -> Input;
+
+    /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
+    fn audio(&mut self, _samples: &[i16]) {}
+}
+
+/// The window when it can be opened, else the null backend.
+pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> {
+    #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+    if !headless {
+        return Ok(Box::new(sdl::Window::open(options)?));
+    }
+    let _ = (options, headless);
+    Ok(Box::new(null::Null::default()))
+}
+
+/// Time between two Game Boy frames: 70224 dots at 4 194 304 Hz.
+pub const FRAME_NANOS: u64 = 70224 * 1_000_000_000 / 4_194_304;

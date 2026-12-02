@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-runtime"
+description = "The machine the lifted code runs on: bus, MBC5, scheduler, interrupts, dispatcher, SM83 interpreter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rc-abi.workspace = true
+rc-hw.workspace = true
+
+# Guest memory behind raw page pointers and executable memory for the converter's code blobs.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

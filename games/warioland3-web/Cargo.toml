@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "warioland3-web"
+description = "The browser player's runtime module (wasm32-unknown-unknown): the runtime and the hardware for web/player.js"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
