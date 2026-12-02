@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: MIT
 //! The SDL3 window: the picture as a streaming texture scaled by SDL's renderer (whichever GPU
 //! API it picks: Vulkan, Direct3D 12, Metal, OpenGL), the keyboard, and pacing to the Game Boy's
-//! frame rate. Gamepads, touch and sound follow in M6 (docs/PLAN.md).
+//! frame rate, the sound as an audio stream. Gamepads, touch and rate control follow in M6
+//! (docs/PLAN.md).
 
-use crate::{button, Host, Input, Options, Picture, FRAME_NANOS, SCREEN_H, SCREEN_W};
+use crate::{button, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W};
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub struct Window {
     window: *mut SDL_Window,
     renderer: *mut SDL_Renderer,
     texture: *mut SDL_Texture,
+    /// Null when no audio device could be opened: the game runs silently then.
+    audio: *mut SDL_AudioStream,
     fullscreen: bool,
     quit: bool,
     next: Instant,
@@ -32,6 +36,25 @@ impl Window {
         unsafe {
             if !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) {
                 return Err(error("SDL_Init"));
+            }
+            let mut audio = std::ptr::null_mut();
+            if SDL_InitSubSystem(SDL_INIT_AUDIO) {
+                let spec = SDL_AudioSpec {
+                    format: SDL_AUDIO_S16,
+                    channels: 2,
+                    freq: AUDIO_RATE as i32,
+                };
+                audio = SDL_OpenAudioDeviceStream(
+                    SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,
+                    &spec,
+                    None,
+                    std::ptr::null_mut(),
+                );
+                if audio.is_null() {
+                    eprintln!("{}", error("no sound: SDL_OpenAudioDeviceStream"));
+                } else {
+                    SDL_ResumeAudioStreamDevice(audio);
+                }
             }
             let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
             if options.fullscreen {
@@ -78,6 +101,7 @@ impl Window {
                 window,
                 renderer,
                 texture,
+                audio,
                 fullscreen: options.fullscreen,
                 quit: false,
                 next: Instant::now(),
@@ -158,6 +182,25 @@ impl Window {
 }
 
 impl Host for Window {
+    fn audio(&mut self, samples: &[i16]) {
+        if self.audio.is_null() || samples.is_empty() {
+            return;
+        }
+        // SAFETY: the stream is open; SDL copies the samples.
+        unsafe {
+            // More than a tenth of a second queued (the pacing ran late): drop, rather than lag.
+            let limit = (AUDIO_RATE / 10 * 4) as i32;
+            if SDL_GetAudioStreamQueued(self.audio) > limit {
+                return;
+            }
+            SDL_PutAudioStreamData(
+                self.audio,
+                samples.as_ptr().cast(),
+                (samples.len() * 2) as i32,
+            );
+        }
+    }
+
     fn frame(&mut self, picture: &Picture) -> Input {
         // SAFETY: the texture is SCREEN_W × SCREEN_H XRGB8888 and `picture` holds exactly that.
         unsafe {
@@ -199,10 +242,27 @@ impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: the pointers were made in `open` and are destroyed once, in reverse order.
         unsafe {
+            if !self.audio.is_null() {
+                SDL_DestroyAudioStream(self.audio);
+            }
             SDL_DestroyTexture(self.texture);
             SDL_DestroyRenderer(self.renderer);
             SDL_DestroyWindow(self.window);
             SDL_Quit();
         }
+    }
+}
+
+/// SDL's per-user directory for this program (created if missing).
+pub fn user_dir() -> Option<PathBuf> {
+    // SAFETY: SDL_GetPrefPath returns a NUL-terminated string to free with SDL_free, or null.
+    unsafe {
+        let p = SDL_GetPrefPath(c"GameRecomp".as_ptr(), c"WarioLand3Recomp".as_ptr());
+        if p.is_null() {
+            return None;
+        }
+        let path = PathBuf::from(CStr::from_ptr(p).to_string_lossy().into_owned());
+        SDL_free(p.cast());
+        Some(path)
     }
 }

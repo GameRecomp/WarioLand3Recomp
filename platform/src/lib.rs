@@ -14,6 +14,7 @@
 pub mod sdl;
 
 pub mod null;
+pub mod png;
 
 /// The screen in pixels.
 pub const SCREEN_W: usize = 160;
@@ -64,7 +65,8 @@ impl Default for Options {
             scale: 4,
             fullscreen: false,
             integer_scale: false,
-            vsync: true,
+            // Until M6's rate control, pacing is by the clock alone.
+            vsync: false,
         }
     }
 }
@@ -87,6 +89,22 @@ pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> 
     }
     let _ = (options, headless);
     Ok(Box::new(null::Null::default()))
+}
+
+/// The sample rate of [`Host::audio`].
+pub const AUDIO_RATE: u32 = 48_000;
+
+/// Where the program keeps saves and settings: `$RC_USER_DIR`, else the system's per-user
+/// directory for applications (SDL's preference path), else `user/` here.
+pub fn user_dir() -> std::path::PathBuf {
+    if let Some(d) = std::env::var_os("RC_USER_DIR") {
+        return d.into();
+    }
+    #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+    if let Some(d) = sdl::user_dir() {
+        return d;
+    }
+    std::path::PathBuf::from("user")
 }
 
 /// Time between two Game Boy frames: 70224 dots at 4 194 304 Hz.

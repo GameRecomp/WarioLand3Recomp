@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! `warioland3`: finds the player's cartridge image, checks it against the manifest and runs it.
 //!
-//! Until the runtime exists (docs/PLAN.md, M1) the program opens the window and shows a test
-//! picture, so the platform layer can be tried on every system.
+//! Until the lifted code exists (docs/PLAN.md, M3) the runtime's interpreter runs the game.
 
 use rc_manifest::Catalog;
-use rc_platform::{Options, Picture, SCREEN_H, SCREEN_W};
+use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -26,13 +25,15 @@ OPTIONS:
     --scale N         window size as a multiple of 160x144 (default 4)
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
-    --check           identify the ROM and stop";
+    --check           identify the ROM and stop
+    --any-rom         run a cartridge the manifest does not pin (test ROMs; development)";
 
 struct Args {
     rom: Option<PathBuf>,
     headless: bool,
     frames: u64,
     check: bool,
+    any_rom: bool,
     options: Options,
 }
 
@@ -45,6 +46,7 @@ fn parse_args() -> Result<Args, String> {
             .and_then(|s| s.parse().ok())
             .unwrap_or(0),
         check: false,
+        any_rom: false,
         options: Options::default(),
     };
     let mut it = std::env::args().skip(1);
@@ -61,6 +63,7 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => a.options.fullscreen = true,
             "--integer-scale" => a.options.integer_scale = true,
             "--check" => a.check = true,
+            "--any-rom" => a.any_rom = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -110,13 +113,23 @@ fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>
     Err("no cartridge image found: pass the path of your Wario Land 3 dump (.gbc)".into())
 }
 
-/// Until the runtime runs the game: vertical bars in the Color Game Boy's colours, moving.
-fn test_picture(picture: &mut Picture, frame: u64) {
-    const BARS: [u32; 4] = [0xe0f8d0, 0x88c070, 0x346856, 0x081820];
-    for y in 0..SCREEN_H {
-        for x in 0..SCREEN_W {
-            let bar = (x + frame as usize) / 40 % 4;
-            picture[y * SCREEN_W + x] = BARS[bar];
+/// Cartridge RAM in `<user dir>/WarioLand3.sav`: 32 KiB, the raw format other programs read too.
+struct SaveFile(PathBuf);
+
+impl rc_runtime::Battery for SaveFile {
+    fn load(&mut self) -> Option<Vec<u8>> {
+        std::fs::read(&self.0).ok()
+    }
+
+    fn save(&mut self, data: &[u8]) {
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Written beside and renamed, so a crash never leaves half a save.
+        let tmp = self.0.with_extension("sav.tmp");
+        let ok = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, &self.0));
+        if let Err(e) = ok {
+            eprintln!("warioland3: {}: {e}", self.0.display());
         }
     }
 }
@@ -125,31 +138,58 @@ fn run() -> Result<(), String> {
     let args = parse_args()?;
     let catalog = Catalog::from_texts(&[MANIFEST])?;
     let (path, bytes) = find_rom(args.rom, &catalog)?;
-    let hit = catalog.identify(&bytes).ok_or(format!(
-        "{}: not the Wario Land 3 dump this program runs (docs/TARGETS.md)",
-        path.display()
-    ))?;
-    let header = rc_gb::Header::parse(&bytes).map_err(|e| e.to_string())?;
-    let problems = header.problems(&bytes);
-    if !problems.is_empty() {
-        return Err(format!("{}: {}", path.display(), problems.join("; ")));
+    let header = rc_gb::Header::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    match catalog.identify(&bytes) {
+        Some(hit) => {
+            let problems = header.problems(&bytes);
+            if !problems.is_empty() {
+                return Err(format!("{}: {}", path.display(), problems.join("; ")));
+            }
+            eprintln!("warioland3: {} ({})", hit.rom.name, path.display());
+        }
+        None if args.any_rom => {
+            eprintln!(
+                "warioland3: {} ({}), not pinned",
+                header.title,
+                path.display()
+            );
+        }
+        None => {
+            return Err(format!(
+                "{}: not the Wario Land 3 dump this program runs (docs/TARGETS.md)",
+                path.display()
+            ))
+        }
     }
-    eprintln!("warioland3: {} ({})", hit.rom.name, path.display());
     if args.check {
         return Ok(());
     }
-    eprintln!("warioland3: the runtime is not written yet (docs/PLAN.md, M1): a test picture");
 
-    let mut host = rc_platform::open(&args.options, args.headless)?;
-    let mut picture: Box<Picture> = Box::new([0; SCREEN_W * SCREEN_H]);
-    let mut frame = 0u64;
-    loop {
-        test_picture(&mut picture, frame);
-        let input = host.frame(&picture);
-        frame += 1;
-        if input.quit || (args.frames != 0 && frame >= args.frames) {
-            break;
-        }
+    let host = rc_platform::open(&args.options, args.headless)?;
+    // Headless runs keep the player's save untouched unless RC_USER_DIR says where to write.
+    let battery: Box<dyn rc_runtime::Battery> =
+        if args.headless && std::env::var_os("RC_USER_DIR").is_none() {
+            Box::new(rc_runtime::NoBattery)
+        } else {
+            Box::new(SaveFile(rc_platform::user_dir().join("WarioLand3.sav")))
+        };
+    let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
+    let started = std::time::Instant::now();
+    if args.frames != 0 {
+        machine.run_interpreted_for(args.frames);
+    } else {
+        machine.run_interpreted();
+    }
+    if machine.bus.sram_dirty {
+        machine.save();
+    }
+    if args.headless {
+        let secs = started.elapsed().as_secs_f64();
+        eprintln!(
+            "warioland3: {} frames in {secs:.2} s ({:.0} frames a second)",
+            machine.frames,
+            machine.frames as f64 / secs
+        );
     }
     Ok(())
 }
