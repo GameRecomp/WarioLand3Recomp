@@ -13,7 +13,25 @@
 #![cfg(target_family = "wasm")]
 
 use rc_platform::{Host, Input, Picture};
-use rc_runtime::{Machine, NoBattery};
+use rc_runtime::{Battery, Machine};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set when the machine saves (by the same rules as natively: the game closes cartridge RAM
+/// after writing it, or a second passed since the last write); the page asks with
+/// [`wl3_sram_dirty`] and keeps [`wl3_sram`] in its storage.
+static SAVED: AtomicBool = AtomicBool::new(false);
+
+/// The page's battery: the cartridge RAM stays in the machine, saving only tells the page.
+struct PageBattery;
+
+impl Battery for PageBattery {
+    fn load(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    fn save(&mut self, _data: &[u8]) {
+        SAVED.store(true, Ordering::Relaxed);
+    }
+}
 use std::cell::RefCell;
 
 thread_local! {
@@ -74,7 +92,12 @@ pub extern "C" fn wl3_init(
     let Ok(header) = rc_gb::Header::parse(rom) else {
         return 1;
     };
-    let mut m = Machine::new(rom, header.ram_size, Box::new(WebHost), Box::new(NoBattery));
+    let mut m = Machine::new(
+        rom,
+        header.ram_size,
+        Box::new(WebHost),
+        Box::new(PageBattery),
+    );
     if sram_len > 0 {
         m.bus.load_sram(bytes(sram, sram_len));
     }
@@ -166,17 +189,8 @@ pub extern "C" fn wl3_sram_len() -> usize {
     MACHINE.with(|cell| cell.borrow().as_ref().map_or(0, |m| m.bus.sram().len()))
 }
 
-/// Whether the cartridge RAM was written since the last call (and the game is done with it).
+/// Whether the machine saved since the last call: then the page keeps [`wl3_sram`].
 #[no_mangle]
 pub extern "C" fn wl3_sram_dirty() -> u32 {
-    MACHINE.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        let Some(m) = cell.as_mut() else { return 0 };
-        let due = m.bus.sram_dirty && m.bus.save_due;
-        if due {
-            m.bus.sram_dirty = false;
-            m.bus.save_due = false;
-        }
-        u32::from(due)
-    })
+    u32::from(SAVED.swap(false, Ordering::Relaxed))
 }

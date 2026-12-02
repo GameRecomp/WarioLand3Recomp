@@ -5,7 +5,13 @@ const NAMES = {
   windows: 'Windows', 'windows-arm64': 'Windows (ARM64)', linux: 'Linux', 'linux-arm64': 'Linux (ARM64)',
   macos: 'macOS', android: 'Android', ios: 'iOS', web: 'Play in this browser',
 };
-const EXT = { linux: 'AppImage', 'linux-arm64': 'AppImage', android: 'apk', ios: 'ipa' };
+const EXT = { android: 'apk', ios: 'ipa' };
+// A Linux package is an AppImage when the template carries the AppImage runtime (an ELF program),
+// else a zip.
+const extension = (system, pkg) => {
+  if (pkg[0] === 0x7f && pkg[1] === 0x45 && pkg[2] === 0x4c && pkg[3] === 0x46) return 'AppImage';
+  return EXT[system] || 'zip';
+};
 
 const worker = new Worker(new URL('worker.js', import.meta.url), { type: 'module' });
 let next = 1;
@@ -73,8 +79,9 @@ async function convert(system) {
   const template = new Uint8Array(await res.arrayBuffer());
   status(`Compiling the game for ${NAMES[system]}…`);
   const pkg = await call('convert', { template, rom });
-  download(pkg, `WarioLand3-${system}.${EXT[system] || 'zip'}`);
-  status(`Done: WarioLand3-${system}.${EXT[system] || 'zip'}`);
+  const name = `WarioLand3-${system}.${extension(system, pkg)}`;
+  download(pkg, name);
+  status(`Done: ${name}`);
 }
 
 const platforms = await (await fetch('platforms.json')).json();

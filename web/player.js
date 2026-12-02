@@ -188,7 +188,24 @@ const screen = document.getElementById('screen').getContext('2d');
 const image = screen.createImageData(160, 144);
 let last = performance.now();
 let owed = 0;
+// Saving: one write at a time; a save asked for meanwhile follows it.
 let saving = false;
+let again = false;
+function keep() {
+  if (saving) {
+    again = true;
+    return;
+  }
+  saving = true;
+  const data = new Uint8Array(rt.memory.buffer, rt.wl3_sram(), rt.wl3_sram_len()).slice();
+  writeFile('WarioLand3.sav', data).finally(() => {
+    saving = false;
+    if (again) {
+      again = false;
+      keep();
+    }
+  });
+}
 function frame(now) {
   owed += now - last;
   last = now;
@@ -218,11 +235,7 @@ function frame(now) {
     const pic = rt.wl3_picture();
     image.data.set(new Uint8Array(rt.memory.buffer, pic, 160 * 144 * 4));
     screen.putImageData(image, 0, 0);
-    if (!saving && rt.wl3_sram_dirty()) {
-      saving = true;
-      const data = new Uint8Array(rt.memory.buffer, rt.wl3_sram(), rt.wl3_sram_len()).slice();
-      writeFile('WarioLand3.sav', data).finally(() => { saving = false; });
-    }
+    if (rt.wl3_sram_dirty()) keep();
   }
   drawTouch(pressed);
   requestAnimationFrame(frame);
