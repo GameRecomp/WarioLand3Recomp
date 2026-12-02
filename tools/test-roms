@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+#
+# Fetches the public test ROMs into orig/test-roms/ (git-ignored, never committed) and checks
+# them by SHA-256. Then: cargo test -p rc-runtime -- --ignored
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+dir=orig/test-roms
+mkdir -p "$dir"
+
+blargg=https://raw.githubusercontent.com/retrio/gb-test-roms/master
+roms=(
+  "cpu_instrs.gb $blargg/cpu_instrs/cpu_instrs.gb 8c5e12f41e0ba5bbca796944f92ffe6de28809198682c4332e38d1b3cf56fcf2"
+  "instr_timing.gb $blargg/instr_timing/instr_timing.gb 646067b3d6c79fda810e9c3f1cb7c0efd5abb0a7ac06437c54e65720c15d9925"
+  "mem_timing.gb $blargg/mem_timing/mem_timing.gb 791cb418fd054b482a6ada5017e2405b96c2373a0f3914c6b23afeee76fa98ce"
+  "halt_bug.gb $blargg/halt_bug.gb ddebfb81f992132954a5580e16cfb97346a4e061c762634d7701328e23fea7c6"
+  "cgb_sound.gb $blargg/cgb_sound/cgb_sound.gb de2101eb718a2bf5f778df76e73a63f4598d9b471559f9a85adc26efa692053b"
+  "cgb-acid2.gbc https://github.com/mattcurrie/cgb-acid2/releases/download/v1.1/cgb-acid2.gbc 197fb0bcec544f0400527fc707e0a94f55435974986e6986b424ace5de81720e"
+)
+
+for entry in "${roms[@]}"; do
+  read -r name url sha <<<"$entry"
+  file="$dir/$name"
+  if [[ ! -f "$file" ]]; then
+    curl -sfL -o "$file.part" "$url"
+    mv "$file.part" "$file"
+  fi
+  if ! echo "$sha  $file" | sha256sum -c --quiet; then
+    echo "test-roms: $file does not match its pinned SHA-256" >&2
+    exit 1
+  fi
+done
+echo "test-roms: ${#roms[@]} ROMs in $dir"
