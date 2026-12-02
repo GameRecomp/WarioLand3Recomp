@@ -9,9 +9,10 @@ conventions. Start here, then read `docs/PLAN.md` (milestones, performance, deci
 
 ## State (2026-12-02)
 
-M0 done. M1 in progress: the SM83 interpreter, the bus with MBC5, the PPU, APU and timer run the game's intro
-interpreted in the SDL3 window with sound; Blargg's CPU and timing ROMs and `cgb-acid2` pass
-(`tools/test-roms`). Next: the first level by hand, `recomp trace`, then M2 (docs/PLAN.md). The maintainer
+M0 done, M1 nearly: the interpreter with the whole CGB plays into the first level (scripted input),
+saves, gives identical frame hashes run after run; Blargg's CPU and timing ROMs and `cgb-acid2` pass
+(`tools/test-roms`). `RC_TRACE=code` writes run traces to `traces/`. Next: M2, `recomp discover`
+(docs/PLAN.md, RESEARCH.md for banking and `rst $28`). The maintainer
 also wants the tiles as textures (M6b: packs, scaler, outline font).
 
 ```sh

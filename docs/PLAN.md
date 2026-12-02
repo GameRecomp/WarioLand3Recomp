@@ -105,7 +105,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M1 – Interpreter and hardware
 
-- [ ] `rc-sm83::decode`: the 512 opcodes (with `CB`), lengths, operands, cycle counts; shared with discovery
+- [x] `rc-sm83::decode`: the 512 opcodes (with `CB`), lengths, operands, cycle counts, control flow;
+      shared with discovery, checked against the interpreter's table; `recomp disasm` for looking
 - [x] `rc-runtime::interp`: the SM83 by machine cycle where it matters (memory accesses at their cycle in the
       instruction), `halt` (and its bug), `stop` (speed switch), `ei` delay, `daa`; its cycle table checked
       against it
@@ -128,11 +129,14 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (`cargo test -p rc-runtime -- --ignored`)
 - [ ] mooneye-test-suite (acceptance subset for CGB)
 - [x] The game boots and runs its intro interpreted, in the SDL3 window with sound
-- [ ] The first level played by hand; saving and loading
+- [x] Through the intro, the temple and the map into the first level ("Out of the Woods") by scripted
+      input: walking, jumping, scrolling, enemies; the game saves ("Save Complete")
+- [ ] Played by hand; a saved game loaded
 - [x] Scripted runs: `RC_INPUT` (buttons at frames), `RC_FRAMES`, `RC_SCREENSHOT` (PNG)
-- [ ] A frame hash log (`RC_FRAMEHASH`) for comparisons
-- [ ] `recomp trace` / `RC_TRACE=blocks`: every (bank, address) the interpreter enters and every indirect
-      target, written to `traces/` for M2
+- [x] A frame hash log (`RC_FRAMEHASH`); two runs with the same input give the same hashes
+- [x] Debugging: `RC_TRACE=pc` (the hottest addresses), `RC_WATCH` (memory over frames)
+- [x] `RC_TRACE=code`: every (bank, address) the interpreter executes, call targets, `jp hl` targets and
+      returns that do not go to their call (a shadow stack that follows the guest SP), written to `traces/`
 
 ### M2 – Find the code
 
@@ -143,6 +147,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [ ] Jump tables: `rst` dispatchers with an inline table, `jp hl` after a table read; data after calls
       (inline arguments) where the game uses them
 - [ ] Run traces folded in (`recomp discover --trace traces/*.txt`); the seeds the manifest needs written out
+- [ ] Bank-0 code that calls banked addresses with the bank its caller left (callbacks) resolved by the
+      caller's bank at run time
 - [ ] Code executed from RAM identified (the OAM DMA routine in HRAM, anything copied to WRAM): the
       interpreter keeps those, or a recognised routine gets a native stand-in
 - [ ] Coverage report per bank (code, data, unknown) and `codemap.json`, deterministic

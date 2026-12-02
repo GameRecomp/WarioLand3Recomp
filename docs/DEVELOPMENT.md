@@ -37,7 +37,7 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo check --target wasm32-unknown-unknown -p rc-platform -p warioland3-web -p rc-web   # the browser side
 ```
 
-Planned (docs/PLAN.md): `recomp trace` (M1), `recomp discover` (M2), `recomp lift` and the shards (M3),
+Planned (docs/PLAN.md): `recomp discover` (M2), `recomp lift` and the shards (M3),
 `recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
 
 ## Run options
@@ -53,8 +53,15 @@ Planned (docs/PLAN.md): `recomp trace` (M1), `recomp discover` (M2), `recomp lif
 | `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture of frame N as PNG (keep them out of the repository) |
 | `RC_INPUT=N:buttons:frames,...` | headless: hold buttons (`udlrabst`) from frame N for some frames |
 | `RC_USER_DIR` | where saves go (default: SDL's per-user directory; headless runs save only when this is set) |
+| `RC_FRAMEHASH=file` | each frame's picture hash, one per line (compare runs) |
+| `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (default `traces/run-<pid>.txt`) |
+| `RC_TRACE=pc`, `RC_TRACE_FROM=N`, `RC_TRACE_TOP=N` | the most executed addresses (from frame N on) |
+| `RC_WATCH=c09c,d548@N` | print these bytes every N frames |
 
-Planned: `RC_FRAMEHASH`, `RC_TRACE=blocks,misses,io,fps`, `--bench N`, `--interp` (force the interpreter).
+Planned: `RC_TRACE=misses,io,fps`, `--bench N`, `--interp` (force the interpreter).
+
+`recomp disasm ROM BANK:ADDR [COUNT]` prints the code at an address. Disassembly is for looking only: never
+commit, paste or upload it (CONTRIBUTING.md).
 
 ## Keys
 

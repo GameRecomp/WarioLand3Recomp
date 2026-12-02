@@ -11,11 +11,18 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 
 ## Open questions (docs/PLAN.md)
 
-1. **Banking (open).** Where does the game keep its current bank (a shadow variable in HRAM or WRAM), how does
-   it switch (writes to `0x2000` or `0x2100`), and what does its far-call routine take (bank and address in
-   which registers, inline after the call)?
-2. **Jump tables (open).** Which `rst` vectors dispatch through tables, and where are calls followed by inline
-   data?
+1. **Banking (answered in part).** The game switches the ROM bank by writing `0x2100` (once `0x2000` at
+   `00:3f59`, once `0x3100`, the ninth bit, at start-up), always from bank-0 code: in a trace through the
+   intro and the first level, no banked code wrote the MBC. The bank in use is kept at `0xC5FF`. Its
+   trampolines take the bank from a register or a variable (`00:3a22`: B; `00:0dbe`, `00:0ac9`: `0xC0AC`),
+   save `0xC5FF`, switch, call, and restore: so code at `0x4000..0x8000` always runs in the bank it was
+   entered with, and which bank a trampoline enters is often known only at run time. **(open)**: the full
+   list of trampolines and where their banks come from.
+2. **Jump tables (answered in part).** `rst $28` (`00:0028`) is a jump table dispatcher: A is the index, the
+   table of 16-bit addresses follows the `rst` inline; it pops the return address as the table's address
+   and jumps with `jp hl`. The targets then return to the caller of the function that used `rst $28`. In
+   the trace, `jp hl` runs at only three places, and no return goes anywhere but to its call (once frames
+   the code popped itself are dropped). **(open)**: where each table ends.
 3. **Code in RAM (open).** The OAM DMA routine in HRAM is expected; anything else copied to WRAM and run there?
 4. **Hardware use (open).** Mid-scanline effects (palette, scroll or LCDC writes in mode 3), HBlank HDMA,
    double speed, the infrared port (`RP`, `0xFF56`), the joypad interrupt, `stop`. How does the game keep its
@@ -30,6 +37,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
   sound, in the SDL3 window and headless. Headless and unpaced the interpreter runs some 6 000 frames a
   second in a development build here: the game waits in `halt` most of each frame and the runtime skips to
   the next event.
+
+- The title screen takes A (not Start); the language is chosen there. In the temple, Left opens the map
+  and B returns; the map's first level is "Out of the Woods".
+- A trace through the intro, the temple, the map and the start of the first level (12 600 frames) executed
+  18 719 distinct instructions and found 501 function entries.
 
 ## Hardware accuracy
 
