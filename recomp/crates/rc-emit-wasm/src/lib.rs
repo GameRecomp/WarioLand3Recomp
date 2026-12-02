@@ -22,7 +22,7 @@
 
 use rc_discover::layout::{layout, Layout};
 use rc_discover::{CodeMap, Loc};
-use rc_sm83::{Cond, Op};
+use rc_sm83::{Cond, Ind, Op, R16, R8};
 use std::collections::{BTreeMap, HashMap};
 use wasm_encoder::{
     BlockType, CodeSection, ConstExpr, CustomSection, ElementSection, Elements, EntityType,
@@ -40,6 +40,13 @@ mod layout_wasm {
     pub const PC: u64 = 18;
     pub const CYCLES: u64 = 24;
     pub const DEADLINE: u64 = 32;
+    pub const FN: u64 = 8;
+    pub const FH: u64 = 9;
+    pub const IME_DELAY: u64 = 12;
+    pub const SP: u64 = 16;
+    /// The page tables (4-byte pointers on wasm32).
+    pub const READ_PAGE: u64 = 40;
+    pub const WRITE_PAGE: u64 = 104;
 }
 use layout_wasm::*;
 
@@ -51,12 +58,42 @@ const H_HALT: u32 = 3;
 const H_PUSH16: u32 = 4;
 const H_POP16: u32 = 5;
 const H_ILLEGAL: u32 = 6;
-const HELPERS: u32 = 7;
+const H_READ: u32 = 7;
+const H_WRITE: u32 = 8;
+const H_CBSHIFT: u32 = 9;
+const HELPERS: u32 = 10;
 
-/// Locals: 0 cpu, 1 start; then pc (i32), cycles (i64).
+/// Locals: 0 cpu, 1 start; then pc (i32), cycles (i64), and scratch: an address, a page, a
+/// value, a second value (i32).
 const CPU: u32 = 0;
 const PC_L: u32 = 2;
 const CYC: u32 = 3;
+const A: u32 = 4;
+const P: u32 = 5;
+const V: u32 = 6;
+const W: u32 = 7;
+
+fn reg_off(r: R8) -> Option<u64> {
+    match r {
+        R8::A => Some(0),
+        R8::B => Some(1),
+        R8::C => Some(2),
+        R8::D => Some(3),
+        R8::E => Some(4),
+        R8::H => Some(5),
+        R8::L => Some(6),
+        R8::Mhl => None,
+    }
+}
+
+fn pair_off(r: R16) -> Option<(u64, u64)> {
+    match r {
+        R16::BC => Some((1, 2)),
+        R16::DE => Some((3, 4)),
+        R16::HL => Some((5, 6)),
+        _ => None,
+    }
+}
 
 fn key((b, a): Loc) -> u32 {
     (u32::from(b) << 16) | u32::from(a)
@@ -231,6 +268,417 @@ impl Body<'_> {
         self.goto(at, next);
     }
 
+    fn byte(&mut self, off: u64) {
+        self.i(I::LocalGet(CPU));
+        self.i(I::I32Load8U(mem(off, 0)));
+    }
+
+    /// Stores the value in local `v` at byte `off`.
+    fn set_byte_from(&mut self, off: u64, v: u32) {
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(v));
+        self.i(I::I32Store8(mem(off, 0)));
+    }
+
+    fn set_byte_const(&mut self, off: u64, c: i32) {
+        self.i(I::LocalGet(CPU));
+        self.i(I::I32Const(c));
+        self.i(I::I32Store8(mem(off, 0)));
+    }
+
+    /// Pushes a register pair's value.
+    fn pair(&mut self, hi: u64, lo: u64) {
+        self.byte(hi);
+        self.i(I::I32Const(8));
+        self.i(I::I32Shl);
+        self.byte(lo);
+        self.i(I::I32Or);
+    }
+
+    /// Stores the value in local `v` into a pair.
+    fn set_pair_from(&mut self, hi: u64, lo: u64, v: u32) {
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(v));
+        self.i(I::I32Const(8));
+        self.i(I::I32ShrU);
+        self.i(I::I32Store8(mem(hi, 0)));
+        self.set_byte_from(lo, v);
+    }
+
+    /// Reads the byte at the address in local `A` into local `V` (as `rc_abi::ops::rd`).
+    fn rd(&mut self) {
+        self.add_cycles(1);
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(A));
+        self.i(I::I32Const(12));
+        self.i(I::I32ShrU);
+        self.i(I::I32Const(2));
+        self.i(I::I32Shl);
+        self.i(I::I32Add);
+        self.i(I::I32Load(mem(READ_PAGE, 2)));
+        self.i(I::LocalTee(P));
+        self.i(I::If(BlockType::Empty));
+        self.i(I::LocalGet(P));
+        self.i(I::LocalGet(A));
+        self.i(I::I32Const(0xfff));
+        self.i(I::I32And);
+        self.i(I::I32Add);
+        self.i(I::I32Load8U(mem(0, 0)));
+        self.i(I::LocalSet(V));
+        self.i(I::Else);
+        self.flush();
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(A));
+        self.i(I::Call(H_READ));
+        self.i(I::LocalSet(V));
+        self.reload();
+        self.i(I::End);
+    }
+
+    /// Writes local `V` to the address in local `A` (as `rc_abi::ops::wr`).
+    fn wr(&mut self) {
+        self.add_cycles(1);
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(A));
+        self.i(I::I32Const(12));
+        self.i(I::I32ShrU);
+        self.i(I::I32Const(2));
+        self.i(I::I32Shl);
+        self.i(I::I32Add);
+        self.i(I::I32Load(mem(WRITE_PAGE, 2)));
+        self.i(I::LocalTee(P));
+        self.i(I::If(BlockType::Empty));
+        self.i(I::LocalGet(P));
+        self.i(I::LocalGet(A));
+        self.i(I::I32Const(0xfff));
+        self.i(I::I32And);
+        self.i(I::I32Add);
+        self.i(I::LocalGet(V));
+        self.i(I::I32Store8(mem(0, 0)));
+        self.i(I::Else);
+        self.flush();
+        self.i(I::LocalGet(CPU));
+        self.i(I::LocalGet(A));
+        self.i(I::LocalGet(V));
+        self.i(I::Call(H_WRITE));
+        self.reload();
+        self.i(I::End);
+    }
+
+    /// Operand `r` into local `V`.
+    fn get8(&mut self, r: R8) {
+        match reg_off(r) {
+            Some(off) => {
+                self.byte(off);
+                self.i(I::LocalSet(V));
+            }
+            None => {
+                self.pair(H, L);
+                self.i(I::LocalSet(A));
+                self.rd();
+            }
+        }
+    }
+
+    /// Local `V` into operand `r`.
+    fn set8(&mut self, r: R8) {
+        match reg_off(r) {
+            Some(off) => self.set_byte_from(off, V),
+            None => {
+                self.pair(H, L);
+                self.i(I::LocalSet(A));
+                self.wr();
+            }
+        }
+    }
+
+    /// A `ld a,(..)` / `ld (..),a` operand's address into local `A`; how HL steps after.
+    fn ind_addr(&mut self, ind: Ind) -> i32 {
+        let step = match ind {
+            Ind::BC => {
+                self.pair(1, 2);
+                0
+            }
+            Ind::DE => {
+                self.pair(3, 4);
+                0
+            }
+            Ind::HLInc => {
+                self.pair(H, L);
+                1
+            }
+            Ind::HLDec => {
+                self.pair(H, L);
+                -1
+            }
+            Ind::Abs(nn) => {
+                self.i(I::I32Const(i32::from(nn)));
+                0
+            }
+            Ind::High(n) => {
+                self.i(I::I32Const(0xff00 | i32::from(n)));
+                0
+            }
+            Ind::HighC => {
+                self.byte(2);
+                self.i(I::I32Const(0xff00));
+                self.i(I::I32Or);
+                0
+            }
+        };
+        self.i(I::LocalSet(A));
+        step
+    }
+
+    fn step_hl(&mut self, step: i32) {
+        if step != 0 {
+            self.i(I::LocalGet(A));
+            self.i(I::I32Const(step));
+            self.i(I::I32Add);
+            self.i(I::I32Const(0xffff));
+            self.i(I::I32And);
+            self.i(I::LocalSet(W));
+            self.set_pair_from(H, L, W);
+        }
+    }
+
+    /// Stores the i32 boolean on the stack as a flag byte (through local `A`, so `V`, `W` and
+    /// `P` keep what they hold).
+    fn flag_from_stack(&mut self, off: u64) {
+        self.i(I::LocalSet(A));
+        self.set_byte_from(off, A);
+    }
+
+    /// The ALU operation `op` on A with local `V`.
+    fn alu(&mut self, op: u8) {
+        match op {
+            0..=3 | 7 => {
+                let sub = !matches!(op, 0 | 1);
+                // P = carry in.
+                if op == 1 || op == 3 {
+                    self.byte(FC);
+                } else {
+                    self.i(I::I32Const(0));
+                }
+                self.i(I::LocalSet(P));
+                // W = result (unmasked).
+                self.byte(0);
+                self.i(I::LocalGet(V));
+                self.i(I::LocalGet(P));
+                if sub {
+                    self.i(I::I32Add);
+                    self.i(I::I32Sub);
+                } else {
+                    self.i(I::I32Add);
+                    self.i(I::I32Add);
+                }
+                self.i(I::LocalSet(W));
+                // H.
+                self.byte(0);
+                self.i(I::I32Const(0xf));
+                self.i(I::I32And);
+                self.i(I::LocalGet(V));
+                self.i(I::I32Const(0xf));
+                self.i(I::I32And);
+                self.i(I::LocalGet(P));
+                self.i(I::I32Add);
+                if sub {
+                    self.i(I::I32LtU);
+                } else {
+                    self.i(I::I32Add);
+                    self.i(I::I32Const(0xf));
+                    self.i(I::I32GtU);
+                }
+                self.i(I::LocalSet(A));
+                self.set_byte_from(FH, A);
+                // C.
+                if sub {
+                    self.byte(0);
+                    self.i(I::LocalGet(V));
+                    self.i(I::LocalGet(P));
+                    self.i(I::I32Add);
+                    self.i(I::I32LtU);
+                } else {
+                    self.i(I::LocalGet(W));
+                    self.i(I::I32Const(0xff));
+                    self.i(I::I32GtU);
+                }
+                self.flag_from_stack(FC);
+                // Z, N, A.
+                self.i(I::LocalGet(W));
+                self.i(I::I32Const(0xff));
+                self.i(I::I32And);
+                self.i(I::LocalSet(W));
+                if op != 7 {
+                    self.set_byte_from(0, W);
+                }
+                self.i(I::LocalGet(W));
+                self.i(I::I32Eqz);
+                self.flag_from_stack(FZ);
+                self.set_byte_const(FN, i32::from(sub));
+            }
+            _ => {
+                self.byte(0);
+                self.i(I::LocalGet(V));
+                self.i(match op {
+                    4 => I::I32And,
+                    5 => I::I32Xor,
+                    _ => I::I32Or,
+                });
+                self.i(I::LocalSet(W));
+                self.set_byte_from(0, W);
+                self.i(I::LocalGet(W));
+                self.i(I::I32Eqz);
+                self.flag_from_stack(FZ);
+                self.set_byte_const(FN, 0);
+                self.set_byte_const(FH, i32::from(op == 4));
+                self.set_byte_const(FC, 0);
+            }
+        }
+    }
+
+    /// The instructions the module does itself; false: the runtime's `exec`.
+    fn inline(&mut self, op: Op, len: i64) -> bool {
+        match op {
+            Op::Nop => self.add_cycles(len),
+            Op::Ld(d, s) => {
+                self.add_cycles(len);
+                self.get8(s);
+                self.set8(d);
+            }
+            Op::LdImm(d, n) => {
+                self.add_cycles(len);
+                self.i(I::I32Const(i32::from(n)));
+                self.i(I::LocalSet(V));
+                self.set8(d);
+            }
+            Op::LdImm16(r, nn) => {
+                self.add_cycles(len);
+                self.i(I::I32Const(i32::from(nn)));
+                self.i(I::LocalSet(W));
+                match pair_off(r) {
+                    Some((h, l)) => self.set_pair_from(h, l, W),
+                    None => {
+                        self.i(I::LocalGet(CPU));
+                        self.i(I::LocalGet(W));
+                        self.i(I::I32Store16(mem(SP, 1)));
+                    }
+                }
+            }
+            Op::LoadA(ind) => {
+                self.add_cycles(len);
+                let step = self.ind_addr(ind);
+                self.rd();
+                self.set_byte_from(0, V);
+                self.step_hl(step);
+            }
+            Op::StoreA(ind) => {
+                self.add_cycles(len);
+                let step = self.ind_addr(ind);
+                self.byte(0);
+                self.i(I::LocalSet(V));
+                self.wr();
+                self.step_hl(step);
+            }
+            Op::Inc(r) | Op::Dec(r) => {
+                let inc = matches!(op, Op::Inc(_));
+                self.add_cycles(len);
+                self.get8(r);
+                // H from the old value.
+                self.i(I::LocalGet(V));
+                self.i(I::I32Const(0xf));
+                self.i(I::I32And);
+                self.i(I::I32Const(if inc { 0xf } else { 0 }));
+                self.i(I::I32Eq);
+                self.flag_from_stack(FH);
+                self.i(I::LocalGet(V));
+                self.i(I::I32Const(if inc { 1 } else { -1 }));
+                self.i(I::I32Add);
+                self.i(I::I32Const(0xff));
+                self.i(I::I32And);
+                self.i(I::LocalSet(V));
+                self.i(I::LocalGet(V));
+                self.i(I::I32Eqz);
+                self.flag_from_stack(FZ);
+                self.set_byte_const(FN, i32::from(!inc));
+                self.set8(r);
+            }
+            Op::Inc16(r) | Op::Dec16(r) if pair_off(r).is_some() => {
+                self.add_cycles(len + 1);
+                let (h, l) = pair_off(r).unwrap();
+                self.pair(h, l);
+                self.i(I::I32Const(if matches!(op, Op::Inc16(_)) { 1 } else { -1 }));
+                self.i(I::I32Add);
+                self.i(I::I32Const(0xffff));
+                self.i(I::I32And);
+                self.i(I::LocalSet(W));
+                self.set_pair_from(h, l, W);
+            }
+            Op::Alu(alu, r) => {
+                self.add_cycles(len);
+                self.get8(r);
+                self.alu(alu as u8);
+            }
+            Op::AluImm(alu, n) => {
+                self.add_cycles(len);
+                self.i(I::I32Const(i32::from(n)));
+                self.i(I::LocalSet(V));
+                self.alu(alu as u8);
+            }
+            Op::Bit(b, r) => {
+                self.add_cycles(len);
+                self.get8(r);
+                self.i(I::LocalGet(V));
+                self.i(I::I32Const(1 << b));
+                self.i(I::I32And);
+                self.i(I::I32Eqz);
+                self.flag_from_stack(FZ);
+                self.set_byte_const(FN, 0);
+                self.set_byte_const(FH, 1);
+            }
+            Op::Res(b, r) | Op::Set(b, r) => {
+                self.add_cycles(len);
+                self.get8(r);
+                self.i(I::LocalGet(V));
+                if matches!(op, Op::Res(..)) {
+                    self.i(I::I32Const(i32::from(!(1u8 << b))));
+                    self.i(I::I32And);
+                } else {
+                    self.i(I::I32Const(i32::from(1u8 << b)));
+                    self.i(I::I32Or);
+                }
+                self.i(I::LocalSet(V));
+                self.set8(r);
+            }
+            Op::Shift(sh, r) => {
+                self.add_cycles(len);
+                self.get8(r);
+                self.flush();
+                self.i(I::LocalGet(CPU));
+                self.i(I::I32Const(sh as i32));
+                self.i(I::LocalGet(V));
+                self.i(I::Call(H_CBSHIFT));
+                self.i(I::LocalSet(V));
+                self.reload();
+                self.set8(r);
+            }
+            Op::Di => {
+                self.add_cycles(len);
+                self.set_byte_const(IME, 0);
+                self.set_byte_const(IME_DELAY, 0);
+            }
+            Op::Ei => {
+                self.add_cycles(len);
+                self.set_byte_const(IME_DELAY, 1);
+                self.i(I::LocalGet(CPU));
+                self.i(I::I64Const(0));
+                self.i(I::I64Store(mem(DEADLINE, 3)));
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// One instruction; whether control falls through to the next.
     fn insn(&mut self, at: Loc) -> bool {
         let a = at.1;
@@ -346,6 +794,7 @@ impl Body<'_> {
                 self.leave();
                 false
             }
+            op if self.inline(op, len) => true,
             _ => {
                 let mut bytes = [0u8; 4];
                 for (i, x) in bytes.iter_mut().enumerate().take(usize::from(insn.len)) {
@@ -390,6 +839,7 @@ pub fn compile(rom: &rc_gb::Rom<'_>, map: &CodeMap, inline_tables: &[Loc]) -> Ou
     types.ty().function([i32t, i32t, i32t], []); // 1 exec, illegal
     types.ty().function([i32t, i32t], [i32t]); // 2 service, halt
     types.ty().function([i32t], [i32t]); // 3 pop16
+    types.ty().function([i32t, i32t, i32t], [i32t]); // 4 cb_shift
 
     let mut imports = ImportSection::new();
     for (name, ty) in [
@@ -400,6 +850,9 @@ pub fn compile(rom: &rc_gb::Rom<'_>, map: &CodeMap, inline_tables: &[Loc]) -> Ou
         ("push16", 0),
         ("pop16", 3),
         ("illegal", 1),
+        ("read_slow", 2),
+        ("write_slow", 1),
+        ("cb_shift", 4),
     ] {
         imports.import("rc", name, EntityType::Function(ty));
     }
@@ -532,7 +985,8 @@ pub fn compile(rom: &rc_gb::Rom<'_>, map: &CodeMap, inline_tables: &[Loc]) -> Ou
         body.leave();
         body.i(I::End); // loop
         body.i(I::End); // function
-        let mut func = wasm_encoder::Function::new([(1, ValType::I32), (1, ValType::I64)]);
+        let mut func =
+            wasm_encoder::Function::new([(1, ValType::I32), (1, ValType::I64), (4, ValType::I32)]);
         for x in &body.ins {
             func.instruction(x);
         }

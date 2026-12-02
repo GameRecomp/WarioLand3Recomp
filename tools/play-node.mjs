@@ -36,6 +36,7 @@ if (codePath && codePath !== '-') {
     rc: {
       exec: rt.rc_h_exec, service: rt.rc_h_service, call: rt.rc_h_call, halt: rt.rc_h_halt,
       push16: rt.rc_h_push16, pop16: rt.rc_h_pop16, illegal: rt.rc_h_illegal,
+      read_slow: rt.rc_h_read_slow, write_slow: rt.rc_h_write_slow, cb_shift: rt.rc_h_cb_shift,
     },
   });
   rt.wl3_register(copyIn(entries), entries.length / 8, base);

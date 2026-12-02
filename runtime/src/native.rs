@@ -546,6 +546,21 @@ pub mod wasm {
         unsafe { h_pop16(c) }
     }
     #[no_mangle]
+    pub unsafe extern "C" fn rc_h_read_slow(c: *mut Cpu, a: u32) -> u32 {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_read_slow(c, a) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_write_slow(c: *mut Cpu, a: u32, v: u32) {
+        // SAFETY: as above.
+        unsafe { h_write_slow(c, a, v) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_cb_shift(c: *mut Cpu, op: u32, v: u32) -> u32 {
+        // SAFETY: as above.
+        unsafe { h_cb_shift(c, op, v) }
+    }
+    #[no_mangle]
     pub unsafe extern "C" fn rc_h_illegal(c: *mut Cpu, at: u32, op: u32) {
         // SAFETY: the code module passes the CPU state it was given.
         unsafe { h_illegal(c, at, op) }

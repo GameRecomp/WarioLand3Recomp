@@ -286,8 +286,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       release's templates
 - [ ] The page used in a real browser by hand (Chrome, Firefox, Safari: picking, converting, playing, sound,
       gamepad, touch, saving); headless Firefox only showed it loading
-- [ ] The code module faster: common instructions inline, as the native back end does (the interpreter
-      inside the player is faster than the code module today: 5 950 against 4 300 frames a second)
+- [x] The code module does the common instructions itself, as the native back end does (memory through
+      the page tables, the ALU, inc and dec, moves, bit, res, set, ei, di): 6 500 frames a second in Node
+      (4 300 before; the interpreter in the player 5 950); the same frames over the recorded session
+- [ ] A difftest of every instruction form for the code module, as the native one has (a bug in the
+      inline ALU was found by the session comparison only)
 
 ### M9 – Release v1.0
 
