@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! `recomp`: the recompiler command line.
 //!
-//! Commands so far: `identify`, `info`. Planned (docs/PLAN.md): `trace` (M1), `discover` (M2),
-//! `lift` (M3), `convert` and `template` (M7).
+//! Commands: `identify`, `info`, `discover`, `disasm`. Planned (docs/PLAN.md): `lift` (M3),
+//! `convert` and `template` (M7).
 
 use rc_gb::{CgbMode, Header};
 use rc_manifest::Catalog;
@@ -16,6 +16,10 @@ USAGE:
     recomp identify [--games DIR] FILE...   match cartridge images against the manifests
                                             by size and SHA-256
     recomp info [--games DIR] FILE          show the cartridge header and the manifest match
+    recomp discover [--games DIR] [--trace FILE]... [--out FILE] [--verbose] ROM
+                                            find the code: the coverage report per bank, the
+                                            problems, and the code map (default:
+                                            generated/<game>/codemap.json)
     recomp disasm FILE BANK:ADDR [COUNT]    disassemble COUNT instructions (default 32) for
                                             looking at the code here; never paste the output
                                             anywhere public (CONTRIBUTING.md)
@@ -68,6 +72,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "identify" => identify(rest),
         "info" => info(rest),
         "disasm" => disasm(rest),
+        "discover" => discover(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -222,5 +227,64 @@ fn disasm(args: &[String]) -> Result<ExitCode, String> {
             break;
         }
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn discover(args: &[String]) -> Result<ExitCode, String> {
+    let (games, rest) = games_option(args)?;
+    let mut traces = rc_discover::TraceData::default();
+    let mut out = None;
+    let mut verbose = false;
+    let mut rom_path = None;
+    let mut it = rest.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--trace" => {
+                let f = it.next().ok_or("--trace needs a file")?;
+                let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+                traces.add_text(&text).map_err(|e| format!("{f}: {e}"))?;
+            }
+            "--out" => out = Some(PathBuf::from(it.next().ok_or("--out needs a file")?)),
+            "--verbose" => verbose = true,
+            s if s.starts_with('-') => return Err(format!("unknown option {s}")),
+            _ => rom_path = Some(a.clone()),
+        }
+    }
+    let rom_path = rom_path.ok_or("discover needs the ROM")?;
+    let bytes = read(&rom_path)?;
+    let catalog = Catalog::load_dir(&games)?;
+    let hit = catalog
+        .identify(&bytes)
+        .ok_or(format!("{rom_path}: not a dump the manifests pin"))?;
+    let d = &hit.game.discover;
+    let hints = rc_discover::Hints {
+        seeds: d.seed_list()?,
+        inline_tables: d.inline_table_list()?,
+        data: d.data_list()?,
+        bank_shadow: d.bank_shadow_addr()?,
+    };
+    let rom = rc_gb::Rom::new(&bytes).map_err(|e| e.to_string())?;
+    let map = rc_discover::discover(&rom, &hints, &traces);
+    print!("{}", map.report());
+    let shown = if verbose { map.problems.len() } else { 20 };
+    for p in map.problems.iter().take(shown) {
+        println!("problem: {p}");
+    }
+    if map.problems.len() > shown {
+        println!(
+            "... {} more problems (--verbose)",
+            map.problems.len() - shown
+        );
+    }
+    let out = out.unwrap_or_else(|| {
+        PathBuf::from("generated")
+            .join(&hit.game.game.id)
+            .join("codemap.json")
+    });
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, map.to_json()).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("code map: {}", out.display());
     Ok(ExitCode::SUCCESS)
 }

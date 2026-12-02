@@ -34,3 +34,8 @@ banks of 16 KiB. Header and global checksums correct."""
 # jump tables). Filled in from the analysis and from run traces (docs/DEVELOPMENT.md).
 [discover]
 seeds = []
+# rst $28: A indexes the table of addresses that follows the rst (docs/RESEARCH.md, question 2).
+inline_tables = ["00:0028"]
+# The game keeps the bank it mapped here (docs/RESEARCH.md, question 1).
+bank_shadow = "c5ff"
+data = []

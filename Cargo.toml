@@ -24,11 +24,13 @@ publish = false
 rc-gb = { path = "recomp/crates/rc-gb" }
 rc-manifest = { path = "recomp/crates/rc-manifest" }
 rc-sm83 = { path = "recomp/crates/rc-sm83" }
+rc-discover = { path = "recomp/crates/rc-discover" }
 rc-runtime = { path = "runtime" }
 rc-abi = { path = "runtime/abi" }
 rc-hw = { path = "hw" }
 rc-platform = { path = "platform", default-features = false }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 sha2 = "0.10"
 toml = "0.8"
 # SDL3 through its C API (sdl3-sys, a thin layer of our own in platform/src/sdl.rs). By default

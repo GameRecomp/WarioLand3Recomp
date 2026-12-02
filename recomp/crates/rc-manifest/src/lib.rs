@@ -66,12 +66,40 @@ pub struct Discover {
     /// Entry points as `"bank:address"` in hex (`"05:4a3c"`).
     #[serde(default)]
     pub seeds: Vec<String>,
+    /// Routines that dispatch through a table of 16-bit addresses placed right after the call (or
+    /// `rst`) to them, indexed by A; the call never returns there.
+    #[serde(default)]
+    pub inline_tables: Vec<String>,
+    /// Places that are data, not code, as `"bank:address"`: the discovery never decodes there.
+    #[serde(default)]
+    pub data: Vec<String>,
+    /// The variable (hex address) in which the game keeps the ROM bank it mapped.
+    #[serde(default)]
+    pub bank_shadow: Option<String>,
 }
 
 impl Discover {
     /// The seeds as (bank, address).
     pub fn seed_list(&self) -> Result<Vec<(u16, u16)>, Error> {
         self.seeds.iter().map(|s| parse_bank_addr(s)).collect()
+    }
+
+    pub fn inline_table_list(&self) -> Result<Vec<(u16, u16)>, Error> {
+        self.inline_tables
+            .iter()
+            .map(|s| parse_bank_addr(s))
+            .collect()
+    }
+
+    pub fn data_list(&self) -> Result<Vec<(u16, u16)>, Error> {
+        self.data.iter().map(|s| parse_bank_addr(s)).collect()
+    }
+
+    pub fn bank_shadow_addr(&self) -> Result<Option<u16>, Error> {
+        self.bank_shadow
+            .as_deref()
+            .map(|s| u16::from_str_radix(s, 16).map_err(|e| format!("bank_shadow {s:?}: {e}")))
+            .transpose()
     }
 }
 
@@ -124,6 +152,9 @@ impl Manifest {
             }
         }
         self.discover.seed_list()?;
+        self.discover.inline_table_list()?;
+        self.discover.data_list()?;
+        self.discover.bank_shadow_addr()?;
         Ok(())
     }
 }

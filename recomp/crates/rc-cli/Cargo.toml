@@ -16,6 +16,7 @@ path = "src/main.rs"
 rc-gb.workspace = true
 rc-manifest.workspace = true
 rc-sm83.workspace = true
+rc-discover.workspace = true
 
 [lints]
 workspace = true
