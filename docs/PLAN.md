@@ -182,8 +182,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 - [ ] A playthrough lifted, misses logged (`RC_TRACE=misses`) and seeded until there are none in ROM code
 - [x] Frame-hash comparison lifted against interpreted over long scripted runs: identical so far
-- [ ] The same comparison over a whole playthrough's input (a recorded input log: `RC_INPUT` from a
-      window session, to do)
+- [x] Sessions recorded (`RC_RECORD`, the buttons of every frame) and replayed headless (`RC_INPUT=@file`)
+      identically; `tools/compare-runs` replays one on both and compares the frames
+- [ ] The same comparison over a whole playthrough's recording (by hand)
 - [ ] Saving and loading (battery RAM), all game modes (map, levels, music box, the day/night cycle, the
       ending)
 

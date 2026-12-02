@@ -4,7 +4,8 @@
 //!
 //! - `RC_SCREENSHOT=file.png@N[,file.png@M...]`: the picture of frame N as PNG.
 //! - `RC_INPUT=N:buttons:frames,...`: from frame N hold `buttons` (any of `udlrabst`: up, down,
-//!   left, right, A, B, Select, Start) for `frames` frames.
+//!   left, right, A, B, Select, Start) for `frames` frames; `RC_INPUT=@file` reads the list from a
+//!   file (as `RC_RECORD` writes it).
 
 use crate::{button, Host, Input, Picture, SCREEN_H, SCREEN_W};
 
@@ -63,7 +64,11 @@ impl Default for Null {
                 .map(|s| parse_shots(&s))
                 .unwrap_or_default(),
             presses: std::env::var("RC_INPUT")
-                .map(|s| parse_input(&s))
+                .map(|s| match s.strip_prefix('@') {
+                    Some(f) => std::fs::read_to_string(f).unwrap_or_default(),
+                    None => s,
+                })
+                .map(|s| parse_input(s.trim()))
                 .unwrap_or_default(),
         }
     }

@@ -58,6 +58,15 @@ RC_FRAMEHASH=/tmp/l.txt RC_MODE=lifted ...; RC_FRAMEHASH=/tmp/i.txt RC_MODE=inte
 cargo test -p rc-difftest                        # every instruction form, lifted against interpreted
 ```
 
+A whole session, played in the window, compared on both:
+
+```sh
+RC_RECORD=traces/session.txt RC_TRACE=code RC_TRACE_OUT=traces/session-code.txt cargo run --release -p warioland3
+tools/compare-runs traces/session.txt
+```
+
+(`RC_TRACE=code` runs the interpreter, so the recording and the trace come from the same session.)
+
 `RC_TRACE=misses` lists the ROM addresses the dispatcher had to interpret (none should be left).
 
 Planned (docs/PLAN.md):
@@ -80,6 +89,7 @@ Planned (docs/PLAN.md):
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (default `traces/run-<pid>.txt`) |
 | `RC_TRACE=pc`, `RC_TRACE_FROM=N`, `RC_TRACE_TOP=N` | the most executed addresses (from frame N on) |
 | `RC_WATCH=c09c,d548@N` | print these bytes every N frames |
+| `RC_RECORD=file` | write the buttons of every frame (a window session), replayable with `RC_INPUT=@file` |
 | `RC_MODE=interp|lifted` | the interpreter or the lifted code (default: lifted when built in) |
 | `RC_TRACE=misses` | the ROM addresses the dispatcher interpreted (headless summary always counts them) |
 | `RC_NO_GENERATED=1` (build) | build without `generated/`, as CI does |

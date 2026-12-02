@@ -19,6 +19,6 @@ pub mod lifted;
 pub mod machine;
 pub mod trace;
 
-pub use machine::{Battery, Ctx, Machine, NoBattery};
+pub use machine::{input_script, Battery, Ctx, Machine, NoBattery};
 pub use rc_abi::Cpu;
 pub use rc_hw as hw;

@@ -215,6 +215,10 @@ fn run() -> Result<(), String> {
     if trace.contains(&"code") {
         machine.trace = Some(Default::default());
     }
+    let record = std::env::var_os("RC_RECORD").map(PathBuf::from);
+    if record.is_some() {
+        machine.inputs = Some(Vec::new());
+    }
     let framehash = std::env::var_os("RC_FRAMEHASH").map(PathBuf::from);
     if framehash.is_some() {
         machine.frame_hashes = Some(Vec::new());
@@ -295,6 +299,15 @@ fn run() -> Result<(), String> {
             t.indirect.len(),
             t.odd_returns.len(),
             out.display()
+        );
+    }
+    if let (Some(path), Some(inputs)) = (&record, &machine.inputs) {
+        let text = format!("{}\n", rc_runtime::input_script(inputs));
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+        eprintln!(
+            "RC_RECORD: {} frames of input -> {}",
+            inputs.len(),
+            path.display()
         );
     }
     if let (Some(path), Some(hashes)) = (&framehash, &machine.frame_hashes) {

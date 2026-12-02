@@ -51,6 +51,8 @@ pub struct Ctx {
     pub trace: Option<Box<Trace>>,
     /// `RC_FRAMEHASH`: each frame's picture hash.
     pub frame_hashes: Option<Vec<u64>>,
+    /// `RC_RECORD`: the buttons of every frame, to replay a session (`RC_INPUT`).
+    pub inputs: Option<Vec<u8>>,
     /// Instructions the dispatcher had to interpret (no lifted code there), by (bank, address).
     pub misses: std::collections::BTreeMap<(u16, u16), u64>,
 }
@@ -119,6 +121,7 @@ impl Machine {
             trace: None,
             frame_hashes: None,
             misses: Default::default(),
+            inputs: None,
         }));
         cpu.ctx = ctx.cast();
         Machine { cpu, ctx }
@@ -195,6 +198,39 @@ impl Machine {
     }
 }
 
+/// Recorded buttons as `RC_INPUT` text: `frame:buttons:frames` for every run of held buttons.
+pub fn input_script(inputs: &[u8]) -> String {
+    const NAMES: [(u8, char); 8] = [
+        (rc_platform::button::UP, 'u'),
+        (rc_platform::button::DOWN, 'd'),
+        (rc_platform::button::LEFT, 'l'),
+        (rc_platform::button::RIGHT, 'r'),
+        (rc_platform::button::A, 'a'),
+        (rc_platform::button::B, 'b'),
+        (rc_platform::button::SELECT, 's'),
+        (rc_platform::button::START, 't'),
+    ];
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < inputs.len() {
+        let b = inputs[i];
+        let start = i;
+        while i < inputs.len() && inputs[i] == b {
+            i += 1;
+        }
+        if b != 0 {
+            let names: String = NAMES
+                .iter()
+                .filter(|(m, _)| b & m != 0)
+                .map(|&(_, c)| c)
+                .collect();
+            // Frames count from 1; the buttons returned with frame n are held from frame n on.
+            out.push(format!("{}:{names}:{}", start + 1, i - start));
+        }
+    }
+    out.join(",")
+}
+
 impl Ctx {
     fn frame(&mut self, c: &Cpu) {
         self.frames += 1;
@@ -207,6 +243,9 @@ impl Ctx {
             h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
         self.input = self.host.frame(&self.bus.ppu.picture);
+        if let Some(v) = &mut self.inputs {
+            v.push(self.input.buttons);
+        }
         self.bus.set_buttons(self.input.buttons);
         self.bus.apu.set_output(!self.input.fast_forward);
         if self.input.quit {
