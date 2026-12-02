@@ -34,6 +34,9 @@ banks of 16 KiB. Header and global checksums correct."""
 # jump tables). Filled in from the analysis and from run traces (docs/DEVELOPMENT.md).
 [discover]
 seeds = []
+# The entries the run traces saw (addresses only), so the converter's discovery, which has no
+# traces, finds the same code: written by `recomp seeds` (docs/DEVELOPMENT.md).
+seeds_file = "seeds.txt"
 # rst $28: A indexes the table of addresses that follows the rst (docs/RESEARCH.md, question 2).
 inline_tables = ["00:0028"]
 # The game keeps the bank it mapped here (docs/RESEARCH.md, question 1).

@@ -76,12 +76,23 @@ pub struct Discover {
     /// The variable (hex address) in which the game keeps the ROM bank it mapped.
     #[serde(default)]
     pub bank_shadow: Option<String>,
+    /// A file beside the manifest with more seeds, one `bank:address` a line (`recomp seeds`
+    /// writes it from run traces).
+    #[serde(default)]
+    pub seeds_file: Option<String>,
+    /// The seeds read from `seeds_file` ([`Manifest::add_seeds`]).
+    #[serde(skip)]
+    pub file_seeds: Vec<String>,
 }
 
 impl Discover {
-    /// The seeds as (bank, address).
+    /// The seeds as (bank, address): the manifest's and the seeds file's.
     pub fn seed_list(&self) -> Result<Vec<(u16, u16)>, Error> {
-        self.seeds.iter().map(|s| parse_bank_addr(s)).collect()
+        self.seeds
+            .iter()
+            .chain(&self.file_seeds)
+            .map(|s| parse_bank_addr(s))
+            .collect()
     }
 
     pub fn inline_table_list(&self) -> Result<Vec<(u16, u16)>, Error> {
@@ -120,6 +131,18 @@ pub fn parse_bank_addr(s: &str) -> Result<(u16, u16), Error> {
 }
 
 impl Manifest {
+    /// Adds the lines of the seeds file (`# comments` and blank lines skipped).
+    pub fn add_seeds(&mut self, text: &str) -> Result<(), Error> {
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if !line.is_empty() {
+                parse_bank_addr(line).map_err(|e| format!("seeds file: {e}"))?;
+                self.discover.file_seeds.push(line.to_string());
+            }
+        }
+        Ok(())
+    }
+
     pub fn parse(text: &str) -> Result<Manifest, Error> {
         let m: Manifest = toml::from_str(text).map_err(|e| e.to_string())?;
         m.check()?;
@@ -189,7 +212,17 @@ impl Catalog {
             if path.is_file() {
                 let text = std::fs::read_to_string(&path)
                     .map_err(|e| format!("{}: {e}", path.display()))?;
-                games.push(Manifest::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?);
+                let mut m =
+                    Manifest::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+                if let Some(f) = m.discover.seeds_file.clone() {
+                    let seeds_path = path.with_file_name(&f);
+                    // A missing seeds file is no error: `recomp seeds` makes it.
+                    if let Ok(text) = std::fs::read_to_string(&seeds_path) {
+                        m.add_seeds(&text)
+                            .map_err(|e| format!("{}: {e}", seeds_path.display()))?;
+                    }
+                }
+                games.push(m);
             }
         }
         games.sort_by(|a, b| a.game.id.cmp(&b.game.id));

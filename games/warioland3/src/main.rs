@@ -27,6 +27,20 @@ mod lifted {
     include!(concat!(env!("RC_GENERATED"), "/table.rs"));
 }
 
+/// The native code a package carries for this machine.
+fn native_code() -> Option<(PathBuf, Vec<u8>)> {
+    let path = match std::env::var_os("RC_CODE") {
+        Some(p) => PathBuf::from(p),
+        None => {
+            let name = rc_runtime::native::target_name()?;
+            let exe = std::env::current_exe().ok()?;
+            exe.parent()?.join("data").join(format!("code-{name}.bin"))
+        }
+    };
+    let blob = std::fs::read(&path).ok()?;
+    Some((path, blob))
+}
+
 fn register_lifted() {
     #[cfg(rc_lifted)]
     rc_runtime::lifted::register(lifted::ENTRIES);
@@ -193,9 +207,19 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    // Lifted code is only valid for the pinned dump.
+    // Lifted code is only valid for the pinned dump: a package's native code (RC_CODE, or
+    // data/code-<target>.bin beside the program), else the Rust built in.
     if catalog.identify(&bytes).is_some() {
-        register_lifted();
+        match native_code() {
+            Some((path, blob)) => match rc_runtime::native::load(&blob) {
+                Ok(loaded) => {
+                    eprintln!("warioland3: native code {}", path.display());
+                    rc_runtime::lifted::register_native(loaded);
+                }
+                Err(e) => eprintln!("warioland3: {}: {e}; running without it", path.display()),
+            },
+            None => register_lifted(),
+        }
     }
     // The settings file in the user directory (headless runs leave it alone and take the
     // defaults), then the command line over it.

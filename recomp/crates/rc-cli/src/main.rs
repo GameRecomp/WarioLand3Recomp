@@ -23,6 +23,13 @@ USAGE:
     recomp lift [--games DIR] [--trace FILE]... [--out DIR] ROM
                                             discover, then write the lifted Rust (default:
                                             generated/<game>/): the shards, the table, the map
+    recomp native [--games DIR] [--target NAME] [-o FILE] ROM
+                                            discover (from the manifest's seeds) and compile
+                                            the code with Cranelift into a blob (default: this
+                                            machine's target, generated/<game>/code-<target>.bin)
+    recomp seeds [--games DIR] --trace FILE... ROM
+                                            write the traces' entries into the game's seeds
+                                            file (addresses only), for discovery without traces
     recomp disasm FILE BANK:ADDR [COUNT]    disassemble COUNT instructions (default 32) for
                                             looking at the code here; never paste the output
                                             anywhere public (CONTRIBUTING.md)
@@ -77,6 +84,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "disasm" => disasm(rest),
         "discover" => discover(rest).map(|_| ExitCode::SUCCESS),
         "lift" => lift(rest),
+        "seeds" => seeds(rest),
+        "native" => native(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -371,6 +380,152 @@ fn lift(args: &[String]) -> Result<ExitCode, String> {
         changed,
         out.files.len(),
         d.out_dir.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn seeds(args: &[String]) -> Result<ExitCode, String> {
+    let (games, rest) = games_option(args)?;
+    let mut traces = rc_discover::TraceData::default();
+    let mut rom_path = None;
+    let mut it = rest.into_iter();
+    while let Some(a) = it.next() {
+        if a == "--trace" {
+            let f = it.next().ok_or("--trace needs a file")?;
+            let text = std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))?;
+            traces.add_text(&text).map_err(|e| format!("{f}: {e}"))?;
+        } else {
+            rom_path = Some(a.clone());
+        }
+    }
+    let rom_path = rom_path.ok_or("seeds needs the ROM")?;
+    let bytes = read(&rom_path)?;
+    let catalog = Catalog::load_dir(&games)?;
+    let hit = catalog
+        .identify(&bytes)
+        .ok_or(format!("{rom_path}: not a dump the manifests pin"))?;
+    let file = hit
+        .game
+        .discover
+        .seeds_file
+        .clone()
+        .ok_or("the manifest names no seeds_file")?;
+    let mut all: std::collections::BTreeSet<(u16, u16)> =
+        hit.game.discover.seed_list()?.into_iter().collect();
+    let before = all.len();
+    all.extend(traces.entries.iter().copied());
+    all.extend(traces.indirect.iter().map(|&(_, t)| t));
+    all.extend(traces.odd_returns.iter().map(|&(_, t)| t));
+    all.retain(|&(_, a)| a < 0x8000);
+    // Executed code that discovery from the seeds alone does not reach (a block only entered
+    // after an interrupt, say) becomes a seed too, until nothing executed is missing.
+    let rom = rc_gb::Rom::new(&bytes).map_err(|e| e.to_string())?;
+    let d = &hit.game.discover;
+    for _ in 0..8 {
+        let hints = rc_discover::Hints {
+            seeds: all.iter().copied().collect(),
+            inline_tables: d.inline_table_list()?,
+            data: d.data_list()?,
+            bank_shadow: d.bank_shadow_addr()?,
+        };
+        let map = rc_discover::discover(&rom, &hints, &rc_discover::TraceData::default());
+        let missing: Vec<(u16, u16)> = traces
+            .executed
+            .iter()
+            .copied()
+            .filter(|l| l.1 < 0x8000 && !map.code.contains_key(l))
+            .collect();
+        if missing.is_empty() {
+            break;
+        }
+        // The first instruction of each missing stretch is enough.
+        for l in &missing {
+            let prev_missing = missing
+                .iter()
+                .any(|m| m.0 == l.0 && m.1 < l.1 && l.1 - m.1 <= 3);
+            if !prev_missing {
+                all.insert(*l);
+            }
+        }
+    }
+    let path = games.join(&hit.game.game.id).join(&file);
+    let mut text = String::from(
+        "# Entries the run traces saw: bank:address, nothing else (recomp seeds writes this).\n",
+    );
+    for (b, a) in &all {
+        text.push_str(&format!("{b:02x}:{a:04x}\n"));
+    }
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!(
+        "{} seeds ({} new) in {}",
+        all.len(),
+        all.len() - before,
+        path.display()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The code blob for `target`, from the dump alone (the manifest's seeds, no traces).
+fn native_blob(
+    catalog: &Catalog,
+    bytes: &[u8],
+    target: rc_emit_native::Target,
+) -> Result<Vec<u8>, String> {
+    let hit = catalog
+        .identify(bytes)
+        .ok_or("not a dump the manifests pin")?;
+    let d = &hit.game.discover;
+    let hints = rc_discover::Hints {
+        seeds: d.seed_list()?,
+        inline_tables: d.inline_table_list()?,
+        data: d.data_list()?,
+        bank_shadow: d.bank_shadow_addr()?,
+    };
+    let rom = rc_gb::Rom::new(bytes).map_err(|e| e.to_string())?;
+    let map = rc_discover::discover(&rom, &hints, &rc_discover::TraceData::default());
+    rc_emit_native::compile(&rom, &map, &hints.inline_tables, target).map_err(|e| e.to_string())
+}
+
+fn native(args: &[String]) -> Result<ExitCode, String> {
+    let (games, rest) = games_option(args)?;
+    let mut target = rc_emit_native::Target::host();
+    let mut out = None;
+    let mut rom_path = None;
+    let mut it = rest.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--target" => {
+                let n = it.next().ok_or("--target needs a name")?;
+                target = Some(
+                    rc_emit_native::Target::from_name(n).ok_or(format!("unknown target {n}"))?,
+                );
+            }
+            "-o" => out = Some(PathBuf::from(it.next().ok_or("-o needs a file")?)),
+            _ => rom_path = Some(a.clone()),
+        }
+    }
+    let target = target.ok_or("no target for this machine: name one with --target")?;
+    let rom_path = rom_path.ok_or("native needs the ROM")?;
+    let bytes = read(&rom_path)?;
+    let catalog = Catalog::load_dir(&games)?;
+    let started = std::time::Instant::now();
+    let blob = native_blob(&catalog, &bytes, target)?;
+    let id = &catalog.identify(&bytes).unwrap().game.game.id;
+    let out = out.unwrap_or_else(|| {
+        PathBuf::from("generated")
+            .join(id)
+            .join(format!("code-{}.bin", target.name()))
+    });
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, &blob).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!(
+        "{}: {} KiB of {} code in {:.1} s",
+        out.display(),
+        blob.len() / 1024,
+        target.name(),
+        started.elapsed().as_secs_f64()
     );
     Ok(ExitCode::SUCCESS)
 }
