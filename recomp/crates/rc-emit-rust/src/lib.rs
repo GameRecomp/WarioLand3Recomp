@@ -21,7 +21,7 @@
 
 use rc_discover::{CodeMap, Loc};
 use rc_sm83::{Cond, Flow, Ind, Insn, Op, R16, R8};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 /// The number of shard crates (games/<id>/lifted/shardNN).
@@ -37,83 +37,6 @@ pub struct Output {
 
 fn fname((b, a): Loc) -> String {
     format!("f_{b:02x}_{a:04x}")
-}
-
-/// Who owns each instruction, and the function entries.
-struct Partition {
-    owner: BTreeMap<Loc, Loc>,
-    functions: BTreeSet<Loc>,
-}
-
-/// The locations control can reach from `at` without calling or leaving the function.
-fn local_succ(map: &CodeMap, at: Loc, insn: &Insn, inline_tables: &[Loc]) -> Vec<Loc> {
-    let next = (at.0, at.1.wrapping_add(u16::from(insn.len)));
-    let target = |t: u16| -> Option<Loc> {
-        match t {
-            0x0000..=0x3fff => Some((0, t)),
-            // Banked targets are local only in banked code (bank-0 code runs under any bank).
-            0x4000..=0x7fff if at.0 != 0 => Some((at.0, t)),
-            _ => None,
-        }
-    };
-    let mut v = Vec::new();
-    match insn.flow() {
-        Flow::Next => v.push(next),
-        Flow::Jump(t) => v.extend(target(t)),
-        Flow::Branch(t) => {
-            v.extend(target(t));
-            v.push(next);
-        }
-        Flow::Call { target: t, .. } => {
-            if !inline_tables.contains(&(0, t)) {
-                v.push(next);
-            }
-        }
-        Flow::Return { cond: true } => v.push(next),
-        _ => {}
-    }
-    v.retain(|l| map.code.contains_key(l));
-    v
-}
-
-fn partition(map: &CodeMap, inline_tables: &[Loc]) -> Partition {
-    let mut owner: BTreeMap<Loc, Loc> = BTreeMap::new();
-    let mut functions: BTreeSet<Loc> = BTreeSet::new();
-    let claim = |entry: Loc, owner: &mut BTreeMap<Loc, Loc>| {
-        let mut q = VecDeque::from([entry]);
-        while let Some(at) = q.pop_front() {
-            if owner.contains_key(&at) {
-                continue;
-            }
-            owner.insert(at, entry);
-            let insn = map.code[&at].insn;
-            for s in local_succ(map, at, &insn, inline_tables) {
-                if !owner.contains_key(&s) && !map.entries.contains(&s) {
-                    q.push_back(s);
-                }
-            }
-        }
-    };
-    for &e in &map.entries {
-        if map.code.contains_key(&e) && !owner.contains_key(&e) {
-            functions.insert(e);
-            claim(e, &mut owner);
-        }
-    }
-    // Code no entry reaches (only through a trace's middle, say): each piece its own function.
-    let rest: Vec<Loc> = map
-        .code
-        .keys()
-        .copied()
-        .filter(|l| !owner.contains_key(l))
-        .collect();
-    for l in rest {
-        if !owner.contains_key(&l) {
-            functions.insert(l);
-            claim(l, &mut owner);
-        }
-    }
-    Partition { owner, functions }
 }
 
 fn reg(r: R8) -> &'static str {
@@ -177,7 +100,7 @@ fn pair_set(r: R16, v: &str) -> String {
 /// Where the emitter is.
 struct Fx<'a> {
     map: &'a CodeMap,
-    part: &'a Partition,
+    part: &'a rc_discover::layout::Layout,
     func: Loc,
     blocks: &'a BTreeSet<Loc>,
     inline_tables: &'a [Loc],
@@ -352,26 +275,9 @@ impl Fx<'_> {
 
 /// Lifts the code map: the shard files, the declarations and the dispatch table.
 pub fn emit(map: &CodeMap, inline_tables: &[Loc], header: &str) -> Output {
-    let part = partition(map, inline_tables);
-
-    // Block starts: entries, the map's leaders, and what local flow reaches across a break.
-    let mut blocks: BTreeSet<Loc> = part.functions.clone();
-    blocks.extend(map.leaders.iter().filter(|l| map.code.contains_key(l)));
-    for (&at, code) in &map.code {
-        let insn = code.insn;
-        let next = (at.0, at.1.wrapping_add(u16::from(insn.len)));
-        if !matches!(insn.flow(), Flow::Next) && map.code.contains_key(&next) {
-            blocks.insert(next);
-        }
-        for s in local_succ(map, at, &insn, inline_tables) {
-            if part.owner.get(&s) != part.owner.get(&at) {
-                blocks.insert(s);
-            }
-            if !matches!(insn.flow(), Flow::Next) {
-                blocks.insert(s);
-            }
-        }
-    }
+    let lay = rc_discover::layout::layout(map, inline_tables);
+    let part = &lay;
+    let blocks = &lay.blocks;
 
     // Shards by bank, balanced by size.
     let mut bank_size: BTreeMap<u16, usize> = BTreeMap::new();
@@ -418,9 +324,9 @@ pub fn emit(map: &CodeMap, inline_tables: &[Loc], header: &str) -> Output {
             );
             let mut fx = Fx {
                 map,
-                part: &part,
+                part,
                 func: f,
-                blocks: &blocks,
+                blocks,
                 inline_tables,
                 foreign: &mut foreign,
                 shard_of: &shard_of,
@@ -503,7 +409,7 @@ pub fn emit(map: &CodeMap, inline_tables: &[Loc], header: &str) -> Output {
         );
     }
     decls.push_str("}\n\n/// (bank, address, function) for every block start.\npub static ENTRIES: &[(u16, u16, rc_abi::LiftedFn)] = &[\n");
-    for &b in &blocks {
+    for &b in blocks.iter() {
         if let Some(&f) = part.owner.get(&b) {
             let _ = writeln!(decls, "    ({:#04x}, {:#06x}, {}),", b.0, b.1, fname(f));
         }

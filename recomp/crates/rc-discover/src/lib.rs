@@ -23,6 +23,7 @@
 //! guessed around. The result is deterministic (ordered maps only).
 
 pub mod banks;
+pub mod layout;
 pub mod trace;
 
 use rc_sm83::{decode, Alu, Flow, Ind, Insn, Op, R8};
