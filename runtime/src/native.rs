@@ -357,6 +357,7 @@ pub fn exec(c: &mut Cpu, at: u16, bytes: [u8; 4]) {
 /// A blob in executable memory, and its block starts.
 pub struct Loaded {
     /// The executable mapping (none for code run in place).
+    #[cfg(not(target_family = "wasm"))]
     _map: Option<memmap2::Mmap>,
     /// (bank, address, function) for every block start.
     pub entries: Vec<(u16, u16, NativeFn)>,
@@ -428,6 +429,7 @@ fn entries(
 }
 
 /// Copies a blob made for this machine into executable memory.
+#[cfg(not(target_family = "wasm"))]
 pub fn load(b: &[u8]) -> Result<Loaded, String> {
     let (nf, nb, code_at, code_size) = header(b)?;
     let code = b
@@ -453,6 +455,7 @@ pub fn load_in_place(b: &'static [u8]) -> Result<Loaded, String> {
     }
     let entries = entries(b, nf, nb, b[code_at..].as_ptr(), code_size)?;
     Ok(Loaded {
+        #[cfg(not(target_family = "wasm"))]
         _map: None,
         entries,
     })
@@ -483,6 +486,7 @@ pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8
 
 /// Freshly written code made visible to instruction fetch: Windows on ARM64 asks for it; Linux
 /// does it when pages become executable, and x86 keeps its caches coherent.
+#[cfg(not(target_family = "wasm"))]
 fn flush_instruction_cache(base: *const u8, len: usize) {
     #[cfg(all(windows, target_arch = "aarch64"))]
     {
@@ -497,4 +501,53 @@ fn flush_instruction_cache(base: *const u8, len: usize) {
         }
     }
     let _ = (base, len);
+}
+
+/// The helpers for the browser's code module (`rc-emit-wasm` imports them as `rc.*`; the page
+/// passes these exports of the player module).
+///
+/// # Safety
+///
+/// Each takes the CPU state the code module was called with: valid, and not otherwise borrowed
+/// while the call runs.
+#[cfg(target_family = "wasm")]
+#[allow(clippy::missing_safety_doc)]
+pub mod wasm {
+    use super::*;
+
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_exec(c: *mut Cpu, at: u32, bytes: u32) {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_exec(c, at, bytes) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_service(c: *mut Cpu, at: u32) -> u32 {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_service(c, at) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_call(c: *mut Cpu, target: u32) {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_call(c, target) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_halt(c: *mut Cpu, next: u32) -> u32 {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_halt(c, next) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_push16(c: *mut Cpu, v: u32) {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_push16(c, v) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_pop16(c: *mut Cpu) -> u32 {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_pop16(c) }
+    }
+    #[no_mangle]
+    pub unsafe extern "C" fn rc_h_illegal(c: *mut Cpu, at: u32, op: u32) {
+        // SAFETY: the code module passes the CPU state it was given.
+        unsafe { h_illegal(c, at, op) }
+    }
 }

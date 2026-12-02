@@ -20,7 +20,6 @@ use std::sync::OnceLock;
 #[derive(Clone, Copy)]
 pub enum Entry {
     Rust(LiftedFn),
-    #[cfg(not(target_family = "wasm"))]
     Native(crate::native::NativeFn),
 }
 
@@ -36,8 +35,24 @@ pub fn register(entries: &[(u16, u16, LiftedFn)]) {
     let _ = TABLE.set(map);
 }
 
+/// Registers the browser's code module: function `i` is table slot `table_base + i`
+/// (`rc-emit-wasm`'s entries: bank << 16 | address, function index).
+#[cfg(target_family = "wasm")]
+pub fn register_wasm(entries: &[(u32, u32)], table_base: u32) {
+    let map = entries
+        .iter()
+        .map(|&(key, i)| {
+            // SAFETY: on wasm32 a function pointer is a table slot; the page put the code
+            // module's function `i`, of this signature, at `table_base + i`.
+            let f: crate::native::NativeFn =
+                unsafe { std::mem::transmute((table_base + i) as usize) };
+            (((key >> 16) as u16, key as u16), Entry::Native(f))
+        })
+        .collect();
+    let _ = TABLE.set(map);
+}
+
 /// Registers a package's native code (once, before running); it stays loaded for good.
-#[cfg(not(target_family = "wasm"))]
 pub fn register_native(loaded: crate::native::Loaded) {
     let map = loaded
         .entries
@@ -83,7 +98,6 @@ pub fn run_call(c: &mut Cpu, stop_sp: u32) {
                 ctx(c).entries += 1;
                 match e {
                     Entry::Rust(f) => f(c, c.pc),
-                    #[cfg(not(target_family = "wasm"))]
                     Entry::Native(f) => {
                         let pc = u32::from(c.pc);
                         // SAFETY: a function of the loaded blob, made for this machine and the

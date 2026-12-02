@@ -34,6 +34,9 @@ USAGE:
                                             the game for SYSTEM from your dump: native code
                                             (Cranelift) into the shell template, as a zip,
                                             AppImage, APK or IPA (default: out/)
+    recomp wasm [--games DIR] [-o FILE] ROM  the code as a WebAssembly module for the browser
+                                            player (as the converter page makes it; default:
+                                            generated/<game>/code.wasm)
     recomp seeds [--games DIR] --trace FILE... ROM
                                             write the traces' entries into the game's seeds
                                             file (addresses only), for discovery without traces
@@ -114,6 +117,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "seeds" => seeds(rest),
         "native" => native(rest),
         "template" => template(rest),
+        "wasm" => wasm(rest),
         "convert" => convert(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
@@ -671,6 +675,49 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
         "{}: {:.1} MB in {:.1} s",
         out.display(),
         pkg.len() as f64 / 1e6,
+        started.elapsed().as_secs_f64()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn wasm(args: &[String]) -> Result<ExitCode, String> {
+    let (games, rest) = games_option(args)?;
+    let (mut out, mut rom_path) = (None, None);
+    let mut it = rest.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" => out = Some(PathBuf::from(it.next().ok_or("-o needs a file")?)),
+            _ => rom_path = Some(a.clone()),
+        }
+    }
+    let rom_path = rom_path.ok_or("wasm needs the ROM")?;
+    let bytes = read(&rom_path)?;
+    let catalog = load_catalog(&games)?;
+    let hit = catalog
+        .identify(&bytes)
+        .ok_or("not a dump the manifests pin")?;
+    let d = &hit.game.discover;
+    let hints = rc_discover::Hints {
+        seeds: d.seed_list()?,
+        inline_tables: d.inline_table_list()?,
+        data: d.data_list()?,
+        bank_shadow: d.bank_shadow_addr()?,
+    };
+    let rom = rc_gb::Rom::new(&bytes).map_err(|e| e.to_string())?;
+    let started = std::time::Instant::now();
+    let map = rc_discover::discover(&rom, &hints, &rc_discover::TraceData::default());
+    let o = rc_emit_wasm::compile(&rom, &map, &hints.inline_tables);
+    let out = out.unwrap_or_else(|| {
+        PathBuf::from("generated")
+            .join(&hit.game.game.id)
+            .join("code.wasm")
+    });
+    std::fs::write(&out, &o.module).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!(
+        "{}: {} KiB, {} entries, in {:.1} s",
+        out.display(),
+        o.module.len() / 1024,
+        o.entries.len(),
         started.elapsed().as_secs_f64()
     );
     Ok(ExitCode::SUCCESS)

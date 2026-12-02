@@ -17,7 +17,6 @@ pub mod clock;
 pub mod interp;
 pub mod lifted;
 pub mod machine;
-#[cfg(not(target_family = "wasm"))]
 pub mod native;
 pub mod trace;
 
