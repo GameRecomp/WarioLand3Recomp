@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "rc-difftest"
+description = "Every SM83 instruction form lifted by rc-emit-rust and interpreted, compared from random states"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rc-abi.workspace = true
+
+[dev-dependencies]
+rc-runtime.workspace = true
+rc-platform.workspace = true
+
+[build-dependencies]
+rc-discover.workspace = true
+rc-emit-rust.workspace = true
+rc-gb.workspace = true
+rc-sm83.workspace = true
+
+# The lifted test code: no_mangle entry points and extern declarations.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

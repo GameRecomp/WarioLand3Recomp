@@ -40,8 +40,7 @@ page and conventions. What differs:
 |-------|-------|-----|
 | identify | `rc-manifest`, `rc-gb` | Load `games/warioland3/game.toml`; match bytes by size and SHA-256; check the header (logo, checksums, MBC5, sizes) against what the manifest records. |
 | discover | `rc-discover` | The code map by (bank, address). What the run traces executed first; then recursive descent from the reset, the vectors, the seeds and every entry found; in bank 0 the set of banks that can be mapped, from constant writes, the bank shadow variable and a summary per routine of the bank it leaves mapped; inline jump tables by hint. Unresolvable banks stay dynamic sites. Coverage report per bank, `codemap.json`. |
-| lift | `rc-sm83` → `rc-ir` (M3) | Decode each instruction (shared table with the interpreter) and express it as IR: 8/16-bit values, the flags apart, memory accesses with their known region, the cycle count. |
-| emit | `rc-emit-rust` (M3), `rc-emit-native` (M7), `rc-emit-wasm` (M8) | Rust for development builds; Cranelift machine code for the converter; WebAssembly for the browser. Deterministic. |
+| lift, emit | `rc-sm83`, `rc-emit-rust` | Each decoded instruction as calls to `rc_abi::ops` (the interpreter's operations, cycle for cycle); functions by entry, blocks as `loop { match }`, eight shard crates, the dispatch table. Deterministic. Checked by the difftests (`runtime/difftest`) and by frame hashes against the interpreter. Later: `rc-ir` with `rc-emit-native` (Cranelift, M7) and `rc-emit-wasm` (M8). |
 | convert | `rc-convert`, `rc-web` (M7, M8) | Without a compiler: dump → identify → discover (manifest + seeds) → Cranelift → shell template + code blob (+ the dump in `data/`), or WebAssembly into the browser's storage. |
 | CLI | `rc-cli` (`recomp`) | `identify`, `info`; later `trace`, `discover`, `lift`, `convert`, `template`. |
 
@@ -55,9 +54,10 @@ page and conventions. What differs:
   selected ROM bank, the VRAM bank, cartridge RAM when enabled, WRAM bank 0 and the selected WRAM bank); a null
   one sends the access to the runtime (writes to ROM are MBC5 register writes; page `0xF` holds echo RAM, OAM,
   I/O and HRAM). Bank switches change a page pointer, nothing else.
-- **Cycles and events**: lifted code adds each block's machine cycles to `cycles` and compares with `deadline`
-  at block ends and before I/O; reaching it calls `service`, which converts machine cycles to dots (4, or 2 in
-  double speed), catches the PPU, timer, APU and DMA up, raises interrupts and computes the next deadline.
+- **Cycles and events**: lifted code counts machine cycles as the interpreter does and compares `cycles` with
+  `deadline` before every instruction (per block is M5); reaching it calls the service, which converts
+  machine cycles to dots (4, or 2 in double speed), catches the PPU, timer, APU and DMA up, takes a due
+  interrupt, lets `ei` take effect and computes the next deadline (now, if an interrupt is due).
 - **Interrupts**: taken in `service` when IME is set and IE & IF is not zero: the current `pc` is pushed on the
   guest stack and the handler's lifted code is called as a host call; its `reti` returns there. `ei` takes
   effect one instruction late; writes to IE and IF and `ei`/`reti` end their block so a pending interrupt is

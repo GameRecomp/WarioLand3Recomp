@@ -165,6 +165,19 @@ name = "rc-convert"
 version = "0.1.0"
 
 [[package]]
+name = "rc-difftest"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+ "rc-discover",
+ "rc-emit-rust",
+ "rc-gb",
+ "rc-platform",
+ "rc-runtime",
+ "rc-sm83",
+]
+
+[[package]]
 name = "rc-discover"
 version = "0.1.0"
 dependencies = [

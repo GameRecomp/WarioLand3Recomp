@@ -13,12 +13,15 @@ M0 done, M1 nearly: the interpreter with the whole CGB plays into the first leve
 saves, gives identical frame hashes run after run; Blargg's CPU and timing ROMs and `cgb-acid2` pass
 (`tools/test-roms`). `RC_TRACE=code` writes run traces to `traces/`. M2 in progress: `recomp discover`
 builds the code map from traces and bank summaries (no problems, no dynamic sites with the first trace);
-what remains is traces of a whole playthrough. Next: M3, lifting (docs/PLAN.md). The maintainer
+what remains is traces of a whole playthrough. M3 done: `recomp lift` writes Rust into `generated/`, the
+shell includes it, and the lifted program gives the same frame hashes as the interpreter; difftests in
+`runtime/difftest`. Next: M4 (a playthrough), M5 (performance). The maintainer
 also wants the tiles as textures (M6b: packs, scaler, outline font).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"
-cargo run -p warioland3                   # SDL3 window (system SDL3; --features sdl-static builds it)
+cargo run --release -p rc-cli -- lift --trace traces/... "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3         # SDL3 window, lifted code if lifted (--features sdl-static)
 tools/audit.sh                            # what the pre-commit hook runs
 ```
 

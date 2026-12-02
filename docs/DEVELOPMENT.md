@@ -47,7 +47,20 @@ cargo run --release -p rc-cli -- discover --trace traces/world-n1.txt --trace tr
 It prints the coverage per bank and the problems (overlapping code, illegal opcodes, each with where the
 path came from) and writes `generated/warioland3/codemap.json`. Traces stay local (`traces/`).
 
-Planned (docs/PLAN.md): `recomp lift` and the shards (M3),
+Lifting (M3): after `discover`, `lift` writes the Rust into `generated/warioland3/` (never committed), and
+the next build of the shell includes it (16 s for a release build on 16 cores here):
+
+```sh
+cargo run --release -p rc-cli -- lift --trace traces/a.txt --trace traces/b.txt "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo build --release -p warioland3              # warns if game.toml changed since the lift
+RC_MODE=interp|lifted target/release/warioland3  # force one (default: lifted when built in)
+RC_FRAMEHASH=/tmp/l.txt RC_MODE=lifted ...; RC_FRAMEHASH=/tmp/i.txt RC_MODE=interp ...; cmp /tmp/l.txt /tmp/i.txt
+cargo test -p rc-difftest                        # every instruction form, lifted against interpreted
+```
+
+`RC_TRACE=misses` lists the ROM addresses the dispatcher had to interpret (none should be left).
+
+Planned (docs/PLAN.md):
 `recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
 
 ## Run options
@@ -67,8 +80,11 @@ Planned (docs/PLAN.md): `recomp lift` and the shards (M3),
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (default `traces/run-<pid>.txt`) |
 | `RC_TRACE=pc`, `RC_TRACE_FROM=N`, `RC_TRACE_TOP=N` | the most executed addresses (from frame N on) |
 | `RC_WATCH=c09c,d548@N` | print these bytes every N frames |
+| `RC_MODE=interp|lifted` | the interpreter or the lifted code (default: lifted when built in) |
+| `RC_TRACE=misses` | the ROM addresses the dispatcher interpreted (headless summary always counts them) |
+| `RC_NO_GENERATED=1` (build) | build without `generated/`, as CI does |
 
-Planned: `RC_TRACE=misses,io,fps`, `--bench N`, `--interp` (force the interpreter).
+Planned: `RC_TRACE=io,fps`, `--bench N`, `--interp` (force the interpreter).
 
 `recomp disasm ROM BANK:ADDR [COUNT]` prints the code at an address. Disassembly is for looking only: never
 commit, paste or upload it (CONTRIBUTING.md).

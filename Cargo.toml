@@ -7,6 +7,7 @@ members = [
   "recomp/crates/*",
   "runtime",
   "runtime/abi",
+  "runtime/difftest",
   "hw",
   "platform",
   "games/warioland3",

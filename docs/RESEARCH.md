@@ -65,4 +65,17 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 
 ## Measurements
 
-Performance numbers (frames a second, headless and unpaced) go here from M1 on, per change and machine.
+Headless and unpaced, release build, this machine (16 cores), the scripted run through the first level
+(18 400 frames):
+
+| Date | What | Frames a second |
+|------|------|-----------------|
+| 2026-12-02 | interpreter | 7 600 |
+| 2026-12-02 | lifted code, exact (a deadline check per instruction, cycles per access) | 9 300 |
+
+Most of each frame the game waits in `halt`, which both skip in one step, so these numbers say more about
+the waiting than about the code; M5 measures per frame of guest work. The lifted run still interprets RAM
+code: about 210 instructions a frame (the routine at `0xFF80`, mostly).
+
+Building the lifted code (2 710 functions, 63 265 instructions, 12 MB of Rust in eight shards): 16 s for a
+release build on 16 cores, 400 MB at most.

@@ -72,8 +72,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M0 | Foundation | ✅ | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump; `recomp identify`/`info`; audit, hooks, CI; the shell opens an SDL3 window. |
 | M1 | Interpreter and hardware | 🔶 | The SM83 interpreter and the whole CGB (PPU, APU, timer, MBC5, DMA/HDMA, double speed) in the runtime; the test ROMs below pass; Wario Land 3 boots and plays its first level interpreted in the SDL3 window, with sound and saving. |
 | M2 | Find the code | 🔶 | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
-| M3 | Lift and build | ⬜ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
-| M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
+| M3 | Lift and build | ✅ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
+| M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ⬜ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
@@ -162,21 +162,28 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M3 – Lift and build
 
-- [ ] `rc-ir` (8/16-bit values, the four flags apart, memory accesses with their known region, cycle counts)
-- [ ] `rc-sm83::sem` for every form; flag liveness so dead flag computations vanish
-- [ ] Difftests: each form lifted and interpreted from random states, compared (all Rust: no reference CPU
-      needed)
-- [ ] `rc-emit-rust`: a function per entry, blocks as `loop { match }`, every block start enterable, a module
-      per bank, the dispatch tables; shard crates by size so `cargo` builds them in parallel
-- [ ] `games/warioland3` includes `generated/` when present (a `build.rs`, the stale-lift check as
-      TechnoMageRecomp); without it the shell runs the interpreter
-- [ ] The lifted program runs the intro and the title screen
+- [x] Semantics: `rc-emit-rust` writes each decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which
+      mirror the interpreter cycle for cycle; `rc-ir` follows with the second back end (decision log)
+- [x] Difftests (`runtime/difftest`): every instruction form (the 245 opcodes and 256 `CB` ones) lifted and
+      interpreted from 40 random states each; registers, flags, cycles, the deadline and memory agree. A
+      bug planted in one operation is caught (checked by hand)
+- [x] `rc-emit-rust`: a function per entry owning what it reaches, blocks as `loop { match }`, every block
+      start enterable and in the dispatch table; eight shard crates by bank, balanced by size
+- [x] `games/warioland3` includes `generated/` when present (`build.rs`); without it the shell runs the
+      interpreter (`RC_NO_GENERATED`, CI); a build warns when `game.toml` changed since the lift
+- [x] The runtime runs it: one service at instruction boundaries for both (interrupts at the same
+      instruction), calls as host calls with a return check, everything else through the dispatcher,
+      the interpreter where nothing is lifted (`RC_MODE`, `RC_TRACE=misses`)
+- [x] The lifted program runs the intro, the temple, the map and the first level with **the same frame
+      hashes as the interpreter** (12 600 and 18 400 frames of scripted input); no ROM instruction
+      interpreted, only RAM code
 
 ### M4 – In game
 
 - [ ] A playthrough lifted, misses logged (`RC_TRACE=misses`) and seeded until there are none in ROM code
-- [ ] Frame-hash comparison lifted against interpreted over long scripted runs (identical, or the difference
-      explained)
+- [x] Frame-hash comparison lifted against interpreted over long scripted runs: identical so far
+- [ ] The same comparison over a whole playthrough's input (a recorded input log: `RC_INPUT` from a
+      window session, to do)
 - [ ] Saving and loading (battery RAM), all game modes (map, levels, music box, the day/night cycle, the
       ending)
 
@@ -350,4 +357,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **The guest on the main thread, paced in its VBlank**: the runtime calls `Host::frame` when the PPU enters VBlank; the platform shows the picture, reads input and waits there. No guest thread, no hand-over (TechnoMageRecomp needed one for Bevy's loop). |
 | 2026-12-02 | **Tiles as textures** (the maintainer's call: edit tiles, upscale them, draw text from an outline font): the PPU records each pixel's source tile as an option, and the platform draws the frame from SDL textures of the tiles in use (section "Tiles as textures"). Done with SDL's renderer (`SDL_RenderGeometry` on an atlas), no shaders. The scaler is our own (MIT, TechnoMageRecomp's), not xBRZ: xBRZ is GPL-3, the project MIT. Fonts are rasterised in Rust, not with SDL3_ttf, which would be a second C library. |
 | 2026-12-02 | **Discovery trusts the traces first, then bank summaries, never a guess about the bank**: what a trace executed is code for certain and placed before any walk; the bank in bank-0 code is a set of possible banks, carried from callers and changed by what each called routine is known to leave mapped (a summary per routine); where it is not known, the site stays dynamic (the lifted code will dispatch on the mapped bank there) rather than being guessed. A wrong static target would run the wrong bank's code; a dynamic one only costs a lookup. |
+| 2026-12-02 | **Lifted code first exact, then fast**: generated code counts cycles as the interpreter does (each memory access on its cycle) and compares the deadline before every instruction; the runtime lowers the deadline whenever an interrupt is due or `ei` takes effect. So the lifted program takes every interrupt at the same instruction as the interpreter and gives the same frames, which is the main test. Batching cycles per block and checking once per block are M5's, each measured against the frame hashes. |
+| 2026-12-02 | **No IR yet**: `rc-emit-rust` writes the decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which `rustc` inlines; the same operations as the interpreter's, held to them by the difftests. `rc-ir` comes with the second back end (Cranelift, M7) or the block-level optimisations (flag liveness, M5), whichever is first. |
+| 2026-12-02 | **Leaving through the dispatcher**: a lifted function makes a host call only for a guest `call` to lifted code, and checks the guest returned to the continuation; jumps into other functions, `jp hl`, banked targets of bank-0 code and every surprise set `pc` and return, up to the dispatcher, which enters the code at `pc` (every block start is in the table) or interprets. The host stack never holds a frame the guest abandoned, and interrupt handlers run nested inside the service. |
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |

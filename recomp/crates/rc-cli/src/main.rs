@@ -313,6 +313,10 @@ fn discover(args: &[String]) -> Result<Discovered, String> {
     })
 }
 
+fn games_dir_of(args: &[String]) -> Result<PathBuf, String> {
+    Ok(games_option(args)?.0)
+}
+
 /// Writes `contents` to `path` unless it holds that already (so cargo rebuilds only what changed).
 fn write_if_changed(path: &Path, contents: &str) -> Result<bool, String> {
     if std::fs::read_to_string(path).is_ok_and(|old| old == contents) {
@@ -347,6 +351,13 @@ fn lift(args: &[String]) -> Result<ExitCode, String> {
     );
     let out = rc_emit_rust::emit(&d.map, &d.hints.inline_tables, &header);
     let mut changed = 0;
+    // What the lift used, so a build notices a manifest changed since (games/<id>/build.rs).
+    let manifest = std::fs::read(games_dir_of(&args)?.join(&d.game).join("game.toml"))
+        .map_err(|e| format!("game.toml: {e}"))?;
+    write_if_changed(
+        &d.out_dir.join("lift-inputs.txt"),
+        &format!("game.toml {}\n", rc_manifest::sha256_hex(&manifest)),
+    )?;
     for (name, text) in &out.files {
         if write_if_changed(&d.out_dir.join(name), text)? {
             changed += 1;
