@@ -213,8 +213,21 @@ fn run() -> Result<(), String> {
         "lcd" => rc_runtime::hw::color::Colors::Lcd,
         _ => rc_runtime::hw::color::Colors::Raw,
     };
+    let user = rc_platform::user_dir();
+    let pack_dir = (!settings.pack.is_empty())
+        .then(|| user.join("packs").join(&settings.pack))
+        .filter(|p| {
+            let ok = p.is_dir();
+            if !ok {
+                eprintln!("warioland3: pack {} not found", p.display());
+            }
+            ok
+        });
+    let tile_layer = settings.tiles != "off" && !args.headless;
     let options = Options {
         settings,
+        pack_dir,
+        dump_dir: Some(user.join("dump")),
         ..Options::default()
     };
     let host = rc_platform::open(&options, args.headless)?;
@@ -227,6 +240,7 @@ fn run() -> Result<(), String> {
         };
     let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
     machine.bus.ppu.set_colors(colors);
+    machine.bus.ppu.set_tile_layer(tile_layer);
     let trace = std::env::var("RC_TRACE").unwrap_or_default();
     let trace: Vec<&str> = trace.split(',').collect();
     if trace.contains(&"pc") {

@@ -36,6 +36,23 @@ pub fn encode(picture: &Picture) -> Vec<u8> {
             raw.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8]);
         }
     }
+    file(SCREEN_W as u32, SCREEN_H as u32, 2, &raw)
+}
+
+/// RGBA pixels as a PNG file.
+pub fn encode_rgba(w: usize, h: usize, pixels: &[[u8; 4]]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity(h * (1 + w * 4));
+    for row in pixels.chunks(w) {
+        raw.push(0);
+        for p in row {
+            raw.extend_from_slice(p);
+        }
+    }
+    file(w as u32, h as u32, 6, &raw)
+}
+
+/// A PNG of filtered rows `raw` (colour type 2 or 6, 8 bits).
+fn file(w: u32, h: u32, color_type: u8, raw: &[u8]) -> Vec<u8> {
     // zlib: stored blocks of at most 65535 bytes, then Adler-32.
     let mut z = vec![0x78, 0x01];
     let blocks: Vec<&[u8]> = raw.chunks(65535).collect();
@@ -46,7 +63,7 @@ pub fn encode(picture: &Picture) -> Vec<u8> {
         z.extend_from_slice(b);
     }
     let (mut a, mut b) = (1u32, 0u32);
-    for &x in &raw {
+    for &x in raw {
         a = (a + u32::from(x)) % 65521;
         b = (b + a) % 65521;
     }
@@ -54,9 +71,9 @@ pub fn encode(picture: &Picture) -> Vec<u8> {
 
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&(SCREEN_W as u32).to_be_bytes());
-    ihdr.extend_from_slice(&(SCREEN_H as u32).to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.extend_from_slice(&[8, color_type, 0, 0, 0]);
     chunk(&mut out, b"IHDR", &ihdr);
     chunk(&mut out, b"IDAT", &z);
     chunk(&mut out, b"IEND", &[]);

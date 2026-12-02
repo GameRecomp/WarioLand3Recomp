@@ -38,6 +38,12 @@ pub struct Settings {
     pub volume: u32,
     pub gamepad: PadLayout,
     pub touch: Touch,
+    /// `off`, `plain` or `smooth`: draw the picture from its tiles (docs/PLAN.md).
+    pub tiles: String,
+    /// A texture pack: a folder under `packs/` in the user directory, or empty.
+    pub pack: String,
+    /// Write every new tile to `dump/` in the user directory (to make packs).
+    pub dump_tiles: bool,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -66,6 +72,9 @@ impl Default for Settings {
             volume: 100,
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
+            tiles: "off".into(),
+            pack: String::new(),
+            dump_tiles: false,
             keys: [
                 "Up",
                 "Down",
@@ -103,6 +112,12 @@ volume = {volume}
 gamepad = {gamepad}
 # The on-screen pad: auto (when the screen is touched), on, off.
 touch = {touch}
+# Draw the picture from its tiles as textures: off; plain; smooth (enlarged by an edge-directed
+# scaler). With a pack (a folder in packs/ beside this file) its pictures replace tiles, and its
+# font.ttf with glyphs.txt draws the text. dump_tiles writes every new tile to dump/ for packs.
+tiles = {tiles}
+pack = {pack}
+dump_tiles = {dump_tiles}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -177,6 +192,14 @@ impl Settings {
                         _ => None,
                     },
                 ),
+                "tiles" => set(
+                    &mut s.tiles,
+                    ["off", "plain", "smooth"]
+                        .contains(&v)
+                        .then(|| v.to_string()),
+                ),
+                "pack" => set(&mut s.pack, Some(v.to_string())),
+                "dump_tiles" => set(&mut s.dump_tiles, flag(v)),
                 _ => match KEY_NAMES.iter().position(|&x| x == k) {
                     Some(i) => set(&mut s.keys[i], (!v.is_empty()).then(|| v.to_string())),
                     None => false,
@@ -198,6 +221,9 @@ impl Settings {
             .replace("{integer_scale}", b(self.integer_scale))
             .replace("{vsync}", b(self.vsync))
             .replace("{colors}", &self.colors)
+            .replace("{tiles}", &self.tiles)
+            .replace("{pack}", &self.pack)
+            .replace("{dump_tiles}", b(self.dump_tiles))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{volume}", &self.volume.to_string())
             .replace(

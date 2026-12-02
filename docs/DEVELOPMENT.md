@@ -110,10 +110,27 @@ Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, el
 directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
 first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
 
+## Tiles as textures and packs
+
+`tiles = plain` or `smooth` in the settings draws the picture from its tiles. A pack is a folder in
+`packs/` in the user directory, named by `pack = <folder>`:
+
+- `<shape>.png`: replaces the tile in every colour; `<shape>_<colours>.png` only in those colours. Square,
+  a multiple of 8 a side (drawn at 32), with alpha for objects.
+- `font.ttf` and `glyphs.txt` with `<shape> = <character>` lines (`space` for a blank): text tiles drawn
+  as glyphs of the font, in the tile's colours.
+
+`dump_tiles = true` writes every tile the game shows to `dump/<shape>_<colours>.png` (8 x 8), named as a
+pack wants them: copy the ones to replace into the pack, enlarge and edit them. Dumped tiles and packs made
+from them are the game's pictures: keep them out of the repository.
+
+`RC_WINDOW_SHOT=file.png@N` saves what the window shows at frame N (checking the renderer).
+
 ## Testing
 
 - Unit tests per crate (`cargo test --workspace`), no game data needed.
 - Tests that need the dump or the test ROMs are `#[ignore]`d and read them from `orig/`:
-  `cargo test --workspace -- --ignored`.
+  `cargo test --workspace -- --ignored`. `runtime/tests/tiles.rs` composes every frame from the tile layer
+  and compares it with the picture (`RC_INPUT=@file RC_TILE_FRAMES=N` for a recorded session).
 - From M3: difftests of every instruction form (lifted against interpreted, random states) and frame-hash
   comparisons of scripted runs (lifted against interpreted).

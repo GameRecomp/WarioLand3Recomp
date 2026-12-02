@@ -9,9 +9,11 @@
 //! queued, so the two clocks may differ.
 
 use crate::settings::{PadLayout, Touch};
+use crate::tiles::{self, Textures, SLOT};
 use crate::{
     button, touch, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W,
 };
+use rc_hw::tiles::{TileFrame, TileKey};
 use sdl3_sys::everything::*;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -38,7 +40,19 @@ pub struct Window {
     previous: Box<Picture>,
     blended: Box<Picture>,
     volume: f32,
+    /// Tiles as textures: the atlas, where each tile sits in it, and where textures come from.
+    atlas: *mut SDL_Texture,
+    slots: std::collections::HashMap<TileKey, u32>,
+    next_slot: u32,
+    textures: Option<Textures>,
+    /// `RC_WINDOW_SHOT=file.png@N`: the window's picture of frame N (checking the renderer).
+    shot: Option<(u64, String)>,
+    frames: u64,
 }
+
+/// The atlas: 64 × 64 slots of `SLOT` pixels.
+const ATLAS: usize = 64 * SLOT;
+const ATLAS_SLOTS: u32 = 64 * 64;
 
 fn error(what: &str) -> String {
     // SAFETY: SDL_GetError returns a valid, NUL-terminated string owned by SDL.
@@ -124,6 +138,38 @@ impl Window {
                     SDL_ResumeAudioStreamDevice(audio);
                 }
             }
+            let mode = match set.tiles.as_str() {
+                "plain" => tiles::Mode::Plain,
+                "smooth" => tiles::Mode::Smooth,
+                _ => tiles::Mode::Off,
+            };
+            let mut atlas = std::ptr::null_mut();
+            if mode != tiles::Mode::Off {
+                atlas = SDL_CreateTexture(
+                    renderer,
+                    SDL_PIXELFORMAT_RGBA32,
+                    SDL_TEXTUREACCESS_STATIC,
+                    ATLAS as i32,
+                    ATLAS as i32,
+                );
+                if atlas.is_null() {
+                    eprintln!("{}", error("tiles as textures off: SDL_CreateTexture"));
+                } else {
+                    SDL_SetTextureScaleMode(atlas, SDL_SCALEMODE_NEAREST);
+                    SDL_SetTextureBlendMode(atlas, SDL_BLENDMODE_BLEND);
+                }
+            }
+            let textures = (!atlas.is_null()).then(|| {
+                Textures::new(
+                    mode,
+                    options.pack_dir.as_deref(),
+                    if set.dump_tiles {
+                        options.dump_dir.as_deref()
+                    } else {
+                        None
+                    },
+                )
+            });
             let keys = std::array::from_fn(|i| {
                 set.keys[i]
                     .split(',')
@@ -148,6 +194,15 @@ impl Window {
                 previous: Box::new([0; SCREEN_W * SCREEN_H]),
                 blended: Box::new([0; SCREEN_W * SCREEN_H]),
                 volume: set.volume.min(100) as f32 / 100.0,
+                atlas,
+                slots: Default::default(),
+                next_slot: 0,
+                textures,
+                shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
+                    let (path, n) = v.rsplit_once('@')?;
+                    Some((n.parse().ok()?, path.to_string()))
+                }),
+                frames: 0,
             })
         }
     }
@@ -174,6 +229,131 @@ impl Window {
             y: ((h - dh) / 2.0).floor(),
             w: dw,
             h: dh,
+        }
+    }
+
+    /// The tile's slot in the atlas, its texture made and uploaded the first time.
+    fn slot(&mut self, key: &TileKey) -> u32 {
+        if let Some(&s) = self.slots.get(key) {
+            return s;
+        }
+        if self.next_slot == ATLAS_SLOTS {
+            // Full: start over (the textures are made again as they are needed).
+            self.slots.clear();
+            self.next_slot = 0;
+        }
+        let s = self.next_slot;
+        self.next_slot += 1;
+        let t = self.textures.as_mut().map(|t| t.make(key));
+        if let Some(t) = t {
+            let rect = SDL_Rect {
+                x: ((s % 64) as usize * SLOT) as i32,
+                y: ((s / 64) as usize * SLOT) as i32,
+                w: SLOT as i32,
+                h: SLOT as i32,
+            };
+            // SAFETY: `t.pixels` holds SLOT × SLOT RGBA pixels, the rectangle's size.
+            unsafe {
+                SDL_UpdateTexture(
+                    self.atlas,
+                    &rect,
+                    t.pixels.as_ptr().cast(),
+                    (SLOT * 4) as i32,
+                );
+            }
+        }
+        self.slots.insert(*key, s);
+        s
+    }
+
+    /// The picture drawn from its tiles: the background's quads, then the objects' over them.
+    fn draw_tiles(&mut self, frame: &TileFrame, dst: &SDL_FRect) {
+        let slots: Vec<u32> = frame.tiles.iter().map(|k| self.slot(k)).collect();
+        let sx = dst.w / SCREEN_W as f32;
+        let sy = dst.h / SCREEN_H as f32;
+        let texel = SLOT as f32 / 8.0 / ATLAS as f32;
+        let white = SDL_FColor {
+            r: 1.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        };
+        let mut vertices: Vec<SDL_Vertex> = Vec::new();
+        let mut indices: Vec<i32> = Vec::new();
+        for layer in [&frame.bg, &frame.obj] {
+            for q in tiles::quads(layer) {
+                let s = slots[usize::from(q.tile)];
+                let (ox, oy) = (
+                    (s % 64) as f32 * SLOT as f32 / ATLAS as f32,
+                    (s / 64) as f32 * SLOT as f32 / ATLAS as f32,
+                );
+                let x0 = dst.x + f32::from(q.x) * sx;
+                let y0 = dst.y + f32::from(q.y) * sy;
+                let x1 = x0 + f32::from(q.w) * sx;
+                let y1 = y0 + f32::from(q.h) * sy;
+                let (u0, u1) = (ox + q.u0 * texel, ox + q.u1 * texel);
+                let (v0, v1) = (oy + q.v0 * texel, oy + q.v1 * texel);
+                let base = vertices.len() as i32;
+                for (x, y, u, v) in [
+                    (x0, y0, u0, v0),
+                    (x1, y0, u1, v0),
+                    (x1, y1, u1, v1),
+                    (x0, y1, u0, v1),
+                ] {
+                    vertices.push(SDL_Vertex {
+                        position: SDL_FPoint { x, y },
+                        color: white,
+                        tex_coord: SDL_FPoint { x: u, y: v },
+                    });
+                }
+                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            }
+        }
+        // SAFETY: the vertices and indices are plain data that live through the call.
+        unsafe {
+            SDL_RenderGeometry(
+                self.renderer,
+                self.atlas,
+                vertices.as_ptr(),
+                vertices.len() as i32,
+                indices.as_ptr(),
+                indices.len() as i32,
+            );
+        }
+    }
+
+    /// The rendered output as PNG (`RC_WINDOW_SHOT`).
+    fn save_shot(&self) {
+        let Some((_, path)) = &self.shot else { return };
+        // SAFETY: SDL returns a surface it allocated (or null); it is converted, read and freed.
+        unsafe {
+            let raw = SDL_RenderReadPixels(self.renderer, std::ptr::null());
+            if raw.is_null() {
+                eprintln!("{}", error("RC_WINDOW_SHOT"));
+                return;
+            }
+            let rgba = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32);
+            SDL_DestroySurface(raw);
+            if rgba.is_null() {
+                return;
+            }
+            let (w, h, pitch) = (
+                (*rgba).w as usize,
+                (*rgba).h as usize,
+                (*rgba).pitch as usize,
+            );
+            let bytes = std::slice::from_raw_parts((*rgba).pixels.cast::<u8>(), pitch * h);
+            let mut px = Vec::with_capacity(w * h);
+            for y in 0..h {
+                for x in 0..w {
+                    let o = y * pitch + x * 4;
+                    px.push([bytes[o], bytes[o + 1], bytes[o + 2], 255]);
+                }
+            }
+            SDL_DestroySurface(rgba);
+            if let Err(e) = std::fs::write(path, crate::png::encode_rgba(w, h, &px)) {
+                eprintln!("RC_WINDOW_SHOT: {path}: {e}");
+            }
         }
     }
 
@@ -430,7 +610,7 @@ impl Host for Window {
         }
     }
 
-    fn frame(&mut self, picture: &Picture) -> Input {
+    fn frame(&mut self, picture: &Picture, tile_frame: Option<&TileFrame>) -> Input {
         if self.options.settings.frame_blend {
             for ((o, &a), &b) in self
                 .blended
@@ -466,10 +646,20 @@ impl Host for Window {
         unsafe {
             SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
             SDL_RenderClear(self.renderer);
-            SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
+        }
+        match tile_frame {
+            Some(f) if f.valid && self.textures.is_some() => self.draw_tiles(f, &dst),
+            // SAFETY: the renderer and texture are alive.
+            _ => unsafe {
+                SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
+            },
         }
         if self.touch_shown() {
             self.draw_touch(touched);
+        }
+        self.frames += 1;
+        if self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
+            self.save_shot();
         }
         // SAFETY: as above.
         unsafe { SDL_RenderPresent(self.renderer) };
@@ -498,6 +688,9 @@ impl Drop for Window {
             }
             if !self.audio.is_null() {
                 SDL_DestroyAudioStream(self.audio);
+            }
+            if !self.atlas.is_null() {
+                SDL_DestroyTexture(self.atlas);
             }
             SDL_DestroyTexture(self.texture);
             SDL_DestroyRenderer(self.renderer);

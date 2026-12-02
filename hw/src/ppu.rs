@@ -9,6 +9,7 @@
 //! [`Ppu::next_event`]), so writes to VRAM between two catch-ups never reach lines already shown.
 
 use crate::color::Colors;
+use crate::tiles::{self, TileFrame, TileKey};
 use crate::{DOTS_PER_FRAME, DOTS_PER_LINE, SCREEN_H, SCREEN_W};
 
 /// Interrupt bits in IF.
@@ -78,6 +79,10 @@ pub struct Ppu {
     pub picture: Box<[u32; SCREEN_W * SCREEN_H]>,
     /// Screen off: when the next blank frame is due.
     off_frame_at: u64,
+    /// The tile layer, when asked for.
+    pub tiles: Option<Box<TileFrame>>,
+    /// This line's objects as tile sources ([`tiles::pack`]), when the layer is on.
+    obj_src: [u32; SCREEN_W],
 }
 
 impl Default for Ppu {
@@ -118,6 +123,8 @@ impl Default for Ppu {
             colors: Colors::default(),
             picture: Box::new([0x00ff_ffff; SCREEN_W * SCREEN_H]),
             off_frame_at: DOTS_PER_FRAME as u64,
+            tiles: None,
+            obj_src: [tiles::NONE; SCREEN_W],
         };
         p.refresh_colors();
         p
@@ -154,6 +161,11 @@ impl Ppu {
 
     pub fn mode(&self) -> u8 {
         self.mode
+    }
+
+    /// Records the tile layer from the next picture on (or stops).
+    pub fn set_tile_layer(&mut self, on: bool) {
+        self.tiles = on.then(Default::default);
     }
 
     /// Picks raw or corrected colours.
@@ -263,6 +275,9 @@ impl Ppu {
                 if self.ly == 154 {
                     self.ly = 0;
                     self.window_line = 0;
+                    if let Some(t) = &mut self.tiles {
+                        t.clear();
+                    }
                 }
                 if self.ly < SCREEN_H as u8 {
                     self.mode = 2;
@@ -293,6 +308,9 @@ impl Ppu {
             self.off_frame_at = now + u64::from(DOTS_PER_FRAME);
             // The screen shows white while it is off.
             self.picture.fill(0x00ff_ffff);
+            if let Some(t) = &mut self.tiles {
+                t.valid = false;
+            }
             ev.frame = true;
         } else if !was_on && self.on() {
             self.now = now;
@@ -300,6 +318,9 @@ impl Ppu {
             self.ly = 0;
             self.mode = 2;
             self.window_line = 0;
+            if let Some(t) = &mut self.tiles {
+                t.clear();
+            }
             self.update_stat(&mut ev);
         }
         ev
@@ -403,6 +424,20 @@ impl Ppu {
             let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
             let addr = bank + usize::from(tile) * 16 + row as usize * 2;
             let (lo, hi) = (vram[addr], vram[addr + 1]);
+            // The 8 x 8 tile this row belongs to, for the tile layer.
+            let src_id = self.tiles.as_mut().map(|t| {
+                let base = bank + (usize::from(tile) + row as usize / 8) * 16;
+                let pal = usize::from(attr & 7) * 4;
+                let mut colors = [0u32; 4];
+                colors.copy_from_slice(&self.obj_rgb[pal..pal + 4]);
+                let mut data = [0u8; 16];
+                data.copy_from_slice(&vram[base..base + 16]);
+                t.id(TileKey {
+                    data,
+                    colors,
+                    transparent: true,
+                })
+            });
             for px in 0..8 {
                 let sx = x + px;
                 if !(0..SCREEN_W as i32).contains(&sx) {
@@ -416,6 +451,10 @@ impl Ppu {
                 }
                 taken[sx] = true;
                 self.obj_any = true;
+                if let Some(id) = src_id {
+                    let texel_x = if attr & 0x20 != 0 { 7 - px } else { px };
+                    self.obj_src[sx] = tiles::pack(id, texel_x as u8, (row % 8) as u8);
+                }
                 self.obj_color[sx] = color;
                 self.obj_line_pal[sx] = attr & 7;
                 self.obj_behind[sx] = attr & 0x80 != 0;
@@ -480,6 +519,26 @@ impl Ppu {
             }
             let pal_base = usize::from(attr & 7) * 4;
             let bg_priority = attr & 0x80 != 0;
+            if let Some(t) = &mut self.tiles {
+                let tbase = bank + base;
+                let mut data = [0u8; 16];
+                data.copy_from_slice(&vram[tbase..tbase + 16]);
+                let mut colors = [0u32; 4];
+                colors.copy_from_slice(&self.bg_rgb[pal_base..pal_base + 4]);
+                let id = t.id(TileKey {
+                    data,
+                    colors,
+                    transparent: false,
+                });
+                let flip = attr & 0x20 != 0;
+                let line = usize::from(ly) * SCREEN_W;
+                for k in tx..tx + (end - x) {
+                    let texel_x = if flip { 7 - k } else { k };
+                    let at = line + x + (k - tx);
+                    t.bg[at] = tiles::pack(id, texel_x as u8, trow as u8);
+                    t.obj[at] = tiles::NONE;
+                }
+            }
             for (i, out) in row[x..end].iter_mut().enumerate() {
                 let color = usize::from((bits >> (14 - 2 * (tx + i))) as u8 & 3);
                 let mut rgb = self.bg_rgb[pal_base + color];
@@ -493,6 +552,9 @@ impl Ppu {
                         if !bg_wins {
                             rgb = self.obj_rgb
                                 [usize::from(self.obj_line_pal[xx]) * 4 + usize::from(oc)];
+                            if let Some(t) = &mut self.tiles {
+                                t.obj[usize::from(ly) * SCREEN_W + xx] = self.obj_src[xx];
+                            }
                         }
                     }
                 }

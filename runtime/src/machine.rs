@@ -243,7 +243,9 @@ impl Ctx {
             h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
         let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
-        self.input = self.host.frame(&self.bus.ppu.picture);
+        self.input = self
+            .host
+            .frame(&self.bus.ppu.picture, self.bus.ppu.tiles.as_deref());
         if let (Some(p), Some(t0)) = (&mut self.bus.profile, t0) {
             p.host += t0.elapsed();
         }

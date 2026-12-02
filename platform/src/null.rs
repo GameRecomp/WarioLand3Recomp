@@ -75,7 +75,7 @@ impl Default for Null {
 }
 
 impl Host for Null {
-    fn frame(&mut self, picture: &Picture) -> Input {
+    fn frame(&mut self, picture: &Picture, _tiles: Option<&rc_hw::tiles::TileFrame>) -> Input {
         self.frames += 1;
         self.last.copy_from_slice(picture);
         let n = self.frames;

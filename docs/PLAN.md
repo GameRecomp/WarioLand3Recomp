@@ -76,7 +76,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
-| M6b | Tiles as textures | ⬜ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
+| M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | ⬜ | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -221,22 +221,26 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M6b – Tiles as textures
 
-- [ ] PPU tile layer (switched on by the platform): per pixel the winning layer's source (tile address and
-      bank, row and column after flips, palette, colour index) for the background and for an object over it;
-      recorded while a line is drawn, nothing when off
-- [ ] Tile identity by content: the 16 bytes of a tile row set hashed (with the palette's colours for packs
-      that need them), cached per frame for the tiles in use
-- [ ] Renderer: tile textures in an atlas (`SDL_Texture`), the frame as quads through `SDL_RenderGeometry`:
-      runs of pixels from the same tile row merged, rows of the same tile stacked, so a still screen is some
-      400 quads; raster effects cost more quads, never wrong pixels. At 1× the result equals the plain picture
-      (a test)
-- [ ] Texture packs: PNG per tile hash in the user directory (`packs/`), any multiple of 8×8, with alpha;
-      a dump mode that writes the tiles seen, for editing
-- [ ] Scaler: our own edge-directed 2×/4× (TechnoMageRecomp's `rc_hle::upscale`, MIT), done once per tile and
-      cached; xBRZ and hqx are GPL/LGPL and stay out (decision log)
-- [ ] Outline font: the game's text tiles mapped to characters (a table per language in the manifest), drawn
-      from a TrueType font rasterised in Rust at the window's size
-- [ ] Options in the settings file and the overlay; off by default
+- [x] PPU tile layer (`rc_hw::tiles`, `Ppu::set_tile_layer`): per pixel the background's or window's tile and
+      texel (after flipping) and the object's over it; tiles identified by their 16 bytes and four colours;
+      recorded only when switched on
+- [x] Quads (`rc_platform::tiles::quads`): runs on a line from one tile row, extended over the following
+      lines a texel row on; a still screen is a few hundred, raster effects cost runs, never wrong pixels
+- [x] The reference compositor equals the PPU's picture at one texel a pixel: in a unit test (flips, a
+      scroll change inside a line, objects) and on the game, every frame of the recorded session through
+      the first level (`runtime/tests/tiles.rs`, 18 400 frames)
+- [x] SDL renderer: an atlas texture (64 × 64 slots of 32 pixels), textures made once per tile, the frame
+      as indexed quads through `SDL_RenderGeometry`; `tiles = plain` gives the window the same pixels as
+      the plain picture (compared on a window capture, `RC_WINDOW_SHOT`)
+- [x] `tiles = smooth`: the edge-directed 4× scaler with sharpening, taken over from TechnoMageRecomp (MIT)
+- [x] Packs: `packs/<name>/<shape>_<colours>.png` or `<shape>.png` (square, a multiple of 8, with alpha);
+      `dump_tiles` writes every new tile for making them; checked end to end
+- [x] Outline font: `font.ttf` and `glyphs.txt` (`<shape> = <character>`) in a pack draw text tiles as
+      glyphs (ab_glyph, Rust), in the tile's colours
+- [ ] A glyph table for the game's own font (which tile is which letter, English and Japanese) as a
+      ready-made pack, made from dumped tiles by hand
+- [ ] Seams: the scaler sees each tile alone, so smoothed edges stop at tile borders (a scaler over the
+      composed picture's tile neighbours would close them) **(open)**
 
 ### M7 – Converter and native platforms
 
@@ -369,6 +373,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |
 | 2026-12-02 | **The guest on the main thread, paced in its VBlank**: the runtime calls `Host::frame` when the PPU enters VBlank; the platform shows the picture, reads input and waits there. No guest thread, no hand-over (TechnoMageRecomp needed one for Bevy's loop). |
 | 2026-12-02 | **Tiles as textures** (the maintainer's call: edit tiles, upscale them, draw text from an outline font): the PPU records each pixel's source tile as an option, and the platform draws the frame from SDL textures of the tiles in use (section "Tiles as textures"). Done with SDL's renderer (`SDL_RenderGeometry` on an atlas), no shaders. The scaler is our own (MIT, TechnoMageRecomp's), not xBRZ: xBRZ is GPL-3, the project MIT. Fonts are rasterised in Rust, not with SDL3_ttf, which would be a second C library. |
+| 2026-12-02 | **Tile identity by contents and colours, packs by shape**: a tile is the same texture wherever it sits in VRAM and whenever it was loaded; packs name a picture by the tile's shape (any colours) or by shape and colours, since the game fades by changing palettes (one shape is seen in many colours: 3 400 variants in the first thousand frames). |
 | 2026-12-02 | **Discovery trusts the traces first, then bank summaries, never a guess about the bank**: what a trace executed is code for certain and placed before any walk; the bank in bank-0 code is a set of possible banks, carried from callers and changed by what each called routine is known to leave mapped (a summary per routine); where it is not known, the site stays dynamic (the lifted code will dispatch on the mapped bank there) rather than being guessed. A wrong static target would run the wrong bank's code; a dynamic one only costs a lookup. |
 | 2026-12-02 | **Lifted code first exact, then fast**: generated code counts cycles as the interpreter does (each memory access on its cycle) and compares the deadline before every instruction; the runtime lowers the deadline whenever an interrupt is due or `ei` takes effect. So the lifted program takes every interrupt at the same instruction as the interpreter and gives the same frames, which is the main test. Batching cycles per block and checking once per block are M5's, each measured against the frame hashes. |
 | 2026-12-02 | **No IR yet**: `rc-emit-rust` writes the decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which `rustc` inlines; the same operations as the interpreter's, held to them by the difftests. `rc-ir` comes with the second back end (Cranelift, M7) or the block-level optimisations (flag liveness, M5), whichever is first. |

@@ -16,7 +16,9 @@ pub mod sdl;
 pub mod null;
 pub mod png;
 pub mod settings;
+pub mod tiles;
 pub mod touch;
+pub mod upscale;
 
 pub use settings::Settings;
 
@@ -55,6 +57,10 @@ pub struct Input {
 pub struct Options {
     pub title: String,
     pub settings: Settings,
+    /// The texture pack's folder, when one is set and exists.
+    pub pack_dir: Option<std::path::PathBuf>,
+    /// Where `dump_tiles` writes.
+    pub dump_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Options {
@@ -62,15 +68,17 @@ impl Default for Options {
         Options {
             title: "Wario Land 3".into(),
             settings: Settings::default(),
+            pack_dir: None,
+            dump_dir: None,
         }
     }
 }
 
 /// A host the runtime drives.
 pub trait Host {
-    /// A finished picture: show it, pace to the Game Boy's ~59.73 frames a second and return the
-    /// input as it is now.
-    fn frame(&mut self, picture: &Picture) -> Input;
+    /// A finished picture (and its tile layer, when the PPU records one): show it, pace to the
+    /// Game Boy's ~59.73 frames a second and return the input as it is now.
+    fn frame(&mut self, picture: &Picture, tiles: Option<&rc_hw::tiles::TileFrame>) -> Input;
 
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}

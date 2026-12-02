@@ -9,6 +9,7 @@
 //! | [`apu`] | The four channels, the frame sequencer, the mixer; samples at 48 kHz |
 //! | [`timer`] | DIV and TIMA in closed form |
 //! | [`color`] | RGB555 to the host's pixels |
+//! | [`tiles`] | The tile layer: each pixel's tile, texel and colours, for drawing with textures |
 //!
 //! OAM DMA, HDMA, the joypad and the serial port live in the runtime's bus, which owns the memory
 //! they touch.
@@ -16,6 +17,7 @@
 pub mod apu;
 pub mod color;
 pub mod ppu;
+pub mod tiles;
 pub mod timer;
 
 /// The screen in pixels.
