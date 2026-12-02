@@ -10,6 +10,10 @@ publish.workspace = true
 
 [dependencies]
 rc-emit-native.workspace = true
+rc-emit-wasm.workspace = true
+rc-discover.workspace = true
+rc-gb.workspace = true
+rc-manifest.workspace = true
 crc32fast = "1"
 sha2.workspace = true
 miniz_oxide = "0.8"

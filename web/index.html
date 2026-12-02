@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WarioLand3Recomp: the converter</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1><img src="icon.svg" alt="">WarioLand3Recomp</h1>
+  <p class="lead">Wario Land 3 (Game Boy Color), recompiled into a native program for your system, or played
+    right here, from <strong>your own</strong> cartridge dump. Everything happens in this browser: the dump is
+    never uploaded.</p>
+
+  <section>
+    <h2>1. Your dump</h2>
+    <p>Choose your <code>Wario Land 3 (World) (En,Ja).gbc</code> (2 MiB). Only this dump is accepted; it is
+      checked by its SHA-256.</p>
+    <input type="file" id="rom" accept=".gbc,.cgb,.gb">
+    <p id="romstatus" class="note"></p>
+  </section>
+
+  <section>
+    <h2>2. Play</h2>
+    <div class="systems" id="systems"></div>
+    <p id="status"></p>
+    <p class="note">Windows and Linux packages run as they are (Linux: an AppImage; start it, or with
+      <code>--appimage-extract-and-run</code> without FUSE). macOS: <code>WarioLand3.app</code>, not signed with a
+      developer ID: open it the first time with right-click → Open. Android: install the APK. iOS: install the IPA
+      with a sideloading tool (AltStore, Sideloadly).</p>
+  </section>
+
+  <p class="note">Unofficial fan project, not affiliated with Nintendo. It contains no game code or data.
+    <a href="https://github.com/GameRecomp/WarioLand3Recomp">Source</a> (MIT).</p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

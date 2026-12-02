@@ -113,11 +113,13 @@ A small API between the runtime and the host; nothing above it names SDL.
 
 ## Browser
 
-As TechnoMageRecomp: the runtime and the hardware build for `wasm32-unknown-unknown` (`warioland3-web`) with
-plain imports from `web/player.js`; the game's code is a second module, made on the converter page by
-`rc-emit-wasm` and linked through a shared table. The guest runs as a JSPI coroutine that gives way at every
-VBlank; the page puts the picture on a canvas, reads keyboard, gamepads and touch, and feeds an `AudioWorklet`.
-The dump, the code and the battery RAM stay in the browser's storage (OPFS).
+As TechnoMageRecomp: the runtime and the hardware build for `wasm32-unknown-unknown` (`warioland3-web`) behind
+plain exports for `web/player.js`; the game's code is a second module, made on the converter page by
+`rc-emit-wasm` (`rc-web` in a worker) and linked through the player's function table. The page calls one frame
+at a time: the machine stops at the frame's end and lifted code unwinds to the dispatcher, the next call
+carries on at `pc` (no JSPI, no threads). The page puts the picture on a canvas, reads keyboard, gamepads and
+touch, and feeds an `AudioWorklet`. The dump, the code and the battery RAM stay in the browser's storage
+(OPFS).
 
 ## Games (games/warioland3/)
 

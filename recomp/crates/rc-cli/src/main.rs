@@ -58,24 +58,13 @@ fn main() -> ExitCode {
     }
 }
 
-/// The manifests built into this program (a converter runs without the repository).
-const BUILT_IN: &[(&str, &str)] = &[(
-    include_str!("../../../../games/warioland3/game.toml"),
-    include_str!("../../../../games/warioland3/seeds.txt"),
-)];
-
-/// The manifests in `games` when it exists (development), else the built-in ones.
+/// The manifests in `games` when it exists (development), else the ones built into the
+/// converter (a converter runs without the repository).
 fn load_catalog(games: &Path) -> Result<Catalog, String> {
     if games.is_dir() {
         return Catalog::load_dir(games);
     }
-    let mut cat = Catalog::default();
-    for (manifest, seeds) in BUILT_IN {
-        let mut m = rc_manifest::Manifest::parse(manifest)?;
-        m.add_seeds(seeds)?;
-        cat.games.push(m);
-    }
-    Ok(cat)
+    rc_convert::code::catalog()
 }
 
 fn default_games_dir() -> PathBuf {
@@ -504,19 +493,7 @@ fn native_blob(
     bytes: &[u8],
     target: rc_emit_native::Target,
 ) -> Result<Vec<u8>, String> {
-    let hit = catalog
-        .identify(bytes)
-        .ok_or("not a dump the manifests pin")?;
-    let d = &hit.game.discover;
-    let hints = rc_discover::Hints {
-        seeds: d.seed_list()?,
-        inline_tables: d.inline_table_list()?,
-        data: d.data_list()?,
-        bank_shadow: d.bank_shadow_addr()?,
-    };
-    let rom = rc_gb::Rom::new(bytes).map_err(|e| e.to_string())?;
-    let map = rc_discover::discover(&rom, &hints, &rc_discover::TraceData::default());
-    rc_emit_native::compile(&rom, &map, &hints.inline_tables, target).map_err(|e| e.to_string())
+    rc_convert::code::native(catalog, bytes, target)
 }
 
 fn native(args: &[String]) -> Result<ExitCode, String> {

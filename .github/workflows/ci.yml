@@ -11,6 +11,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # No lifted code in CI (generated/ is never committed): the shell builds without it.
+  RC_NO_GENERATED: "1"
 
 jobs:
   audit:
@@ -59,3 +61,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The converter for the page and the browser player's runtime module (no SDL there).
       - run: cargo clippy --target wasm32-unknown-unknown -p rc-web -p warioland3-web -p rc-platform -- -D warnings
+      - run: cargo build --release --target wasm32-unknown-unknown -p rc-web -p warioland3-web

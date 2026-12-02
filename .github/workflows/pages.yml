@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: MIT
+# The converter page and the browser player on GitHub Pages: web/, the two WebAssembly modules and
+# the shell templates of the latest release (the page converts with them for the native systems).
+name: pages
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RC_NO_GENERATED: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+      - name: The latest release's templates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build/templates
+          if gh release download --repo "${{ github.repository }}" \
+               --pattern 'WarioLand3Recomp-converter-linux.zip' --dir build 2>/dev/null; then
+            unzip -q -j build/WarioLand3Recomp-converter-linux.zip 'templates/*' -d build/templates
+          fi
+      - run: tools/build-web build/site build/templates
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

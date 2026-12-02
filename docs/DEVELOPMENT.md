@@ -86,6 +86,18 @@ An AppImage template takes `--appimage-runtime runtime-x86_64 --icon tools/icons
 type2-runtime from github.com/AppImage/type2-runtime). `recomp native` writes the code blob alone; the
 shell runs it as `RC_CODE=file`.
 
+The browser (M8):
+
+```sh
+tools/build-web build/site templates        # the site: web/, the two modules, the templates if given
+cargo run --release -p rc-cli -- wasm "orig/Wario Land 3 (World) (En,Ja).gbc"   # generated/warioland3/code.wasm
+node tools/play-node.mjs ROM generated/warioland3/code.wasm 3000 traces/session.txt /tmp/h.txt   # frame hashes
+python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS needs localhost or https)
+```
+
+`play.html?rom=URL&code=URL` takes the dump and the code module from URLs instead of the browser's storage
+(local tests; serve them only on your own machine).
+
 Planned (docs/PLAN.md):
 `recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
 

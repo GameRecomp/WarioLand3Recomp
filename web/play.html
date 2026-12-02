@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Wario Land 3</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="play">
+  <canvas id="screen" width="160" height="144"></canvas>
+  <canvas id="overlay"></canvas>
+  <div id="bar">
+    <button id="sound" class="secondary">Sound</button>
+    <button id="full" class="secondary">Full screen</button>
+    <button id="back" class="secondary">Converter</button>
+  </div>
+  <div id="message">Arrows · X: A · Z: B · Enter: Start · Backspace: Select · Tab: fast forward</div>
+  <script type="module" src="player.js"></script>
+</body>
+</html>

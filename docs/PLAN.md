@@ -78,7 +78,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
-| M8 | Browser | ⬜ | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
+| M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
 
 ### M0 – Foundation
@@ -271,15 +271,23 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M8 – Browser
 
-- [ ] `rc-emit-wasm`: the code module, the runtime's memory and `Cpu` imported
-- [ ] `warioland3-web`: the runtime and the hardware for `wasm32-unknown-unknown`, plain imports (`rc_js`)
-- [ ] `web/player.js`: the guest as a JSPI coroutine that gives way at every frame; the picture on a 2D canvas
-      (`putImageData`, `image-rendering: pixelated`), keyboard, Gamepad API, touch, an `AudioWorklet` fed per
-      frame, the battery RAM in OPFS
-- [ ] `web/index.html`, `app.js`, `worker.js`: the player picks the dump (or a zip holding it), the worker
-      identifies and converts it, offers every system of `platforms.json` as a download or plays it in the
-      page; the ROM and the code stay in the browser's storage
-- [ ] Pages workflow publishes the page with the templates
+- [x] `rc-emit-wasm`: the code module (wasm-encoder): the player's memory, table and helpers imported, a
+      function's blocks as `br_table` cases in a loop, the entries in the `rc.entries` section
+- [x] `warioland3-web`: the runtime and the hardware for `wasm32-unknown-unknown` behind plain exports; one
+      frame per call, the machine stopping at its end and lifted code unwinding to the dispatcher, so no
+      JSPI (decision log)
+- [x] `rc-web`: the converter for the page (identify, the code module, packages with Cranelift built for
+      wasm32), plain exports; its output byte for byte the CLI's (code module and Linux package)
+- [x] `tools/play-node.mjs`: both modules in Node; the code module gives the same frames as the native
+      program over the recorded session (18 400 frames, about 4 300 frames a second)
+- [x] The page (`web/`): the dump picked and checked, a package per system from the site's templates, or the
+      game stored in OPFS and played (`play.html`: canvas, keyboard, gamepads, touch, an AudioWorklet,
+      saves in OPFS); `tools/build-web` makes the site, the Pages workflow publishes it with the latest
+      release's templates
+- [ ] The page used in a real browser by hand (Chrome, Firefox, Safari: picking, converting, playing, sound,
+      gamepad, touch, saving); headless Firefox only showed it loading
+- [ ] The code module faster: common instructions inline, as the native back end does (the interpreter
+      inside the player is faster than the code module today: 5 950 against 4 300 frames a second)
 
 ### M9 – Release v1.0
 
@@ -381,7 +389,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | The project follows TechnoMageRecomp: MIT license, the workspace and crate layout, the manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the conventions (`CLAUDE.md`, `CONTRIBUTING.md`). Platforms as `platforms.json` there: Windows, Windows ARM64, Linux, Linux ARM64, macOS, Android, iOS, the browser. |
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
 | 2026-12-02 | **"Rust only" means our sources**: no C, C++, assembly or Java in the repository, and no C compiled for our code. SDL3 is the one C dependency, built by its crate; on Android its `SDLActivity` Java classes are compiled by CI from SDL's source into the template (SDL has no NativeActivity backend). |
-| 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain imports from `web/player.js`, the guest is a JSPI coroutine that gives way at each frame. |
+| 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain exports for `web/player.js`. |
+| 2026-12-03 | **No JSPI**, unlike TechnoMageRecomp: the page runs one frame per call. The machine stops at the frame's end and lifted code unwinds to the dispatcher, which it may do at any instruction anyway; the next call carries on at `pc`, the guest's own stack holding what is still to return to. So the player needs nothing a browser may lack, runs in Node for tests, and keeps one thread. |
 | 2026-12-02 | **No download**: Wario Land 3 is Nintendo's and sold today, not abandonware. The converter (CLI and page) takes the player's own dump, checked by SHA-256 against the manifest; nothing in the project fetches or ships it. |
 | 2026-12-02 | **The interpreter first** (M1): an exact SM83 interpreter with the whole Color Game Boy runs the game before anything is lifted. It is the reference for difftests and frame comparisons, gives the run traces discovery needs, and stays as the fallback for code in RAM and for anything discovery missed. |
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |

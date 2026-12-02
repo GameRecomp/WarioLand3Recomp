@@ -22,8 +22,12 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 
 ## State
 
-**Foundation (M0).** The workspace, the manifest, the cartridge reader and the SDL3 window exist; the runtime
-and the recompiler come next. See [docs/PLAN.md](docs/PLAN.md).
+**It runs.** The game's code is recompiled into Rust or native code (Cranelift) or WebAssembly, and each gives
+the same pictures as the runtime's own interpreter, frame for frame, through the intro and the first level so
+far. The SDL3 window has sound, gamepads, touch, saving, colour correction, and the tiles as textures (packs,
+smoothing, outline fonts). The converter makes packages for every system from your dump; the browser page
+plays it in the browser. Not yet played through, and the packages for Windows, macOS, Android and iOS and the
+page in a real browser are untested so far. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Playing (once it is ready)
 

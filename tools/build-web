@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# The converter page and the player as a static site: web/, the two WebAssembly modules (rc-web:
+# the converter; warioland3-web: the player's runtime), the icon, platforms.json and, when given,
+# the shell templates the page converts with (the release workflow's).
+#
+#   tools/build-web OUT_DIR [TEMPLATES_DIR]
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+out=${1:?output folder}
+templates=${2:-}
+RC_NO_GENERATED=1 cargo build --profile dist --target wasm32-unknown-unknown -p rc-web -p warioland3-web
+mkdir -p "$out"
+cp web/* "$out/"
+cp tools/icons/warioland3.svg "$out/icon.svg"
+cp platforms.json "$out/"
+cp target/wasm32-unknown-unknown/dist/rc_web.wasm target/wasm32-unknown-unknown/dist/warioland3_web.wasm "$out/"
+if [ -n "$templates" ]; then
+  mkdir -p "$out/templates"
+  cp "$templates"/template-*.zip "$out/templates/" 2>/dev/null || true
+fi
+echo "build-web: $out ($(du -sh "$out" | cut -f1))"

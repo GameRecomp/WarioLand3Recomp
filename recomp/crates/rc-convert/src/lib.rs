@@ -15,6 +15,7 @@
 //! TechnoMageRecomp's (MIT).
 
 pub mod apk;
+pub mod code;
 pub mod macho;
 pub mod squashfs;
 pub mod zip;

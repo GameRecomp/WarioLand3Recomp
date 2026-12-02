@@ -613,7 +613,11 @@ dependencies = [
  "crc32fast",
  "miniz_oxide 0.8.9",
  "p256",
+ "rc-discover",
  "rc-emit-native",
+ "rc-emit-wasm",
+ "rc-gb",
+ "rc-manifest",
  "sha2",
 ]
 
@@ -722,6 +726,9 @@ version = "0.1.0"
 [[package]]
 name = "rc-web"
 version = "0.1.0"
+dependencies = [
+ "rc-convert",
+]
 
 [[package]]
 name = "regalloc2"
