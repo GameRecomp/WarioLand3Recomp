@@ -284,8 +284,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       game stored in OPFS and played (`play.html`: canvas, keyboard, gamepads, touch, an AudioWorklet,
       saves in OPFS); `tools/build-web` makes the site, the Pages workflow publishes it with the latest
       release's templates
-- [ ] The page used in a real browser by hand (Chrome, Firefox, Safari: picking, converting, playing, sound,
-      gamepad, touch, saving); headless Firefox only showed it loading
+- [x] The page in a real browser: `tools/test-web.mjs` drives Firefox (headless, geckodriver) through it:
+      a wrong file refused, the dump recognised, converted for the browser in 0.6 s, played from OPFS with
+      keys and fast forward, saved, reloaded with the save, no errors, 60 animation frames a second; a
+      Linux package made on the page is byte for byte the CLI's. It found two bugs (saves never stored, a
+      zip named .AppImage)
+- [ ] By hand: Chrome and Safari, sound, gamepads, touch on a phone
 - [x] The code module does the common instructions itself, as the native back end does (memory through
       the page tables, the ALU, inc and dec, moves, bit, res, set, ei, di): 6 500 frames a second in Node
       (4 300 before; the interpreter in the player 5 950); the same frames over the recorded session
