@@ -27,6 +27,36 @@ mod lifted {
     include!(concat!(env!("RC_GENERATED"), "/table.rs"));
 }
 
+/// iOS runs only code the program was signed with: the converter writes the game's code into
+/// this section of the program (`rc_convert::macho`), and a sideloading tool signs it. Zeros in
+/// the shell: 16 MiB, page aligned (the game's ARM64 code is about 6.3 MB).
+#[cfg(target_os = "ios")]
+#[repr(C, align(16384))]
+struct CodeSection([u8; 16 << 20]);
+
+#[cfg(target_os = "ios")]
+#[used]
+#[link_section = "__TEXT,__rcode,regular,pure_instructions"]
+static CODE_SECTION: CodeSection = CodeSection([0; 16 << 20]);
+
+/// The native code the converter put into the program itself (iOS).
+fn native_in_program() -> Option<rc_runtime::native::Loaded> {
+    #[cfg(target_os = "ios")]
+    {
+        // Read through a volatile pointer: the compiler sees zeros in the static, the program
+        // file holds what the converter wrote.
+        let section: &'static [u8] = {
+            let p = std::ptr::addr_of!(CODE_SECTION.0);
+            // SAFETY: the static lives for the program; it is only read.
+            unsafe { &*std::ptr::read_volatile(&p) }
+        };
+        let blob = rc_runtime::native::section_blob(section, rc_runtime::native::target_name()?)?;
+        return rc_runtime::native::load_in_place(blob).ok();
+    }
+    #[allow(unreachable_code)]
+    None
+}
+
 /// The native code a package carries for this machine.
 fn native_code() -> Option<(PathBuf, Vec<u8>)> {
     let path = match std::env::var_os("RC_CODE") {
@@ -210,15 +240,20 @@ fn run() -> Result<(), String> {
     // Lifted code is only valid for the pinned dump: a package's native code (RC_CODE, or
     // data/code-<target>.bin beside the program), else the Rust built in.
     if catalog.identify(&bytes).is_some() {
-        match native_code() {
-            Some((path, blob)) => match rc_runtime::native::load(&blob) {
-                Ok(loaded) => {
-                    eprintln!("warioland3: native code {}", path.display());
-                    rc_runtime::lifted::register_native(loaded);
-                }
-                Err(e) => eprintln!("warioland3: {}: {e}; running without it", path.display()),
-            },
-            None => register_lifted(),
+        if let Some(loaded) = native_in_program() {
+            eprintln!("warioland3: native code in the program");
+            rc_runtime::lifted::register_native(loaded);
+        } else {
+            match native_code() {
+                Some((path, blob)) => match rc_runtime::native::load(&blob) {
+                    Ok(loaded) => {
+                        eprintln!("warioland3: native code {}", path.display());
+                        rc_runtime::lifted::register_native(loaded);
+                    }
+                    Err(e) => eprintln!("warioland3: {}: {e}; running without it", path.display()),
+                },
+                None => register_lifted(),
+            }
         }
     }
     // The settings file in the user directory (headless runs leave it alone and take the

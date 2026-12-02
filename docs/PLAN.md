@@ -77,7 +77,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
-| M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
+| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | ⬜ | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
 
@@ -244,16 +244,25 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M7 – Converter and native platforms
 
-- [ ] `rc-emit-native`: Cranelift for `x86_64-sysv`, `x86_64-windows`, `arm64-linux`, `arm64-apple`,
-      `arm64-windows`; position-independent blobs (helpers through a table), TechnoMageRecomp's format
-- [ ] `rc-runtime::native`: blobs mapped executable; iOS reads them from the shell's own `__TEXT,__rcode`
-- [ ] `rc-convert` taken over: templates, zip, AppImage (SquashFS of our own), app bundle, APK, IPA
-- [ ] Shell templates built by CI with SDL3 linked statically: Windows (x86-64, ARM64), Linux (x86-64, ARM64,
-      on the oldest Ubuntu runners), macOS (universal), iOS, Android (below)
-- [ ] Android: SDL3's `SDLActivity` (Java from SDL's own source, compiled by CI into the template's
-      `classes.dex`; nothing Java in this repository), the shell as `libmain.so`, arm64-v8a and x86_64
-- [ ] `recomp convert ROM --system <s>` and `recomp template` as in TechnoMageRecomp; the ROM goes into the
-      package's `data/` (the player's own copy, on the player's machine)
+- [x] `rc-emit-native`: Cranelift for `x86_64-sysv`, `x86_64-windows`, `arm64-linux`, `arm64-apple`,
+      `arm64-windows`; position-independent blobs; control flow, cycles and the deadline check native, the
+      common instructions inline, the rest through the runtime's `exec` (the same operations as lifted
+      Rust); every instruction form difftested natively; the game's code in about 3 s per target
+- [x] `rc-runtime::native`: blobs mapped executable (`memmap2`, the instruction cache flushed on Windows
+      ARM64), or run in place from the program's `__TEXT,__rcode` (iOS); the dispatcher runs native and
+      Rust entries alike
+- [x] Discovery without traces: `games/warioland3/seeds.txt` (`recomp seeds`, addresses only) makes the
+      converter's map the same as the traced one (63 265 instructions, all executed code)
+- [x] `rc-convert`: templates and packages as zip, AppImage (TechnoMageRecomp's SquashFS writer), signed
+      APK and IPA (its APK and Mach-O writers); `recomp template`, `recomp convert`, `recomp native`
+- [x] End to end here: a shell built without lifted code (`RC_NO_GENERATED`, SDL3 static) as the Linux
+      template, the converter's package (zip and AppImage) from the dump in 3 s, run unpacked: the same
+      frames as the interpreter over the recorded session
+- [ ] CI: shell templates for every system on GitHub's runners (Windows x86-64 and ARM64, Linux x86-64
+      and ARM64 on the oldest Ubuntu, macOS universal, iOS, Android), the release and Pages workflows
+- [ ] Android: SDL3's `SDLActivity` (Java from SDL's source, compiled by CI into the template's
+      `classes.dex`), the shell as `libmain.so`, the dump and code read from the APK's assets
+- [ ] Each package started on its system by hand (Windows, macOS, ARM64, Android, iOS: none here)
 
 ### M8 – Browser
 

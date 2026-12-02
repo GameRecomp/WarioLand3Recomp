@@ -19,6 +19,7 @@ rc-sm83.workspace = true
 rc-discover.workspace = true
 rc-emit-rust.workspace = true
 rc-emit-native.workspace = true
+rc-convert.workspace = true
 
 [lints]
 workspace = true

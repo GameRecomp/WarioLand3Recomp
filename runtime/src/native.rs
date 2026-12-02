@@ -356,7 +356,8 @@ pub fn exec(c: &mut Cpu, at: u16, bytes: [u8; 4]) {
 
 /// A blob in executable memory, and its block starts.
 pub struct Loaded {
-    _map: memmap2::Mmap,
+    /// The executable mapping (none for code run in place).
+    _map: Option<memmap2::Mmap>,
     /// (bank, address, function) for every block start.
     pub entries: Vec<(u16, u16, NativeFn)>,
 }
@@ -367,8 +368,8 @@ fn u32_at(b: &[u8], at: usize) -> Result<u32, String> {
         .ok_or_else(|| "the code blob is cut short".to_string())
 }
 
-/// Copies a blob made for this machine into executable memory.
-pub fn load(b: &[u8]) -> Result<Loaded, String> {
+/// Checks a blob's header; returns (function count, block count, code offset, code size).
+fn header(b: &[u8]) -> Result<(usize, usize, usize, usize), String> {
     if b.get(..8) != Some(&MAGIC[..]) {
         return Err("not a code blob".into());
     }
@@ -388,35 +389,112 @@ pub fn load(b: &[u8]) -> Result<Loaded, String> {
     if u32_at(b, 16)? as usize != rc_abi::offsets::HELPERS {
         return Err("the code blob expects another CPU layout".into());
     }
-    let nf = u32_at(b, 20)? as usize;
-    let nb = u32_at(b, 24)? as usize;
-    let code_at = u32_at(b, 28)? as usize;
-    let code_size = u32_at(b, 32)? as usize;
+    Ok((
+        u32_at(b, 20)? as usize,
+        u32_at(b, 24)? as usize,
+        u32_at(b, 28)? as usize,
+        u32_at(b, 32)? as usize,
+    ))
+}
+
+/// The block starts of a blob whose code is at `base` (executable, `size` bytes).
+fn entries(
+    b: &[u8],
+    nf: usize,
+    nb: usize,
+    base: *const u8,
+    size: usize,
+) -> Result<Vec<(u16, u16, NativeFn)>, String> {
+    let mut funcs = Vec::with_capacity(nf);
+    for i in 0..nf {
+        let off = u32_at(b, 36 + i * 8 + 4)? as usize;
+        if off >= size {
+            return Err("a function outside the code".into());
+        }
+        // SAFETY: `off` is inside the executable code, where the blob put a function of this
+        // signature (made by rc-emit-native for this target, checked by `header`).
+        let f: NativeFn = unsafe { std::mem::transmute(base.add(off)) };
+        funcs.push(f);
+    }
+    let blocks_at = 36 + nf * 8;
+    let mut out = Vec::with_capacity(nb);
+    for i in 0..nb {
+        let key = u32_at(b, blocks_at + i * 8)?;
+        let fi = u32_at(b, blocks_at + i * 8 + 4)? as usize;
+        let f = *funcs.get(fi).ok_or("a block of no function")?;
+        out.push(((key >> 16) as u16, key as u16, f));
+    }
+    Ok(out)
+}
+
+/// Copies a blob made for this machine into executable memory.
+pub fn load(b: &[u8]) -> Result<Loaded, String> {
+    let (nf, nb, code_at, code_size) = header(b)?;
     let code = b
         .get(code_at..code_at + code_size)
         .ok_or("the code blob is cut short")?;
     let mut map = memmap2::MmapMut::map_anon(code_size.max(1)).map_err(|e| e.to_string())?;
     map[..code_size].copy_from_slice(code);
     let map = map.make_exec().map_err(|e| e.to_string())?;
-    let base = map.as_ptr();
-    let mut funcs = Vec::with_capacity(nf);
-    for i in 0..nf {
-        let off = u32_at(b, 36 + i * 8 + 4)? as usize;
-        if off >= code_size {
-            return Err("a function outside the code".into());
+    flush_instruction_cache(map.as_ptr(), code_size);
+    let entries = entries(b, nf, nb, map.as_ptr(), code_size)?;
+    Ok(Loaded {
+        _map: Some(map),
+        entries,
+    })
+}
+
+/// A blob that is executable where it is, for good (iOS: in the program's own code section,
+/// signed with it): run in place, nothing copied or mapped. The code is position independent.
+pub fn load_in_place(b: &'static [u8]) -> Result<Loaded, String> {
+    let (nf, nb, code_at, code_size) = header(b)?;
+    if code_at.saturating_add(code_size) > b.len() {
+        return Err("the code blob is cut short".into());
+    }
+    let entries = entries(b, nf, nb, b[code_at..].as_ptr(), code_size)?;
+    Ok(Loaded {
+        _map: None,
+        entries,
+    })
+}
+
+/// The program's code section (iOS, `rc_convert::macho`): its directory names each blob by its
+/// target; the blob for `target`, if the converter put one there.
+pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8]> {
+    const SECTION_MAGIC: &[u8; 8] = b"RCCODES\0";
+    const ENTRY: usize = 72;
+    if section.len() < 12 || &section[..8] != SECTION_MAGIC {
+        return None;
+    }
+    let count = u32_at(section, 8).ok()? as usize;
+    (0..count).find_map(|i| {
+        let e = 12 + i * ENTRY;
+        let entry = section.get(e..e + ENTRY)?;
+        let name = &entry[..64];
+        let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(64)];
+        if name != target.as_bytes() {
+            return None;
         }
-        // SAFETY: `off` is inside the executable mapping, where the blob put a function of this
-        // signature (made by rc-emit-native for this target, checked above).
-        let f: NativeFn = unsafe { std::mem::transmute(base.add(off)) };
-        funcs.push(f);
+        let at = u32_at(entry, 64).ok()? as usize;
+        let len = u32_at(entry, 68).ok()? as usize;
+        section.get(at..at.checked_add(len)?)
+    })
+}
+
+/// Freshly written code made visible to instruction fetch: Windows on ARM64 asks for it; Linux
+/// does it when pages become executable, and x86 keeps its caches coherent.
+fn flush_instruction_cache(base: *const u8, len: usize) {
+    #[cfg(all(windows, target_arch = "aarch64"))]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetCurrentProcess() -> isize;
+            fn FlushInstructionCache(process: isize, base: *const u8, len: usize) -> i32;
+        }
+        // SAFETY: the range is the mapping just made executable; both calls only read it.
+        unsafe {
+            FlushInstructionCache(GetCurrentProcess(), base, len);
+        }
     }
-    let blocks_at = 36 + nf * 8;
-    let mut entries = Vec::with_capacity(nb);
-    for i in 0..nb {
-        let key = u32_at(b, blocks_at + i * 8)?;
-        let fi = u32_at(b, blocks_at + i * 8 + 4)? as usize;
-        let f = *funcs.get(fi).ok_or("a block of no function")?;
-        entries.push(((key >> 16) as u16, key as u16, f));
-    }
-    Ok(Loaded { _map: map, entries })
+    let _ = (base, len);
 }

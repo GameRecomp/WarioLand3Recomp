@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- WarioLand3Recomp's icon: a music box's comb and cylinder under a note, our own drawing. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="#3b1f6e"/>
+  <rect x="22" y="70" width="84" height="34" rx="8" fill="#d9a520"/>
+  <rect x="28" y="78" width="72" height="18" rx="9" fill="#8a5a10"/>
+  <g fill="#f6dd7a">
+    <circle cx="38" cy="83" r="3"/><circle cx="52" cy="91" r="3"/><circle cx="66" cy="83" r="3"/>
+    <circle cx="80" cy="91" r="3"/><circle cx="92" cy="85" r="3"/>
+  </g>
+  <path d="M74 22 v34 a10 9 0 1 1 -6 -8.5 v-20 l22 -6 v8 z" fill="#f6dd7a"/>
+</svg>

@@ -27,6 +27,13 @@ USAGE:
                                             discover (from the manifest's seeds) and compile
                                             the code with Cranelift into a blob (default: this
                                             machine's target, generated/<game>/code-<target>.bin)
+    recomp template --system SYSTEM --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE
+                                            a shell template: the program built without lifted
+                                            code, for a system (CI makes these)
+    recomp convert [--games DIR] --system SYSTEM [--templates DIR | --template FILE] [-o FILE] ROM
+                                            the game for SYSTEM from your dump: native code
+                                            (Cranelift) into the shell template, as a zip,
+                                            AppImage, APK or IPA (default: out/)
     recomp seeds [--games DIR] --trace FILE... ROM
                                             write the traces' entries into the game's seeds
                                             file (addresses only), for discovery without traces
@@ -86,6 +93,8 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "lift" => lift(rest),
         "seeds" => seeds(rest),
         "native" => native(rest),
+        "template" => template(rest),
+        "convert" => convert(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -525,6 +534,123 @@ fn native(args: &[String]) -> Result<ExitCode, String> {
         out.display(),
         blob.len() / 1024,
         target.name(),
+        started.elapsed().as_secs_f64()
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn option_value<'a>(
+    it: &mut impl Iterator<Item = &'a String>,
+    name: &str,
+) -> Result<&'a String, String> {
+    it.next().ok_or(format!("{name} needs a value"))
+}
+
+fn template(args: &[String]) -> Result<ExitCode, String> {
+    let (mut system, mut shell, mut runtime, mut icon, mut out) = (None, None, None, None, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--system" => system = Some(option_value(&mut it, a)?.clone()),
+            "--shell" => shell = Some(option_value(&mut it, a)?.clone()),
+            "--appimage-runtime" => runtime = Some(option_value(&mut it, a)?.clone()),
+            "--icon" => icon = Some(option_value(&mut it, a)?.clone()),
+            "-o" => out = Some(option_value(&mut it, a)?.clone()),
+            s => return Err(format!("unknown argument {s}")),
+        }
+    }
+    let system = system.ok_or("template needs --system")?;
+    let shell_path = shell.ok_or("template needs --shell")?;
+    let out = out.ok_or("template needs -o")?;
+    let shell = read(&shell_path)?;
+    let shell_name = Path::new(&shell_path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "warioland3".into());
+    let rt;
+    let svg;
+    let appimage = match runtime {
+        Some(r) => {
+            rt = read(&r)?;
+            svg = read(icon.as_deref().ok_or("an AppImage template needs --icon")?)?;
+            Some(rc_convert::AppImageParts {
+                runtime: &rt,
+                icon_svg: &svg,
+            })
+        }
+        None => None,
+    };
+    let bytes = rc_convert::make_template(&system, &shell_name, &shell, appimage, &[])?;
+    std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!("{out}: template for {system}, {} KiB", bytes.len() / 1024);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn convert(args: &[String]) -> Result<ExitCode, String> {
+    let (games, rest) = games_option(args)?;
+    let (mut system, mut templates, mut tpl_file, mut out, mut rom_path) =
+        (None, None, None, None, None);
+    let mut it = rest.into_iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--system" => system = Some(it.next().ok_or("--system needs a name")?.clone()),
+            "--templates" => {
+                templates = Some(PathBuf::from(
+                    it.next().ok_or("--templates needs a folder")?,
+                ))
+            }
+            "--template" => {
+                tpl_file = Some(PathBuf::from(it.next().ok_or("--template needs a file")?))
+            }
+            "-o" => out = Some(PathBuf::from(it.next().ok_or("-o needs a file")?)),
+            s if s.starts_with('-') => return Err(format!("unknown option {s}")),
+            _ => rom_path = Some(a.clone()),
+        }
+    }
+    let system = system.ok_or("convert needs --system")?;
+    let rom_path = rom_path.ok_or("convert needs your dump")?;
+    let bytes = read(&rom_path)?;
+    let catalog = Catalog::load_dir(&games)?;
+    catalog.identify(&bytes).ok_or(format!(
+        "{rom_path}: not the dump this converter knows (docs/TARGETS.md)"
+    ))?;
+    let tpl_path = match (tpl_file, templates) {
+        (Some(f), _) => f,
+        (None, Some(d)) => d.join(format!("template-{system}.zip")),
+        (None, None) => PathBuf::from("templates").join(format!("template-{system}.zip")),
+    };
+    let tpl_bytes = std::fs::read(&tpl_path).map_err(|e| format!("{}: {e}", tpl_path.display()))?;
+    let tpl = rc_convert::template(&tpl_bytes)?;
+    let started = std::time::Instant::now();
+    let mut blobs = Vec::new();
+    for &t in &tpl.targets {
+        blobs.push((t, native_blob(&catalog, &bytes, t)?));
+    }
+    let pkg = rc_convert::package(&tpl, &blobs, &bytes)?;
+    let ext = if tpl.apk {
+        "apk"
+    } else if tpl.ios {
+        "ipa"
+    } else if tpl.appimage {
+        "AppImage"
+    } else {
+        "zip"
+    };
+    let out =
+        out.unwrap_or_else(|| PathBuf::from("out").join(format!("WarioLand3-{system}.{ext}")));
+    if let Some(dir) = out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&out, &pkg).map_err(|e| format!("{}: {e}", out.display()))?;
+    #[cfg(unix)]
+    if tpl.appimage {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o755));
+    }
+    println!(
+        "{}: {:.1} MB in {:.1} s",
+        out.display(),
+        pkg.len() as f64 / 1e6,
         started.elapsed().as_secs_f64()
     );
     Ok(ExitCode::SUCCESS)
