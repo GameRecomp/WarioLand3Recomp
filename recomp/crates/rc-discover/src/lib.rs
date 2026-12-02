@@ -165,6 +165,10 @@ struct Walker<'a> {
     /// What led the current walk here (for problem reports).
     origin: Option<Loc>,
     sums: banks::Summaries<'a>,
+    /// Tables end before these: code found there in an earlier round.
+    stops: &'a BTreeSet<Loc>,
+    /// Code that ran into table data in this round (the next round ends the table before it).
+    collisions: std::cell::RefCell<BTreeSet<Loc>>,
     executed: &'a BTreeSet<Loc>,
 }
 
@@ -248,6 +252,7 @@ impl<'a> Walker<'a> {
                 ));
             }
             if self.map.data.contains(&l) {
+                self.collisions.borrow_mut().insert(at);
                 return Some(format!(
                     "{} would cover table data at {}",
                     fmt_loc(at),
@@ -421,6 +426,9 @@ impl<'a> Walker<'a> {
             if pos != at.1 && (known(l) || known((at.0, pos + 1))) {
                 break;
             }
+            if self.stops.contains(&l) || self.stops.contains(&(at.0, pos + 1)) {
+                break;
+            }
             // No word may reach into the first target that lies after the table.
             if first_after.is_some_and(|f| pos + 2 > f) {
                 break;
@@ -488,7 +496,29 @@ impl<'a> Walker<'a> {
 }
 
 /// Builds the code map of `rom` from the hints and the traces.
+///
+/// Where code turns out to start inside what was read as a table, the table ended earlier: the
+/// map is made again with the table stopped there (and without whatever its extra entries led to),
+/// up to eight rounds.
 pub fn discover(rom: &rc_gb::Rom<'_>, hints: &Hints, traces: &TraceData) -> CodeMap {
+    let mut stops = BTreeSet::new();
+    for _ in 0..8 {
+        let (map, collisions) = discover_once(rom, hints, traces, &stops);
+        let before = stops.len();
+        stops.extend(collisions);
+        if stops.len() == before {
+            return map;
+        }
+    }
+    discover_once(rom, hints, traces, &stops).0
+}
+
+fn discover_once(
+    rom: &rc_gb::Rom<'_>,
+    hints: &Hints,
+    traces: &TraceData,
+    stops: &BTreeSet<Loc>,
+) -> (CodeMap, BTreeSet<Loc>) {
     let mut w = Walker {
         rom,
         hints,
@@ -497,6 +527,8 @@ pub fn discover(rom: &rc_gb::Rom<'_>, hints: &Hints, traces: &TraceData) -> Code
         work: Vec::new(),
         origin: None,
         sums: banks::Summaries::new(rom, hints.bank_shadow, &hints.inline_tables),
+        stops,
+        collisions: Default::default(),
         executed: &traces.executed,
     };
     let unknown_bank = |l: Loc| State {
@@ -581,11 +613,12 @@ pub fn discover(rom: &rc_gb::Rom<'_>, hints: &Hints, traces: &TraceData) -> Code
         }
     }
     w.run();
+    let collisions = w.collisions.take();
     let mut map = w.map;
     map.leaders.extend(map.entries.iter().copied());
     map.problems.sort();
     map.problems.dedup();
-    map
+    (map, collisions)
 }
 
 impl CodeMap {

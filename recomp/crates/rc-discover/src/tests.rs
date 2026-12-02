@@ -151,6 +151,39 @@ fn overlapping_code_is_reported() {
 }
 
 #[test]
+fn a_table_ends_where_code_turns_out_to_start() {
+    // The second word after rst $28 looks like a target ($0160) but is code a jump reaches.
+    let main: &[u8] = &[
+        0xaf, // xor a
+        0xef, // rst $28
+        0x70, 0x01, // dw $0170: the table's only entry
+        0x60, // $0154: ld h,b  (read as the low byte of a second entry at first)
+        0x01, 0x00, 0x00, // ld bc,$0000
+        0xc9, // ret
+    ];
+    let jump_back: &[u8] = &[0xc3, 0x54, 0x01]; // $0170: jp $0154
+    let lure: &[u8] = &[0xc9]; // $0160
+    let hints = Hints {
+        inline_tables: vec![(0, 0x28)],
+        ..Hints::default()
+    };
+    let map = run(
+        &[
+            (0, 0x150, main),
+            (0, 0x28, &[0xe9]),
+            (0, 0x170, jump_back),
+            (0, 0x160, lure),
+        ],
+        &hints,
+        &TraceData::default(),
+    );
+    assert_eq!(map.tables[0].targets, vec![(0, 0x170)]);
+    assert!(map.code.contains_key(&(0, 0x154)));
+    assert!(!map.entries.contains(&(0, 0x160)));
+    assert!(map.problems.is_empty(), "{:?}", map.problems);
+}
+
+#[test]
 fn bank_summaries() {
     let restoring: &[u8] = &[
         0xfa, 0xff, 0xc5, // ld a,($c5ff)

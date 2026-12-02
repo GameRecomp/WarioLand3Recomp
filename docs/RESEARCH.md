@@ -50,6 +50,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 - `recomp discover` with that trace: about 109 KB of code in 24 of the 128 banks (35 KB of it executed by
   the trace), 2 469 entries, 123 inline tables, no dynamic sites, no problems; every instruction the trace
   ran is in the map.
+- With a second trace further into the first level (jumping, enemies, the key, a music coin; 18 400
+  frames): 126 KB of code (48 KB executed), 2 664 entries, 126 tables, no dynamic sites, no problems. Two
+  tables had been read too far into code the new trace reached; the discovery now ends a table where code
+  turns out to start and makes the map again.
 
 ## Hardware accuracy
 

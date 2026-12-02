@@ -148,7 +148,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (its caller's, fixed ones or unknown; `push af`/`pop af` and the stack depth followed, so restoring
       trampolines and returns past the caller come out right)
 - [x] Jump tables: dispatchers with an inline table (manifest `inline_tables`: `rst $28`), read until known
-      code, an impossible target or their first target; `jp hl` targets from the traces. No inline arguments
+      code, an impossible target or their first target, and made again shorter where code turns out to
+      start inside one; `jp hl` targets from the traces. No inline arguments
       after calls (no return in the traces goes anywhere but to its call)
 - [x] Run traces folded in (`recomp discover --trace traces/*.txt`)
 - [x] Bank-0 code that calls banked addresses with the bank its caller left (callbacks): the caller's bank
