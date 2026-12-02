@@ -11,6 +11,7 @@ members = [
   "platform",
   "games/warioland3",
   "games/warioland3-web",
+  "games/warioland3/lifted/shard*",
 ]
 
 [workspace.package]
@@ -24,6 +25,7 @@ publish = false
 rc-gb = { path = "recomp/crates/rc-gb" }
 rc-manifest = { path = "recomp/crates/rc-manifest" }
 rc-sm83 = { path = "recomp/crates/rc-sm83" }
+rc-emit-rust = { path = "recomp/crates/rc-emit-rust" }
 rc-discover = { path = "recomp/crates/rc-discover" }
 rc-runtime = { path = "runtime" }
 rc-abi = { path = "runtime/abi" }
@@ -68,3 +70,22 @@ opt-level = 2
 
 [profile.dev.package.rc-hw]
 opt-level = 2
+
+# The lifted code is large and machine-generated: optimised a little even in dev builds, or the
+# game runs too slowly to test (the build time is measured in docs/RESEARCH.md).
+[profile.dev.package.warioland3-shard-00]
+opt-level = 1
+[profile.dev.package.warioland3-shard-01]
+opt-level = 1
+[profile.dev.package.warioland3-shard-02]
+opt-level = 1
+[profile.dev.package.warioland3-shard-03]
+opt-level = 1
+[profile.dev.package.warioland3-shard-04]
+opt-level = 1
+[profile.dev.package.warioland3-shard-05]
+opt-level = 1
+[profile.dev.package.warioland3-shard-06]
+opt-level = 1
+[profile.dev.package.warioland3-shard-07]
+opt-level = 1

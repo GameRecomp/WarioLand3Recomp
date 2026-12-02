@@ -9,6 +9,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rc-discover.workspace = true
+rc-sm83.workspace = true
 
 [lints]
 workspace = true

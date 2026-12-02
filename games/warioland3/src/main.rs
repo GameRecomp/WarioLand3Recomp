@@ -10,6 +10,28 @@ use std::process::ExitCode;
 
 const MANIFEST: &str = include_str!("../game.toml");
 
+// The shards define the lifted functions the table names; linking them in is all they need.
+use warioland3_shard_00 as _;
+use warioland3_shard_01 as _;
+use warioland3_shard_02 as _;
+use warioland3_shard_03 as _;
+use warioland3_shard_04 as _;
+use warioland3_shard_05 as _;
+use warioland3_shard_06 as _;
+use warioland3_shard_07 as _;
+
+/// The lifted code's table, when `recomp lift` made it (generated/, never committed).
+#[cfg(rc_lifted)]
+mod lifted {
+    #![allow(clippy::all)]
+    include!(concat!(env!("RC_GENERATED"), "/table.rs"));
+}
+
+fn register_lifted() {
+    #[cfg(rc_lifted)]
+    rc_runtime::lifted::register(lifted::ENTRIES);
+}
+
 const USAGE: &str = "\
 warioland3 - Wario Land 3, recompiled
 
@@ -165,6 +187,10 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
+    // Lifted code is only valid for the pinned dump.
+    if catalog.identify(&bytes).is_some() {
+        register_lifted();
+    }
     let host = rc_platform::open(&args.options, args.headless)?;
     // Headless runs keep the player's save untouched unless RC_USER_DIR says where to write.
     let battery: Box<dyn rc_runtime::Battery> =
@@ -208,11 +234,38 @@ fn run() -> Result<(), String> {
     } else {
         u64::MAX
     };
+    // The lifted program when it is built in, else the interpreter; RC_MODE=interp|lifted forces
+    // one (lifted without lifted code: the dispatcher on the interpreter alone, for testing).
+    let lifted = match std::env::var("RC_MODE").as_deref() {
+        Ok("interp") => false,
+        Ok("lifted") => true,
+        _ => {
+            rc_runtime::lifted::available()
+                && machine.trace.is_none()
+                && machine.pc_counts.is_none()
+        }
+    };
+    eprintln!(
+        "warioland3: running {}",
+        if lifted {
+            "the lifted code"
+        } else {
+            "the interpreter"
+        }
+    );
+    let run = |m: &mut rc_runtime::Machine, n: u64| {
+        if lifted {
+            m.run_lifted_for(n)
+        } else {
+            m.run_interpreted_for(n)
+        }
+    };
     match &watch {
-        None => machine.run_interpreted_for(limit),
+        None => run(&mut machine, limit),
         Some((addrs, every)) => {
             while !machine.quit && machine.frames < limit {
-                machine.run_interpreted_for((*every).min(limit - machine.frames));
+                let n = (*every).min(limit - machine.frames);
+                run(&mut machine, n);
                 let vals: Vec<String> = addrs
                     .iter()
                     .map(|&a| format!("{a:04x}={:02x}", machine.bus.peek(a)))
@@ -247,6 +300,24 @@ fn run() -> Result<(), String> {
     if let (Some(path), Some(hashes)) = (&framehash, &machine.frame_hashes) {
         let text: String = hashes.iter().map(|h| format!("{h:016x}\n")).collect();
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if !machine.misses.is_empty() {
+        let total: u64 = machine.misses.values().sum();
+        let rom: u64 = machine
+            .misses
+            .iter()
+            .filter(|(l, _)| l.1 < 0x8000)
+            .map(|(_, n)| n)
+            .sum();
+        eprintln!(
+            "warioland3: {total} instructions interpreted ({rom} of them in ROM, at {} places)",
+            machine.misses.keys().filter(|l| l.1 < 0x8000).count()
+        );
+        if std::env::var("RC_TRACE").is_ok_and(|t| t.split(',').any(|x| x == "misses")) {
+            for ((b, a), n) in machine.misses.iter().filter(|(l, _)| l.1 < 0x8000).take(50) {
+                eprintln!("  miss {b:02x}:{a:04x} {n}");
+            }
+        }
     }
     if machine.pc_counts.is_some() {
         eprintln!("RC_TRACE=pc: the most executed instructions (bank:address count)");

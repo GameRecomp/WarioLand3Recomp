@@ -17,6 +17,7 @@ rc-gb.workspace = true
 rc-manifest.workspace = true
 rc-sm83.workspace = true
 rc-discover.workspace = true
+rc-emit-rust.workspace = true
 
 [lints]
 workspace = true

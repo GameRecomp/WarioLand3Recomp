@@ -154,6 +154,7 @@ name = "rc-cli"
 version = "0.1.0"
 dependencies = [
  "rc-discover",
+ "rc-emit-rust",
  "rc-gb",
  "rc-manifest",
  "rc-sm83",
@@ -179,6 +180,10 @@ version = "0.1.0"
 [[package]]
 name = "rc-emit-rust"
 version = "0.1.0"
+dependencies = [
+ "rc-discover",
+ "rc-sm83",
+]
 
 [[package]]
 name = "rc-emit-wasm"
@@ -407,10 +412,75 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "warioland3"
 version = "0.1.0"
 dependencies = [
+ "rc-abi",
  "rc-gb",
  "rc-manifest",
  "rc-platform",
  "rc-runtime",
+ "warioland3-shard-00",
+ "warioland3-shard-01",
+ "warioland3-shard-02",
+ "warioland3-shard-03",
+ "warioland3-shard-04",
+ "warioland3-shard-05",
+ "warioland3-shard-06",
+ "warioland3-shard-07",
+]
+
+[[package]]
+name = "warioland3-shard-00"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-01"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-02"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-03"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-04"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-05"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-06"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
+]
+
+[[package]]
+name = "warioland3-shard-07"
+version = "0.1.0"
+dependencies = [
+ "rc-abi",
 ]
 
 [[package]]

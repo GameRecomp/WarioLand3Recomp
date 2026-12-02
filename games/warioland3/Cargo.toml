@@ -15,15 +15,26 @@ window = ["rc-platform/sdl"]
 # SDL3 built from source and linked statically: CI and the shell templates.
 sdl-static = ["window", "rc-platform/sdl-static"]
 
+
 [[bin]]
 name = "warioland3"
 path = "src/main.rs"
 
 [dependencies]
+rc-abi.workspace = true
+warioland3-shard-00 = { path = "lifted/shard00" }
+warioland3-shard-01 = { path = "lifted/shard01" }
+warioland3-shard-02 = { path = "lifted/shard02" }
+warioland3-shard-03 = { path = "lifted/shard03" }
+warioland3-shard-04 = { path = "lifted/shard04" }
+warioland3-shard-05 = { path = "lifted/shard05" }
+warioland3-shard-06 = { path = "lifted/shard06" }
+warioland3-shard-07 = { path = "lifted/shard07" }
 rc-gb.workspace = true
 rc-manifest.workspace = true
 rc-runtime.workspace = true
 rc-platform.workspace = true
 
-[lints]
-workspace = true
+# The generated table declares the shards' functions in an unsafe extern block.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

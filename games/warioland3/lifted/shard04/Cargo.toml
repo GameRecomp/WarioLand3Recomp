@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "warioland3-shard-04"
+description = "Shard 04 of Wario Land 3's lifted code (generated/warioland3/shard_04.rs, made locally)"
+build = "../shard-build.rs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+rc-abi.workspace = true
+
+# Generated code: no_mangle entry points and extern declarations between shards.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
