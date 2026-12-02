@@ -23,6 +23,7 @@ publish = false
 [workspace.dependencies]
 rc-gb = { path = "recomp/crates/rc-gb" }
 rc-manifest = { path = "recomp/crates/rc-manifest" }
+rc-runtime = { path = "runtime" }
 rc-abi = { path = "runtime/abi" }
 rc-hw = { path = "hw" }
 rc-platform = { path = "platform", default-features = false }
