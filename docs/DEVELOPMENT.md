@@ -1,0 +1,66 @@
+# Development
+
+## Setup
+
+```sh
+git config core.hooksPath tools/hooks    # once per clone: audit before each commit, commit message check
+```
+
+- Rust stable (`rust-toolchain.toml` adds rustfmt, clippy and `wasm32-unknown-unknown`).
+- **SDL3** for development builds: the system's library is linked (`libSDL3.so`, `SDL3.dll` or the macOS
+  framework, found through pkg-config or vcpkg). Ubuntu 25.04 and later: `apt install libsdl3-dev`; older
+  systems build SDL3 from source once, or use `--features sdl-static` below.
+- **SDL3 from source, linked statically** (as CI and the templates do): `cargo build -p warioland3 --features
+  sdl-static`. Needs CMake and a C compiler for SDL itself, and on Linux the headers of the window systems and
+  sound servers SDL builds in:
+
+  ```sh
+  sudo apt install cmake build-essential libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev \
+    libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev \
+    libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
+  ```
+
+- Your dump: copy `Wario Land 3 (World) (En,Ja).gbc` into `orig/` (git-ignored). Never commit it, never
+  upload it, never attach it to an issue.
+
+## Commands
+
+```sh
+cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"   # header facts and the manifest match
+cargo run -p rc-cli -- identify orig/*.gbc                              # which pinned dump a file is
+cargo run -p warioland3                      # the shell: finds the dump in orig/, opens the window
+cargo run -p warioland3 -- --check           # identify and stop
+cargo run -p warioland3 -- --headless --frames 600
+tools/audit.sh                               # what the pre-commit hook runs
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo check --target wasm32-unknown-unknown -p rc-platform -p warioland3-web -p rc-web   # the browser side
+```
+
+Planned (docs/PLAN.md): `recomp trace` (M1), `recomp discover` (M2), `recomp lift` and the shards (M3),
+`recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8), `tools/test-roms` (M1).
+
+## Run options
+
+| Option | Meaning |
+|--------|---------|
+| `ROM` (argument), `RC_ROM` | the dump to run; else the first known one in `orig/`, then in `data/` beside the program |
+| `--headless`, `RC_HEADLESS` | no window (the null backend) |
+| `--frames N`, `RC_FRAMES` | stop after N frames |
+| `--scale N`, `--fullscreen`, `--integer-scale` | the window |
+| `--check` | identify the dump and stop |
+
+Planned: `RC_INPUT` (scripted buttons), `RC_SCREENSHOT`, `RC_FRAMEHASH`, `RC_TRACE=blocks,misses,io,fps`,
+`--bench N`, `--interp` (force the interpreter).
+
+## Keys
+
+Arrows: the pad · X: A · Z: B · Enter: Start · Backspace or right Shift: Select · Tab (held): fast forward ·
+Alt+Enter or F11: full screen · Escape: leave full screen.
+
+## Testing
+
+- Unit tests per crate (`cargo test --workspace`), no game data needed.
+- Tests that need the dump or the test ROMs are `#[ignore]`d and read them from `orig/`:
+  `cargo test --workspace -- --ignored`.
+- From M3: difftests of every instruction form (lifted against interpreted, random states) and frame-hash
+  comparisons of scripted runs (lifted against interpreted).
