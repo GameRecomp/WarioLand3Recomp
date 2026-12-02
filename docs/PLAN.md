@@ -22,6 +22,12 @@
 7. **Faithful.** The game logic is the original code, frame for frame: the lifted program and the runtime's
    interpreter must produce the same pictures from the same input (the main test). Additions (scaling, colour
    correction, fast forward, gamepads, touch) are options of their own, decided one by one.
+8. **The game's tiles reach the screen as textures** (the maintainer's call, section "Tiles as textures"):
+   besides the plain 160×144 picture, the PPU can report for every pixel which tile, row, column and palette
+   it came from, and the platform draws the frame from SDL textures of those tiles. So tiles can be replaced
+   by edited ones (texture packs), enlarged by an edge-directed scaler, and the game's pixel font drawn from an
+   outline font, at any window size, with raster effects intact. Off by default: the plain picture stays the
+   reference.
 
 Non-goals: shipping or downloading the ROM (Nintendo's game, sold today: unlike TechnoMage there is no
 abandonware download, the player brings the dump); other releases until their hashes are known; the Game Boy
@@ -63,13 +69,14 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 | #  | Milestone | Status | Exit criterion |
 |----|-----------|--------|----------------|
-| M0 | Foundation | 🔶 | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump; `recomp identify`/`info`; audit, hooks, CI; the shell opens an SDL3 window. |
-| M1 | Interpreter and hardware | ⬜ | The SM83 interpreter and the whole CGB (PPU, APU, timer, MBC5, DMA/HDMA, double speed) in the runtime; the test ROMs below pass; Wario Land 3 boots and plays its first level interpreted in the SDL3 window, with sound and saving. |
+| M0 | Foundation | ✅ | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump; `recomp identify`/`info`; audit, hooks, CI; the shell opens an SDL3 window. |
+| M1 | Interpreter and hardware | 🔶 | The SM83 interpreter and the whole CGB (PPU, APU, timer, MBC5, DMA/HDMA, double speed) in the runtime; the test ROMs below pass; Wario Land 3 boots and plays its first level interpreted in the SDL3 window, with sound and saving. |
 | M2 | Find the code | ⬜ | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
 | M3 | Lift and build | ⬜ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | ⬜ | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
+| M6b | Tiles as textures | ⬜ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | ⬜ | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -90,7 +97,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] `tools/audit.sh` (refuses cartridge files, saves, archives, binaries, C/C++/Java sources, missing SPDX,
       home paths), `tools/hooks/` (pre-commit, commit-msg)
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
-- [ ] CI green on GitHub
+- [ ] CI green on GitHub (not pushed yet)
+- [x] SDL3 from source, linked statically (`--features sdl-static`), builds and runs here
 - [ ] Icon (`tools/icons/warioland3.svg`, a drawing of our own: no Nintendo artwork)
 - [ ] `CMakeLists.txt` + `.vscode/` as the optional IDE front end (as TechnoMageRecomp), once there is
       something to lift and debug
@@ -98,25 +106,31 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 ### M1 – Interpreter and hardware
 
 - [ ] `rc-sm83::decode`: the 512 opcodes (with `CB`), lengths, operands, cycle counts; shared with discovery
-- [ ] `rc-runtime::interp`: the SM83 by machine cycle where it matters (memory accesses at their cycle in the
-      instruction), `halt` (and its bug), `stop` (speed switch), `ei` delay, `daa`
-- [ ] `bus`: page tables, OAM, I/O, HRAM, the echo area, CGB WRAM banks (SVBK), VRAM banks (VBK)
-- [ ] `mbc5`: ROM bank low/high, RAM bank and enable; battery RAM to `<user dir>/WarioLand3.sav` (32 KiB, the
-      raw format other programs read), written when the game disables RAM and on exit
-- [ ] `sched` and `irq`: cycles in dots, double speed, the next event's deadline, IE/IF/IME, `halt` skipping
-- [ ] `rc-hw::ppu`: modes and timing (mode 3 length by scroll, window, objects), STAT and LYC interrupts,
+- [x] `rc-runtime::interp`: the SM83 by machine cycle where it matters (memory accesses at their cycle in the
+      instruction), `halt` (and its bug), `stop` (speed switch), `ei` delay, `daa`; its cycle table checked
+      against it
+- [x] `bus`: page tables, OAM, I/O, HRAM, the echo area, CGB WRAM banks (SVBK), VRAM banks (VBK)
+- [x] MBC5: ROM bank low/high, RAM bank and enable; battery RAM to `<user dir>/WarioLand3.sav` (32 KiB, the
+      raw format other programs read), written when the game disables RAM, a second after a write, and on exit
+- [x] Clock and interrupts: machine cycles and dots, double speed, the next event's deadline, IE/IF/IME,
+      `halt` skipping
+- [x] `rc-hw::ppu`: modes and timing (mode 3 length by scroll and objects), STAT and LYC interrupts,
       BG/window/objects with CGB attributes and priorities, palettes (BCPS/BCPD/OCPS/OCPD), OPRI;
-      a line rendered when the runtime catches up, mid-line writes replayed at their dot
-- [ ] `dma`: OAM DMA, general and HBlank HDMA (CPU stalled for its cycles)
-- [ ] `timer`, `joypad`, `serial` (no partner), KEY1, the undocumented `FF72..FF77`
-- [ ] `apu`: four channels, frame sequencer from DIV, wave RAM, PCM12/PCM34, NR52; a band-limited resampler
-      to 48 kHz
-- [ ] Test ROMs (fetched by `tools/test-roms`, pinned by hash, never committed): Blargg's `cpu_instrs`,
-      `instr_timing`, `mem_timing`, `halt_bug`, `cgb_sound`; mooneye-test-suite (acceptance subset for CGB);
-      `cgb-acid2`; results as ignored tests in CI-like runs (`cargo test -- --ignored`)
-- [ ] The game boots, plays the first level, sound, saving: interpreted, in the SDL3 window
-- [ ] Scripted runs: `RC_INPUT` (buttons at frames), `RC_FRAMES`, `RC_SCREENSHOT` (PNG), a frame hash log
-      (`RC_FRAMEHASH`) for comparisons
+      a line drawn as mode 3 ends, writes inside mode 3 drawn from their place on; `cgb-acid2` pixel-exact
+- [ ] PPU details: the LY=153 quirk, mode 3's exact length with the window, VRAM/OAM blocked in modes 2–3
+- [x] OAM DMA (at once), general and HBlank HDMA (CPU stalled for its cycles)
+- [x] `timer` (closed form), joypad (and its interrupt), `serial` (no partner), KEY1, the undocumented
+      `FF72..FF77`
+- [x] `apu`: four channels, frame sequencer, wave RAM, PCM12/PCM34, NR52; each sample the average over its
+      period, a high-pass filter; `cgb_sound` 8 of 12 (03, 05, 09, 12 open)
+- [x] Test ROMs (fetched by `tools/test-roms`, pinned by hash, never committed): Blargg's `cpu_instrs`,
+      `instr_timing`, `mem_timing`, `halt_bug`, `cgb_sound`; `cgb-acid2`; as ignored tests
+      (`cargo test -p rc-runtime -- --ignored`)
+- [ ] mooneye-test-suite (acceptance subset for CGB)
+- [x] The game boots and runs its intro interpreted, in the SDL3 window with sound
+- [ ] The first level played by hand; saving and loading
+- [x] Scripted runs: `RC_INPUT` (buttons at frames), `RC_FRAMES`, `RC_SCREENSHOT` (PNG)
+- [ ] A frame hash log (`RC_FRAMEHASH`) for comparisons
 - [ ] `recomp trace` / `RC_TRACE=blocks`: every (bank, address) the interpreter enters and every indirect
       target, written to `traces/` for M2
 
@@ -171,6 +185,25 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       frame blending (for effects that flicker), kept in `WarioLand3Recomp.cfg` in the user directory
 - [ ] Key bindings in the settings file; a small overlay menu (open)
 - [ ] Windows, Linux, macOS checked by hand
+
+### M6b – Tiles as textures
+
+- [ ] PPU tile layer (switched on by the platform): per pixel the winning layer's source (tile address and
+      bank, row and column after flips, palette, colour index) for the background and for an object over it;
+      recorded while a line is drawn, nothing when off
+- [ ] Tile identity by content: the 16 bytes of a tile row set hashed (with the palette's colours for packs
+      that need them), cached per frame for the tiles in use
+- [ ] Renderer: tile textures in an atlas (`SDL_Texture`), the frame as quads through `SDL_RenderGeometry`:
+      runs of pixels from the same tile row merged, rows of the same tile stacked, so a still screen is some
+      400 quads; raster effects cost more quads, never wrong pixels. At 1× the result equals the plain picture
+      (a test)
+- [ ] Texture packs: PNG per tile hash in the user directory (`packs/`), any multiple of 8×8, with alpha;
+      a dump mode that writes the tiles seen, for editing
+- [ ] Scaler: our own edge-directed 2×/4× (TechnoMageRecomp's `rc_hle::upscale`, MIT), done once per tile and
+      cached; xBRZ and hqx are GPL/LGPL and stay out (decision log)
+- [ ] Outline font: the game's text tiles mapped to characters (a table per language in the manifest), drawn
+      from a TrueType font rasterised in Rust at the window's size
+- [ ] Options in the settings file and the overlay; off by default
 
 ### M7 – Converter and native platforms
 
@@ -232,6 +265,30 @@ measures, roughly by their weight:
 9. **No threads to hand over between.** The guest runs on the main thread and is paced inside its VBlank:
    no locks, no copies of the frame between threads.
 
+## Tiles as textures
+
+The plain picture is 160×144 pixels and stays the reference. With the tile layer on, the PPU also records,
+for every pixel, where it came from: the background or window tile (its address in VRAM, its bank, the row and
+column in it after flipping, its palette) and, if an object shows there, the object's tile likewise. Raster
+effects need no special case: a scroll change in the middle of a line simply makes the pixels after it come from
+other tile columns.
+
+The platform turns that into textures. Each tile in use is identified by its contents (the hash of its 16
+bytes), so a tile copied elsewhere in VRAM or reloaded later is the same texture; its pixels with the palette's
+colours go into an atlas texture. The frame is drawn as quads: a run of pixels on a line from one tile row is
+one quad sampling that row, and equal runs on the following lines of the same tile merge into one quad, so a
+screen without raster effects is about 20×18 background quads plus the objects. Because a quad samples the
+tile's texture rather than copying its 8 pixels, the texture behind it can be anything of the same aspect:
+
+- **edited tiles** from a texture pack (a PNG per tile hash, larger than 8×8 if wanted, with alpha),
+- **enlarged tiles** from an edge-directed scaler, computed once per tile,
+- **text** drawn from an outline font: the manifest maps the font's tiles to characters, and those quads take
+  their glyph from a TrueType font rasterised at the window's resolution.
+
+Objects are drawn over the background in the same pass, with alpha, so smoothed or edited edges blend with
+whatever is behind them. The cost stays small: one pass over the frame's pixels to build the quads, and only
+new tiles are uploaded.
+
 ## Definition of done (per release)
 
 - The game can be played to the end natively and in the browser.
@@ -278,4 +335,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **The interpreter first** (M1): an exact SM83 interpreter with the whole Color Game Boy runs the game before anything is lifted. It is the reference for difftests and frame comparisons, gives the run traces discovery needs, and stays as the fallback for code in RAM and for anything discovery missed. |
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |
 | 2026-12-02 | **The guest on the main thread, paced in its VBlank**: the runtime calls `Host::frame` when the PPU enters VBlank; the platform shows the picture, reads input and waits there. No guest thread, no hand-over (TechnoMageRecomp needed one for Bevy's loop). |
+| 2026-12-02 | **Tiles as textures** (the maintainer's call: edit tiles, upscale them, draw text from an outline font): the PPU records each pixel's source tile as an option, and the platform draws the frame from SDL textures of the tiles in use (section "Tiles as textures"). Done with SDL's renderer (`SDL_RenderGeometry` on an atlas), no shaders. The scaler is our own (MIT, TechnoMageRecomp's), not xBRZ: xBRZ is GPL-3, the project MIT. Fonts are rasterised in Rust, not with SDL3_ttf, which would be a second C library. |
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |

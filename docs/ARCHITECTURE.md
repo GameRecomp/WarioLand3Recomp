@@ -104,6 +104,9 @@ A small API between the runtime and the host; nothing above it names SDL.
   full screen; pacing to 59.7275 frames a second. M6 adds gamepads, touch, the audio stream with rate control,
   the settings file and the picture options.
 - **`null`**: no window, for scripted runs, tests and benchmarks.
+- **Tiles as textures** (M6b, PLAN.md): with the PPU's tile layer on, the window draws the frame from SDL
+  textures of the tiles in use (quads through `SDL_RenderGeometry` on an atlas) instead of the plain picture,
+  so tiles can come from texture packs, the scaler or an outline font.
 - SDL3 is linked from the system in development and built from source, statically, for CI and the templates
   (`sdl-static`). On Android SDL's own `SDLActivity` hosts the shell's `libmain.so`; on iOS SDL's UIKit
   backend runs it.

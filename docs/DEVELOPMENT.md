@@ -31,13 +31,14 @@ cargo run -p rc-cli -- identify orig/*.gbc                              # which 
 cargo run -p warioland3                      # the shell: finds the dump in orig/, opens the window
 cargo run -p warioland3 -- --check           # identify and stop
 cargo run -p warioland3 -- --headless --frames 600
+tools/test-roms && cargo test -p rc-runtime -- --ignored   # public test ROMs on the interpreter
 tools/audit.sh                               # what the pre-commit hook runs
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo check --target wasm32-unknown-unknown -p rc-platform -p warioland3-web -p rc-web   # the browser side
 ```
 
 Planned (docs/PLAN.md): `recomp trace` (M1), `recomp discover` (M2), `recomp lift` and the shards (M3),
-`recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8), `tools/test-roms` (M1).
+`recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
 
 ## Run options
 
@@ -48,9 +49,12 @@ Planned (docs/PLAN.md): `recomp trace` (M1), `recomp discover` (M2), `recomp lif
 | `--frames N`, `RC_FRAMES` | stop after N frames |
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
 | `--check` | identify the dump and stop |
+| `--any-rom` | run a cartridge the manifest does not pin (test ROMs) |
+| `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture of frame N as PNG (keep them out of the repository) |
+| `RC_INPUT=N:buttons:frames,...` | headless: hold buttons (`udlrabst`) from frame N for some frames |
+| `RC_USER_DIR` | where saves go (default: SDL's per-user directory; headless runs save only when this is set) |
 
-Planned: `RC_INPUT` (scripted buttons), `RC_SCREENSHOT`, `RC_FRAMEHASH`, `RC_TRACE=blocks,misses,io,fps`,
-`--bench N`, `--interp` (force the interpreter).
+Planned: `RC_FRAMEHASH`, `RC_TRACE=blocks,misses,io,fps`, `--bench N`, `--interp` (force the interpreter).
 
 ## Keys
 

@@ -24,6 +24,21 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 6. **Save states (open).** Is there a point each frame where the host stack is empty (the dispatcher's loop),
    so that the whole state lies in `Cpu`, guest memory and the hardware?
 
+## The game on the interpreter
+
+- 2026-12-02: boots, shows the copyright screen and runs its intro (Wario in the forest) interpreted, with
+  sound, in the SDL3 window and headless. Headless and unpaced the interpreter runs some 6 000 frames a
+  second in a development build here: the game waits in `halt` most of each frame and the runtime skips to
+  the next event.
+
+## Hardware accuracy
+
+| Test ROM | Result |
+|----------|--------|
+| Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug` | pass |
+| `cgb-acid2` | pass, identical to the reference image pixel for pixel |
+| Blargg `cgb_sound` | 8 of 12: **(open)** 03 (trigger), 05 (sweep details), 09 (wave RAM read while playing), 12 (wave RAM write while playing) |
+
 ## Measurements
 
 Performance numbers (frames a second, headless and unpaced) go here from M1 on, per change and machine.

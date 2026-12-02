@@ -9,9 +9,10 @@ conventions. Start here, then read `docs/PLAN.md` (milestones, performance, deci
 
 ## State (2026-12-02)
 
-M0 (foundation) nearly done: workspace with stub crates, `rc-gb` (header), `rc-manifest` (the dump pinned),
-`recomp identify`/`info`, `rc-abi`'s `Cpu` layout, the SDL3 window with a test picture, audit, hooks, CI.
-Next: M1, the SM83 interpreter and the whole CGB in the runtime (docs/PLAN.md).
+M0 done. M1 in progress: the SM83 interpreter, the bus with MBC5, the PPU, APU and timer run the game's intro
+interpreted in the SDL3 window with sound; Blargg's CPU and timing ROMs and `cgb-acid2` pass
+(`tools/test-roms`). Next: the first level by hand, `recomp trace`, then M2 (docs/PLAN.md). The maintainer
+also wants the tiles as textures (M6b: packs, scaler, outline font).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"
