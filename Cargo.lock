@@ -149,6 +149,7 @@ version = "0.1.0"
 dependencies = [
  "rc-gb",
  "rc-manifest",
+ "rc-sm83",
 ]
 
 [[package]]
@@ -208,6 +209,7 @@ dependencies = [
  "rc-gb",
  "rc-hw",
  "rc-platform",
+ "rc-sm83",
 ]
 
 [[package]]

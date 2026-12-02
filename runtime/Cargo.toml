@@ -12,10 +12,11 @@ publish.workspace = true
 rc-abi.workspace = true
 rc-hw.workspace = true
 rc-platform.workspace = true
+rc-sm83.workspace = true
+
+[dev-dependencies]
+rc-gb.workspace = true
 
 # Guest memory behind raw page pointers and executable memory for the converter's code blobs.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
-
-[dev-dependencies]
-rc-gb.workspace = true

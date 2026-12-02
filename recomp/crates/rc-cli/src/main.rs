@@ -16,6 +16,9 @@ USAGE:
     recomp identify [--games DIR] FILE...   match cartridge images against the manifests
                                             by size and SHA-256
     recomp info [--games DIR] FILE          show the cartridge header and the manifest match
+    recomp disasm FILE BANK:ADDR [COUNT]    disassemble COUNT instructions (default 32) for
+                                            looking at the code here; never paste the output
+                                            anywhere public (CONTRIBUTING.md)
     recomp help
 
 --games DIR is the folder of the manifests (default: games/ of this repository).";
@@ -64,6 +67,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
     match cmd.as_str() {
         "identify" => identify(rest),
         "info" => info(rest),
+        "disasm" => disasm(rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(ExitCode::SUCCESS)
@@ -177,4 +181,46 @@ fn info(args: &[String]) -> Result<ExitCode, String> {
     } else {
         ExitCode::FAILURE
     })
+}
+
+fn disasm(args: &[String]) -> Result<ExitCode, String> {
+    let (file, at, count) = match args {
+        [f, a] => (f, a, 32),
+        [f, a, n] => (f, a, n.parse().map_err(|_| format!("{n}: not a count"))?),
+        _ => return Err("disasm takes FILE BANK:ADDR [COUNT]".into()),
+    };
+    let bytes = read(file)?;
+    let rom = rc_gb::Rom::new(&bytes).map_err(|e| e.to_string())?;
+    let (bank, mut pc) = rc_manifest::parse_bank_addr(at)?;
+    if pc >= 0x8000 {
+        return Err("only ROM can be disassembled".into());
+    }
+    for _ in 0..count {
+        let window: Vec<u8> = (0..3)
+            .map(|i| pc.wrapping_add(i))
+            .map(|a| {
+                if a < 0x8000 {
+                    rom.byte(usize::from(bank), a)
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let insn = rc_sm83::decode(pc, &window);
+        let hex: Vec<String> = window[..usize::from(insn.len)]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let shown_bank = if pc < 0x4000 { 0 } else { bank };
+        println!(
+            "{shown_bank:02x}:{pc:04x}  {:<9} {}",
+            hex.join(" "),
+            insn.op
+        );
+        pc = pc.wrapping_add(u16::from(insn.len));
+        if pc >= 0x8000 {
+            break;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }

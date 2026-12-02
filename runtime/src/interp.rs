@@ -690,6 +690,20 @@ mod tests {
     }
 
     #[test]
+    fn the_decoder_agrees_with_the_table() {
+        for op in 0..=255u8 {
+            if op == 0xcb {
+                continue;
+            }
+            let i = rc_sm83::decode(0, &[op, 0, 0]);
+            if matches!(i.op, rc_sm83::Op::Illegal(_)) {
+                continue;
+            }
+            assert_eq!(i.cycles, base_cycles(op), "opcode {op:#04x}");
+        }
+    }
+
+    #[test]
     fn cycle_table_matches_the_interpreter() {
         // Every opcode without a branch taken (flags set so conditions fail: Z=1 C=1 for "nz/nc",
         // tested separately), from a fresh state, against the table.
