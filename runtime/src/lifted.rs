@@ -80,6 +80,7 @@ pub fn run_call(c: &mut Cpu, stop_sp: u32) {
         let bus = &ctx(c).bus;
         if !bus.halt_bug && !bus.halted {
             if let Some(e) = lookup(c, c.pc) {
+                ctx(c).entries += 1;
                 match e {
                     Entry::Rust(f) => f(c, c.pc),
                     #[cfg(not(target_family = "wasm"))]

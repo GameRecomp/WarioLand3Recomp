@@ -51,6 +51,8 @@ pub struct Ctx {
     pub trace: Option<Box<Trace>>,
     /// `RC_FRAMEHASH`: each frame's picture hash.
     pub frame_hashes: Option<Vec<u64>>,
+    /// How often the dispatcher entered lifted or native code.
+    pub entries: u64,
     /// `RC_RECORD`: the buttons of every frame, to replay a session (`RC_INPUT`).
     pub inputs: Option<Vec<u8>>,
     /// Instructions the dispatcher had to interpret (no lifted code there), by (bank, address).
@@ -124,6 +126,7 @@ impl Machine {
             frame_hashes: None,
             misses: Default::default(),
             inputs: None,
+            entries: 0,
         }));
         cpu.ctx = ctx.cast();
         Machine { cpu, ctx }

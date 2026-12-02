@@ -43,7 +43,11 @@ pub mod helper {
     pub const PUSH16: usize = 4;
     pub const POP16: usize = 5;
     pub const ILLEGAL: usize = 6;
-    pub const COUNT: usize = 7;
+    pub const READ_SLOW: usize = 7;
+    pub const WRITE_SLOW: usize = 8;
+    pub const ALU: usize = 9;
+    pub const CB_SHIFT: usize = 10;
+    pub const COUNT: usize = 11;
 }
 
 fn cpu<'a>(c: *mut Cpu) -> &'a mut Cpu {
@@ -80,6 +84,24 @@ unsafe extern "C" fn h_illegal(c: *mut Cpu, at: u32, op: u32) {
     rc_illegal(cpu(c), at as u16, op as u8);
 }
 
+unsafe extern "C" fn h_read_slow(c: *mut Cpu, a: u32) -> u32 {
+    let c = cpu(c);
+    u32::from(crate::lifted::rc_read_slow(c, a as u16))
+}
+
+unsafe extern "C" fn h_write_slow(c: *mut Cpu, a: u32, v: u32) {
+    let c = cpu(c);
+    crate::lifted::rc_write_slow(c, a as u16, v as u8);
+}
+
+unsafe extern "C" fn h_alu(c: *mut Cpu, op: u32, v: u32) {
+    alu(cpu(c), op as u8, v as u8);
+}
+
+unsafe extern "C" fn h_cb_shift(c: *mut Cpu, op: u32, v: u32) -> u32 {
+    u32::from(cb_shift(cpu(c), op as u8, v as u8))
+}
+
 static HELPERS: std::sync::OnceLock<[usize; helper::COUNT]> = std::sync::OnceLock::new();
 
 /// Points the CPU state at the helper table (before running native code).
@@ -93,6 +115,10 @@ pub fn bind(c: &mut Cpu) {
             h_push16 as *const () as usize,
             h_pop16 as *const () as usize,
             h_illegal as *const () as usize,
+            h_read_slow as *const () as usize,
+            h_write_slow as *const () as usize,
+            h_alu as *const () as usize,
+            h_cb_shift as *const () as usize,
         ]
     });
     c.helpers = table.as_ptr();

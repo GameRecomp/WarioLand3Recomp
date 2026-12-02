@@ -23,11 +23,11 @@ use cranelift_codegen::ir::{
 use cranelift_codegen::isa::{CallConv, OwnedTargetIsa};
 use cranelift_codegen::settings::{self, Configurable};
 use cranelift_codegen::Context;
-use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
 use rc_abi::offsets;
 use rc_discover::layout::{layout, Layout};
 use rc_discover::{CodeMap, Loc};
-use rc_sm83::{Cond, Flow, Op};
+use rc_sm83::{Cond, Flow, Ind, Op, R16, R8};
 use std::collections::{BTreeMap, HashMap};
 
 pub const MAGIC: &[u8; 8] = b"RCSM83NB";
@@ -42,6 +42,11 @@ mod helper {
     pub const PUSH16: i32 = 4;
     pub const POP16: i32 = 5;
     pub const ILLEGAL: i32 = 6;
+    pub const READ_SLOW: i32 = 7;
+    pub const WRITE_SLOW: i32 = 8;
+    #[allow(dead_code)]
+    pub const ALU: i32 = 9;
+    pub const CB_SHIFT: i32 = 10;
 }
 
 /// Field offsets in `Cpu`.
@@ -54,6 +59,35 @@ const DEADLINE: i32 = offsets::DEADLINE as i32;
 const HELPERS: i32 = offsets::HELPERS as i32;
 const H: i32 = 5;
 const L: i32 = 6;
+const FN: i32 = FZ + 1;
+const FH: i32 = FZ + 2;
+const SP: i32 = offsets::SP as i32;
+const READ_PAGE: i32 = offsets::READ_PAGE as i32;
+const WRITE_PAGE: i32 = offsets::WRITE_PAGE as i32;
+
+/// Where an 8-bit register lives in `Cpu` (A, B, C, D, E, H, L are bytes 0 to 6).
+fn reg_off(r: R8) -> Option<i32> {
+    match r {
+        R8::A => Some(0),
+        R8::B => Some(1),
+        R8::C => Some(2),
+        R8::D => Some(3),
+        R8::E => Some(4),
+        R8::H => Some(5),
+        R8::L => Some(6),
+        R8::Mhl => None,
+    }
+}
+
+/// The two bytes of a register pair (high, low).
+fn pair_off(r: R16) -> Option<(i32, i32)> {
+    match r {
+        R16::BC => Some((1, 2)),
+        R16::DE => Some((3, 4)),
+        R16::HL => Some((5, 6)),
+        _ => None,
+    }
+}
 
 /// The machines and calling conventions code is made for (TechnoMageRecomp's numbering).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -226,6 +260,9 @@ struct Fx<'a, 'b> {
     sigs: HashMap<&'static str, SigRef>,
     funcs: HashMap<u32, ir::FuncRef>,
     fsig: SigRef,
+    /// `Cpu::cycles`, kept in a register: written back before anything that reads it (helpers,
+    /// calls, leaving) and read again after.
+    cyc: Variable,
 }
 
 impl Fx<'_, '_> {
@@ -245,9 +282,19 @@ impl Fx<'_, '_> {
         if n == 0 {
             return;
         }
-        let c = self.load(types::I64, CYCLES);
+        let c = self.b.use_var(self.cyc);
         let c = self.b.ins().iadd_imm_s(c, n);
+        self.b.def_var(self.cyc, c);
+    }
+
+    fn flush(&mut self) {
+        let c = self.b.use_var(self.cyc);
         self.store(c, CYCLES);
+    }
+
+    fn reload(&mut self) {
+        let c = self.load(types::I64, CYCLES);
+        self.b.def_var(self.cyc, c);
     }
 
     fn set_pc(&mut self, pc: u16) {
@@ -265,8 +312,11 @@ impl Fx<'_, '_> {
         let mut all = vec![self.cpu];
         all.extend_from_slice(args);
         let sr = self.sigs[sig];
+        self.flush();
         let call = self.b.ins().call_indirect(sr, f, &all);
-        self.b.inst_results(call).first().copied()
+        let r = self.b.inst_results(call).first().copied();
+        self.reload();
+        r
     }
 
     fn imm32(&mut self, v: u32) -> Value {
@@ -275,6 +325,7 @@ impl Fx<'_, '_> {
 
     /// Leaves the function.
     fn leave(&mut self) {
+        self.flush();
         self.b.ins().jump(self.ret, &[]);
     }
 
@@ -315,9 +366,371 @@ impl Fx<'_, '_> {
         }
     }
 
+    fn byte(&mut self, off: i32) -> Value {
+        self.b
+            .ins()
+            .uload8(types::I32, Self::flags(), self.cpu, off)
+    }
+
+    fn set_byte(&mut self, off: i32, v: Value) {
+        self.b.ins().istore8(Self::flags(), v, self.cpu, off);
+    }
+
+    fn set_flag(&mut self, off: i32, v: i64) {
+        let c = self.b.ins().iconst(types::I32, v);
+        self.set_byte(off, c);
+    }
+
+    /// A register pair's value (i32).
+    fn pair(&mut self, hi: i32, lo: i32) -> Value {
+        let h = self.byte(hi);
+        let l = self.byte(lo);
+        let h = self.b.ins().ishl_imm_u(h, 8);
+        self.b.ins().bor(h, l)
+    }
+
+    fn set_pair(&mut self, hi: i32, lo: i32, v: Value) {
+        let h = self.b.ins().ushr_imm_u(v, 8);
+        self.set_byte(hi, h);
+        self.set_byte(lo, v);
+    }
+
+    /// The page pointer for `addr` (i32) in the read or write table.
+    fn page(&mut self, addr: Value, table: i32) -> Value {
+        let page = self.b.ins().ushr_imm_u(addr, 12);
+        let page = self.b.ins().uextend(self.ptr, page);
+        let off = self.b.ins().imul_imm_u(page, i64::from(self.ptr.bytes()));
+        let at = self.b.ins().iadd(self.cpu, off);
+        self.b.ins().load(self.ptr, Self::flags(), at, table)
+    }
+
+    /// A memory read as `rc_abi::ops::rd`: a machine cycle, then the page table or the runtime.
+    fn rd(&mut self, addr: Value) -> Value {
+        self.add_cycles(1);
+        let p = self.page(addr, READ_PAGE);
+        let fast = self.b.create_block();
+        let slow = self.b.create_block();
+        let done = self.b.create_block();
+        self.b.append_block_param(done, types::I32);
+        self.b.ins().brif(p, fast, &[], slow, &[]);
+        self.b.switch_to_block(fast);
+        let lo = self.b.ins().band_imm_u(addr, 0xfff);
+        let lo = self.b.ins().uextend(self.ptr, lo);
+        let at = self.b.ins().iadd(p, lo);
+        let v = self.b.ins().uload8(types::I32, Self::flags(), at, 0);
+        self.b.ins().jump(done, &[ir::BlockArg::Value(v)]);
+        self.b.switch_to_block(slow);
+        let v = self.helper(helper::READ_SLOW, "read", &[addr]).unwrap();
+        self.b.ins().jump(done, &[ir::BlockArg::Value(v)]);
+        self.b.switch_to_block(done);
+        self.b.block_params(done)[0]
+    }
+
+    /// A memory write as `rc_abi::ops::wr`.
+    fn wr(&mut self, addr: Value, v: Value) {
+        self.add_cycles(1);
+        let p = self.page(addr, WRITE_PAGE);
+        let fast = self.b.create_block();
+        let slow = self.b.create_block();
+        let done = self.b.create_block();
+        self.b.ins().brif(p, fast, &[], slow, &[]);
+        self.b.switch_to_block(fast);
+        let lo = self.b.ins().band_imm_u(addr, 0xfff);
+        let lo = self.b.ins().uextend(self.ptr, lo);
+        let at = self.b.ins().iadd(p, lo);
+        self.b.ins().istore8(Self::flags(), v, at, 0);
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(slow);
+        self.helper(helper::WRITE_SLOW, "write", &[addr, v]);
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(done);
+    }
+
+    fn get8(&mut self, r: R8) -> Value {
+        match reg_off(r) {
+            Some(off) => self.byte(off),
+            None => {
+                let a = self.pair(H, L);
+                self.rd(a)
+            }
+        }
+    }
+
+    fn set8(&mut self, r: R8, v: Value) {
+        match reg_off(r) {
+            Some(off) => self.set_byte(off, v),
+            None => {
+                let a = self.pair(H, L);
+                self.wr(a, v);
+            }
+        }
+    }
+
+    /// The address of a `ld a,(..)` / `ld (..),a` operand, and how HL steps after.
+    fn ind_addr(&mut self, ind: Ind) -> (Value, i64) {
+        match ind {
+            Ind::BC => (self.pair(1, 2), 0),
+            Ind::DE => (self.pair(3, 4), 0),
+            Ind::HLInc => (self.pair(H, L), 1),
+            Ind::HLDec => (self.pair(H, L), -1),
+            Ind::Abs(nn) => (self.imm32(u32::from(nn)), 0),
+            Ind::High(n) => (self.imm32(0xff00 | u32::from(n)), 0),
+            Ind::HighC => {
+                let c = self.byte(2);
+                (self.b.ins().bor_imm_u(c, 0xff00), 0)
+            }
+        }
+    }
+
+    fn step_hl(&mut self, a: Value, step: i64) {
+        if step != 0 {
+            let n = self.b.ins().iadd_imm_s(a, step);
+            let n = self.b.ins().band_imm_u(n, 0xffff);
+            self.set_pair(H, L, n);
+        }
+    }
+
+    fn flag_from(&mut self, off: i32, cond: Value) {
+        let x = self.b.ins().uextend(types::I32, cond);
+        self.set_byte(off, x);
+    }
+
+    /// The eight ALU operations on A with v (i32, 0..=255), as `rc_abi::ops::alu`.
+    fn alu(&mut self, op: u8, v: Value) {
+        let a = self.byte(0);
+        match op {
+            0 | 1 => {
+                let cin = if op == 1 {
+                    self.byte(FC)
+                } else {
+                    self.imm32(0)
+                };
+                let r = self.b.ins().iadd(a, v);
+                let r = self.b.ins().iadd(r, cin);
+                let al = self.b.ins().band_imm_u(a, 0xf);
+                let vl = self.b.ins().band_imm_u(v, 0xf);
+                let hs = self.b.ins().iadd(al, vl);
+                let hs = self.b.ins().iadd(hs, cin);
+                let h = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, hs, 0xf);
+                let c = self.b.ins().icmp_imm_u(IntCC::UnsignedGreaterThan, r, 0xff);
+                let r8 = self.b.ins().band_imm_u(r, 0xff);
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, r8, 0);
+                self.set_byte(0, r8);
+                self.flag_from(FZ, z);
+                self.set_flag(FN, 0);
+                self.flag_from(FH, h);
+                self.flag_from(FC, c);
+            }
+            2 | 3 | 7 => {
+                let cin = if op == 3 {
+                    self.byte(FC)
+                } else {
+                    self.imm32(0)
+                };
+                let vc = self.b.ins().iadd(v, cin);
+                let r = self.b.ins().isub(a, vc);
+                let al = self.b.ins().band_imm_u(a, 0xf);
+                let vl = self.b.ins().band_imm_u(v, 0xf);
+                let vlc = self.b.ins().iadd(vl, cin);
+                let h = self.b.ins().icmp(IntCC::UnsignedLessThan, al, vlc);
+                let c = self.b.ins().icmp(IntCC::UnsignedLessThan, a, vc);
+                let r8 = self.b.ins().band_imm_u(r, 0xff);
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, r8, 0);
+                if op != 7 {
+                    self.set_byte(0, r8);
+                }
+                self.flag_from(FZ, z);
+                self.set_flag(FN, 1);
+                self.flag_from(FH, h);
+                self.flag_from(FC, c);
+            }
+            _ => {
+                let r = match op {
+                    4 => self.b.ins().band(a, v),
+                    5 => self.b.ins().bxor(a, v),
+                    _ => self.b.ins().bor(a, v),
+                };
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, r, 0);
+                self.set_byte(0, r);
+                self.flag_from(FZ, z);
+                self.set_flag(FN, 0);
+                self.set_flag(FH, if op == 4 { 1 } else { 0 });
+                self.set_flag(FC, 0);
+            }
+        }
+    }
+
+    /// The instructions native code does itself (the rest go to `exec`); false: not one of them.
+    fn inline(&mut self, op: Op, len: i64) -> bool {
+        match op {
+            Op::Nop => self.add_cycles(len),
+            Op::Ld(d, s) => {
+                self.add_cycles(len);
+                let v = self.get8(s);
+                self.set8(d, v);
+            }
+            Op::LdImm(d, n) => {
+                self.add_cycles(len);
+                let v = self.imm32(u32::from(n));
+                self.set8(d, v);
+            }
+            Op::LdImm16(r, nn) => {
+                self.add_cycles(len);
+                match pair_off(r) {
+                    Some((h, l)) => {
+                        let v = self.imm32(u32::from(nn));
+                        self.set_pair(h, l, v);
+                    }
+                    None => {
+                        let v = self.b.ins().iconst(types::I16, i64::from(nn));
+                        self.store(v, SP);
+                    }
+                }
+            }
+            Op::LoadA(ind) => {
+                self.add_cycles(len);
+                let (a, step) = self.ind_addr(ind);
+                let v = self.rd(a);
+                self.set_byte(0, v);
+                self.step_hl(a, step);
+            }
+            Op::StoreA(ind) => {
+                self.add_cycles(len);
+                let (a, step) = self.ind_addr(ind);
+                let v = self.byte(0);
+                self.wr(a, v);
+                self.step_hl(a, step);
+            }
+            Op::Inc(r) | Op::Dec(r) => {
+                self.add_cycles(len);
+                let v = self.get8(r);
+                let inc = matches!(op, Op::Inc(_));
+                let n = self.b.ins().iadd_imm_s(v, if inc { 1 } else { -1 });
+                let n = self.b.ins().band_imm_u(n, 0xff);
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, n, 0);
+                let z = self.b.ins().uextend(types::I32, z);
+                self.set_byte(FZ, z);
+                self.set_flag(FN, if inc { 0 } else { 1 });
+                let low = self.b.ins().band_imm_u(v, 0xf);
+                let h = self
+                    .b
+                    .ins()
+                    .icmp_imm_u(IntCC::Equal, low, if inc { 0xf } else { 0 });
+                let h = self.b.ins().uextend(types::I32, h);
+                self.set_byte(FH, h);
+                self.set8(r, n);
+            }
+            Op::Inc16(r) | Op::Dec16(r) if pair_off(r).is_some() => {
+                self.add_cycles(len + 1);
+                let (h, l) = pair_off(r).unwrap();
+                let v = self.pair(h, l);
+                let n = self
+                    .b
+                    .ins()
+                    .iadd_imm_s(v, if matches!(op, Op::Inc16(_)) { 1 } else { -1 });
+                let n = self.b.ins().band_imm_u(n, 0xffff);
+                self.set_pair(h, l, n);
+            }
+            Op::Alu(alu, r) => {
+                self.add_cycles(len);
+                let v = self.get8(r);
+                self.alu(alu as u8, v);
+            }
+            Op::AluImm(alu, n) => {
+                self.add_cycles(len);
+                let v = self.imm32(u32::from(n));
+                self.alu(alu as u8, v);
+            }
+            Op::Bit(bit, r) => {
+                self.add_cycles(len);
+                let v = self.get8(r);
+                let x = self.b.ins().band_imm_u(v, 1 << bit);
+                let z = self.b.ins().icmp_imm_u(IntCC::Equal, x, 0);
+                let z = self.b.ins().uextend(types::I32, z);
+                self.set_byte(FZ, z);
+                self.set_flag(FN, 0);
+                self.set_flag(FH, 1);
+            }
+            Op::Res(bit, r) | Op::Set(bit, r) => {
+                self.add_cycles(len);
+                let v = self.get8(r);
+                let n = if matches!(op, Op::Res(..)) {
+                    self.b.ins().band_imm_u(v, i64::from(!(1u8 << bit)))
+                } else {
+                    self.b.ins().bor_imm_u(v, i64::from(1u8 << bit))
+                };
+                self.set8(r, n);
+            }
+            Op::Push(r) => {
+                self.add_cycles(len + 1);
+                let v = match pair_off(r) {
+                    Some((h, l)) => self.pair(h, l),
+                    None if r == R16::AF => {
+                        // F from the four flag bytes: Z N H C in bits 7 to 4.
+                        let a = self.byte(0);
+                        let mut f = self.b.ins().ishl_imm_u(a, 8);
+                        for (off, bit) in [(FZ, 7), (FN, 6), (FH, 5), (FC, 4)] {
+                            let x = self.byte(off);
+                            let x = self.b.ins().ishl_imm_u(x, bit);
+                            f = self.b.ins().bor(f, x);
+                        }
+                        f
+                    }
+                    None => {
+                        let sp = self
+                            .b
+                            .ins()
+                            .uload16(types::I32, Self::flags(), self.cpu, SP);
+                        sp
+                    }
+                };
+                self.helper(helper::PUSH16, "push16", &[v]);
+            }
+            Op::Pop(r) => {
+                self.add_cycles(len);
+                let v = self.helper(helper::POP16, "pop16", &[]).unwrap();
+                match pair_off(r) {
+                    Some((h, l)) => self.set_pair(h, l, v),
+                    None if r == R16::AF => {
+                        let a = self.b.ins().ushr_imm_u(v, 8);
+                        self.set_byte(0, a);
+                        for (off, bit) in [(FZ, 7), (FN, 6), (FH, 5), (FC, 4)] {
+                            let x = self.b.ins().ushr_imm_u(v, bit);
+                            let x = self.b.ins().band_imm_u(x, 1);
+                            self.set_byte(off, x);
+                        }
+                    }
+                    None => {
+                        self.b.ins().istore16(Self::flags(), v, self.cpu, SP);
+                    }
+                }
+            }
+            Op::Di => {
+                self.add_cycles(len);
+                self.set_flag(IME, 0);
+                self.set_flag(IME + 1, 0);
+            }
+            Op::Ei => {
+                self.add_cycles(len);
+                self.set_flag(IME + 1, 1);
+                let zero = self.b.ins().iconst(types::I64, 0);
+                self.store(zero, DEADLINE);
+            }
+            Op::Shift(sh, r) => {
+                self.add_cycles(len);
+                let v = self.get8(r);
+                let o = self.imm32(sh as u32);
+                let n = self.helper(helper::CB_SHIFT, "cbshift", &[o, v]).unwrap();
+                self.set8(r, n);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     /// The boundary before the instruction at `a`: the deadline check.
     fn boundary(&mut self, a: u16) {
-        let c = self.load(types::I64, CYCLES);
+        let c = self.b.use_var(self.cyc);
         let d = self.load(types::I64, DEADLINE);
         let due = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, c, d);
         let svc = self.b.create_block();
@@ -326,6 +739,7 @@ impl Fx<'_, '_> {
         self.b.switch_to_block(svc);
         let at = self.imm32(u32::from(a));
         let ok = self.helper(helper::SERVICE, "service", &[at]).unwrap();
+        // Leaving: the helper wrote the cycles; nothing to write back.
         self.b.ins().brif(ok, go, &[], self.ret, &[]);
         self.b.switch_to_block(go);
     }
@@ -364,7 +778,9 @@ impl Fx<'_, '_> {
                         fr
                     }
                 };
+                self.flush();
                 self.b.ins().call(fr, &[self.cpu, tv]);
+                self.reload();
             }
             None => {
                 self.helper(helper::CALL, "call", &[tv]);
@@ -502,6 +918,7 @@ impl Fx<'_, '_> {
                 self.leave();
                 false
             }
+            op if self.inline(op, len) => true,
             _ => {
                 // Everything else: the runtime's `exec` (it counts the fetch cycles too).
                 let mut bytes = [0u8; 4];
@@ -557,6 +974,10 @@ fn function(
             ("push16", mk(&[i32t], None)),
             ("pop16", mk(&[], Some(i32t))),
             ("illegal", mk(&[i32t, i32t], None)),
+            ("read", mk(&[i32t], Some(i32t))),
+            ("write", mk(&[i32t, i32t], None)),
+            ("alu", mk(&[i32t, i32t], None)),
+            ("cbshift", mk(&[i32t, i32t], Some(i32t))),
         ] {
             sigs.insert(name, b.import_signature(s));
         }
@@ -574,12 +995,18 @@ fn function(
                 blocks.insert(at.1, b.create_block());
             }
         }
+        let cyc = b.declare_var(types::I64);
+        let c0 = b
+            .ins()
+            .load(types::I64, MemFlagsData::trusted(), cpu, CYCLES);
+        b.def_var(cyc, c0);
         let mut sw = Switch::new();
         for (&a, &blk) in &blocks {
             sw.set_entry(u128::from(a), blk);
         }
         sw.emit(&mut b, start, fallback);
         let mut fx = Fx {
+            cyc,
             b,
             cpu,
             ptr,

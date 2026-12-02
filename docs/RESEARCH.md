@@ -75,6 +75,12 @@ Headless and unpaced, release build, this machine (16 cores), the scripted run t
 | 2026-12-02 | I/O without a full catch-up unless an event fell due (835 → 440 catch-ups a frame) | 9 700 |
 | 2026-12-02 | the PPU decodes a tile row at once, objects only on lines that have some | 11 200 |
 
+| 2026-12-02 | native code (Cranelift), the common instructions inline | 12 300 |
+| 2026-12-02 | lifted Rust, the same run without `RC_FRAMEHASH` | 12 900 |
+
+(The last two without picture hashes: a frame's hash costs about 10 µs.) The dispatcher enters
+compiled code 73 times a frame in either; the converter's native code is within 5 % of `rustc`'s.
+
 Where a frame's 90 µs went then (`RC_PROFILE`, which adds two clock reads per catch-up): the PPU 41 µs,
 the APU 11 µs, the host 2 µs, the game's code with the runtime's service 36 µs. That is half a percent of
 a frame's 16.7 ms here; a phone a few times slower stays in the low percent. The game's own code is no

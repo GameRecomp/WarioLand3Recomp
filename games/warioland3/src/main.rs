@@ -397,6 +397,12 @@ fn run() -> Result<(), String> {
             p.catch_ups as f64 / f
         );
     }
+    if machine.entries > 0 && args.headless {
+        eprintln!(
+            "warioland3: the dispatcher entered compiled code {:.0} times a frame",
+            machine.entries as f64 / machine.frames.max(1) as f64
+        );
+    }
     if !machine.misses.is_empty() {
         let total: u64 = machine.misses.values().sum();
         let rom: u64 = machine
