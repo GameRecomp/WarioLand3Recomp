@@ -62,3 +62,6 @@ jobs:
       # The converter for the page and the browser player's runtime module (no SDL there).
       - run: cargo clippy --target wasm32-unknown-unknown -p rc-web -p warioland3-web -p rc-platform -- -D warnings
       - run: cargo build --release --target wasm32-unknown-unknown -p rc-web -p warioland3-web
+      # The WebAssembly code module against the interpreter, every instruction form.
+      - run: cargo build --release --target wasm32-unknown-unknown -p rc-difftest
+      - run: node tools/difftest-wasm.mjs

@@ -289,8 +289,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The code module does the common instructions itself, as the native back end does (memory through
       the page tables, the ALU, inc and dec, moves, bit, res, set, ei, di): 6 500 frames a second in Node
       (4 300 before; the interpreter in the player 5 950); the same frames over the recorded session
-- [ ] A difftest of every instruction form for the code module, as the native one has (a bug in the
-      inline ALU was found by the session comparison only)
+- [x] A difftest of every instruction form for the code module, as the native one has:
+      `tools/difftest-wasm.mjs` runs runtime/difftest built for wasm32 in Node (498 forms × 40 states;
+      a wrong flag on purpose fails it), in CI
 
 ### M9 – Release v1.0
 

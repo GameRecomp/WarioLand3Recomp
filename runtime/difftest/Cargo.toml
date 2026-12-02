@@ -8,10 +8,11 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 rc-abi.workspace = true
-
-[dev-dependencies]
 rc-runtime.workspace = true
 rc-platform.workspace = true
 
@@ -19,6 +20,7 @@ rc-platform.workspace = true
 rc-discover.workspace = true
 rc-emit-rust.workspace = true
 rc-emit-native.workspace = true
+rc-emit-wasm.workspace = true
 rc-gb.workspace = true
 rc-sm83.workspace = true
 

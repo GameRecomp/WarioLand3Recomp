@@ -19,6 +19,12 @@ fn operands(op: u8) -> [u8; 2] {
 }
 
 fn main() {
+    // For wasm32 (tools/difftest-wasm.mjs puts the forms' code module into the function table).
+    if std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f == "wasm") {
+        for arg in ["--export-table", "--growable-table"] {
+            println!("cargo:rustc-cdylib-link-arg={arg}");
+        }
+    }
     let mut rom = vec![0u8; 0x8000];
     rom[0x100..0x104].copy_from_slice(&[0x00, 0xc3, 0x50, 0x01]);
     rom[0x104..0x134].copy_from_slice(&rc_gb::LOGO);
@@ -88,6 +94,9 @@ fn main() {
     std::fs::write(dir.join("modules.rs"), modules).unwrap();
     std::fs::write(dir.join("rom.bin"), &rom).unwrap();
     std::fs::write(dir.join("native.bin"), &native).unwrap();
+    // And as a WebAssembly code module, for the browser's difftest.
+    let wasm = rc_emit_wasm::compile(&image, &map, &[]);
+    std::fs::write(dir.join("forms.wasm"), &wasm.module).unwrap();
     let mut list = String::from("pub static FORMS: &[(u16, &[u8])] = &[\n");
     for (a, bytes) in &forms {
         let _ = writeln!(list, "    ({a:#06x}, &{bytes:?}),");

@@ -92,6 +92,7 @@ The browser (M8):
 tools/build-web build/site templates        # the site: web/, the two modules, the templates if given
 cargo run --release -p rc-cli -- wasm "orig/Wario Land 3 (World) (En,Ja).gbc"   # generated/warioland3/code.wasm
 node tools/play-node.mjs ROM generated/warioland3/code.wasm 3000 traces/session.txt /tmp/h.txt   # frame hashes
+cargo build --release --target wasm32-unknown-unknown -p rc-difftest && node tools/difftest-wasm.mjs
 python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS needs localhost or https)
 ```
 

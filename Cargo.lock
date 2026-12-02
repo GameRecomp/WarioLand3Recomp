@@ -629,6 +629,7 @@ dependencies = [
  "rc-discover",
  "rc-emit-native",
  "rc-emit-rust",
+ "rc-emit-wasm",
  "rc-gb",
  "rc-platform",
  "rc-runtime",

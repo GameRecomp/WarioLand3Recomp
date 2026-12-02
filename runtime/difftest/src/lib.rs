@@ -19,5 +19,14 @@ pub static NATIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/native.bin"
 /// The test image the forms live in.
 pub static ROM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rom.bin"));
 
+pub mod harness;
+
+/// The forms as a WebAssembly code module (`rc-emit-wasm`), for the browser's difftest
+/// (`tools/difftest-wasm.mjs`).
+pub static WASM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/forms.wasm"));
+
+#[cfg(target_family = "wasm")]
+pub mod wasm;
+
 #[cfg(test)]
 mod tests;
