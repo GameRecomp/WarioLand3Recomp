@@ -291,6 +291,11 @@ impl Bus {
             d = d.min(e);
         }
         cpu.deadline = d.max(cpu.cycles + 1);
+        // An interrupt that can be taken, or `ei` about to take effect: the service runs at the
+        // next instruction boundary.
+        if (cpu.ime != 0 && self.ie & self.iflag & 0x1f != 0) || cpu.ime_delay != 0 {
+            cpu.deadline = cpu.cycles;
+        }
     }
 
     /// The APU's samples are made up to now (the machine calls this once a frame).
@@ -377,7 +382,10 @@ impl Bus {
             0xfe00..=0xfe9f => self.ppu.oam[usize::from(a - 0xfe00)] = v,
             0xfea0..=0xfeff => {}
             0xff80..=0xfffe => self.hram[usize::from(a - 0xff80)] = v,
-            0xffff => self.ie = v,
+            0xffff => {
+                self.ie = v;
+                self.set_deadline(cpu);
+            }
             0xff00..=0xff7f => self.write_io(cpu, a, v),
             // VRAM and WRAM pages the tables always serve.
             _ => {

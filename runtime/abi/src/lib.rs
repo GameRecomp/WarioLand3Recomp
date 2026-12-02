@@ -8,10 +8,12 @@
 //!   interrupt master enable, the cycle counter and the deadline of the next hardware event. Its
 //!   layout is `repr(C)` and fixed: the Cranelift and WebAssembly back ends address its fields by
 //!   offset ([`offsets`]).
-//! - **Cycles**: lifted code adds each block's machine cycles to [`Cpu::cycles`] (flushed before
-//!   I/O, calls and block ends) and compares with [`Cpu::deadline`] at block ends; only when it is
-//!   reached does it call into the runtime (`service`): the PPU, the timer, the APU and the
-//!   interrupts catch up there. No per-instruction checks.
+//! - **Cycles**: lifted code counts machine cycles in [`Cpu::cycles`] exactly as the interpreter
+//!   does (each memory access on its own cycle) and compares with [`Cpu::deadline`] before every
+//!   instruction; only when it is reached does it call into the runtime ([`ops::rc_service`]): the
+//!   hardware catches up, interrupts are taken, `ei` takes effect. The runtime lowers the deadline
+//!   to "now" whenever an interrupt is due, so the lifted program and the interpreter take every
+//!   interrupt at the same instruction. (Checking once per block is a later optimisation, M5.)
 //! - **Memory**: sixteen 4 KiB pages. [`Cpu::read_page`] and [`Cpu::write_page`] point at the
 //!   host memory behind each page as mapped now (ROM bank 0, the selected ROM bank, VRAM and WRAM
 //!   banks, cartridge RAM); a null pointer sends the access to the runtime (MBC registers, OAM,
@@ -61,7 +63,13 @@ pub struct Cpu {
     pub read_page: [*const u8; 16],
     /// The same for writes; null for ROM (MBC registers) and wherever a write has side effects.
     pub write_page: [*mut u8; 16],
+    /// The runtime's own state, for the entry points lifted code calls.
+    pub ctx: *mut core::ffi::c_void,
 }
+
+/// A lifted function: runs the guest from block `start` until the code returns (`ret`) or leaves
+/// in a way the dispatcher has to handle (with `pc` set).
+pub type LiftedFn = fn(&mut Cpu, u16);
 
 impl Cpu {
     /// The state after the Color Game Boy's boot ROM has handed over to a CGB cartridge.
@@ -90,6 +98,7 @@ impl Cpu {
             deadline: 0,
             read_page: [core::ptr::null(); 16],
             write_page: [core::ptr::null_mut(); 16],
+            ctx: core::ptr::null_mut(),
         }
     }
 
@@ -105,6 +114,8 @@ impl Cpu {
         self.fc = (f >> 4) & 1;
     }
 }
+
+pub mod ops;
 
 /// Field offsets the code-generating back ends use (checked by a test).
 pub mod offsets {

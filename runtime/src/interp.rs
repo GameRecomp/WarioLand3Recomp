@@ -292,21 +292,21 @@ pub fn interrupt(c: &mut Cpu, b: &mut Bus) -> bool {
     true
 }
 
-/// Runs one instruction (or a halted stretch up to the next event).
+/// Runs one instruction (or a halted stretch up to the next event). Interrupts and `ei` are the
+/// service's business at the boundary before ([`crate::machine::service`]).
 pub fn step(c: &mut Cpu, b: &mut Bus) {
     if b.halted {
         if b.ie & b.iflag & 0x1f != 0 {
+            // Leaving halt takes a cycle; the next instruction runs after the boundary (as in
+            // lifted code: a service there cannot take an interrupt, IME being 0 here).
             b.halted = false;
             idle(c);
+            return;
         } else {
             // Nothing happens until the next event: skip to it.
             c.cycles = c.cycles.max(c.deadline);
             return;
         }
-    }
-    if c.ime_delay != 0 {
-        c.ime_delay = 0;
-        c.ime = 1;
     }
     let op = read(c, b, c.pc);
     if b.halt_bug {
@@ -545,6 +545,8 @@ fn execute(c: &mut Cpu, b: &mut Bus, op: u8) {
             c.pc = pop(c, b);
             idle(c);
             c.ime = 1;
+            // A pending interrupt is taken before the next instruction.
+            c.deadline = 0;
         }
         0xcb => prefix_cb(c, b),
         0xcd => {
@@ -593,7 +595,11 @@ fn execute(c: &mut Cpu, b: &mut Bus, op: u8) {
             c.ime = 0;
             c.ime_delay = 0;
         }
-        0xfb => c.ime_delay = 1,
+        0xfb => {
+            // Takes effect after the next instruction (the service at the next boundary).
+            c.ime_delay = 1;
+            c.deadline = 0;
+        }
         // The eleven opcodes the SM83 does not have lock it up; here they stop with a message.
         _ => panic!("illegal opcode {op:#04x} at {:#06x}", c.pc.wrapping_sub(1)),
     }
