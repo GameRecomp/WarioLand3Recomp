@@ -3,6 +3,7 @@
 
 use crate::bus::Bus;
 use crate::interp;
+use crate::trace::{self, Trace};
 use rc_abi::Cpu;
 use rc_platform::{Host, Input};
 
@@ -36,6 +37,19 @@ pub struct Machine {
     input: Input,
     /// Frames since cartridge RAM was last written to the battery.
     since_save: u32,
+    /// `RC_TRACE=pc`: how often each (bank, address) began an instruction.
+    pub pc_counts: Option<std::collections::HashMap<(u16, u16), u64>>,
+    /// `RC_TRACE=code`: what ran, for the discovery.
+    pub trace: Option<Box<Trace>>,
+    /// `RC_FRAMEHASH`: each frame's picture hash.
+    pub frame_hashes: Option<Vec<u64>>,
+}
+
+/// FNV-1a over a picture's pixels: frames compared between runs (lifted and interpreted).
+pub fn picture_hash(picture: &[u32]) -> u64 {
+    picture.iter().fold(0xcbf2_9ce4_8422_2325, |h, &p| {
+        (h ^ u64::from(p)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 impl Machine {
@@ -62,6 +76,9 @@ impl Machine {
             quit: false,
             input: Input::default(),
             since_save: 0,
+            pc_counts: None,
+            trace: None,
+            frame_hashes: None,
         }
     }
 
@@ -81,6 +98,9 @@ impl Machine {
         let samples: Vec<i16> = self.bus.apu.take_samples().collect();
         if !self.input.fast_forward {
             self.host.audio(&samples);
+        }
+        if let Some(h) = &mut self.frame_hashes {
+            h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
         self.input = self.host.frame(&self.bus.ppu.picture);
         self.bus.set_buttons(self.input.buttons);
@@ -118,8 +138,52 @@ impl Machine {
                 self.service();
                 continue;
             }
-            interp::interrupt(&mut self.cpu, &mut self.bus);
+            let pc_before = self.cpu.pc;
+            if interp::interrupt(&mut self.cpu, &mut self.bus) {
+                if let Some(t) = &mut self.trace {
+                    t.interrupt(self.cpu.pc, pc_before, self.cpu.sp);
+                }
+            }
+            if let Some(t) = &mut self.trace {
+                let pc = self.cpu.pc;
+                let from = trace::loc(&self.cpu, &self.bus, pc);
+                let op = self.bus.peek(pc);
+                let len = u16::from(rc_sm83::decode(pc, &[op, 0, 0]).len);
+                let k = trace::kind(op);
+                let halted = self.bus.halted;
+                let sp = self.cpu.sp;
+                interp::step(&mut self.cpu, &mut self.bus);
+                if !halted {
+                    t.before(from);
+                    t.after(&self.cpu, &self.bus, from, k, len, sp);
+                }
+                continue;
+            }
+            if let Some(counts) = &mut self.pc_counts {
+                let pc = self.cpu.pc;
+                let bank = if (0x4000..0x8000).contains(&pc) {
+                    self.cpu.rom_bank
+                } else {
+                    0
+                };
+                *counts.entry((bank, pc)).or_default() += 1;
+            }
             interp::step(&mut self.cpu, &mut self.bus);
         }
+    }
+}
+
+impl Machine {
+    /// The most executed (bank, address) pairs, most first.
+    pub fn hottest(&self, n: usize) -> Vec<((u16, u16), u64)> {
+        let mut v: Vec<_> = self
+            .pc_counts
+            .iter()
+            .flatten()
+            .map(|(&k, &c)| (k, c))
+            .collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        v.truncate(n);
+        v
     }
 }

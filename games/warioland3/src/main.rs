@@ -174,14 +174,90 @@ fn run() -> Result<(), String> {
             Box::new(SaveFile(rc_platform::user_dir().join("WarioLand3.sav")))
         };
     let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
+    let trace = std::env::var("RC_TRACE").unwrap_or_default();
+    let trace: Vec<&str> = trace.split(',').collect();
+    if trace.contains(&"pc") {
+        // RC_TRACE_FROM=N: count only from frame N on.
+        if let Some(from) = std::env::var("RC_TRACE_FROM")
+            .ok()
+            .and_then(|n| n.parse().ok())
+        {
+            machine.run_interpreted_for(from);
+        }
+        machine.pc_counts = Some(Default::default());
+    }
+    if trace.contains(&"code") {
+        machine.trace = Some(Default::default());
+    }
+    let framehash = std::env::var_os("RC_FRAMEHASH").map(PathBuf::from);
+    if framehash.is_some() {
+        machine.frame_hashes = Some(Vec::new());
+    }
     let started = std::time::Instant::now();
-    if args.frames != 0 {
-        machine.run_interpreted_for(args.frames);
+    // RC_WATCH=c0a0,d548,...@N: print these bytes every N frames (default 60), for debugging.
+    let watch = std::env::var("RC_WATCH").ok().map(|w| {
+        let (list, every) = w.split_once('@').unwrap_or((&w, "60"));
+        let addrs: Vec<u16> = list
+            .split(',')
+            .filter_map(|a| u16::from_str_radix(a.trim(), 16).ok())
+            .collect();
+        (addrs, every.parse::<u64>().unwrap_or(60).max(1))
+    });
+    let limit = if args.frames != 0 {
+        args.frames
     } else {
-        machine.run_interpreted();
+        u64::MAX
+    };
+    match &watch {
+        None => machine.run_interpreted_for(limit),
+        Some((addrs, every)) => {
+            while !machine.quit && machine.frames < limit {
+                machine.run_interpreted_for((*every).min(limit - machine.frames));
+                let vals: Vec<String> = addrs
+                    .iter()
+                    .map(|&a| format!("{a:04x}={:02x}", machine.bus.peek(a)))
+                    .collect();
+                eprintln!("frame {:6}: {}", machine.frames, vals.join(" "));
+            }
+        }
     }
     if machine.bus.sram_dirty {
         machine.save();
+    }
+    if let Some(t) = &machine.trace {
+        let out = std::env::var_os("RC_TRACE_OUT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from("traces").join(format!("run-{}.txt", std::process::id()))
+            });
+        if let Some(dir) = out.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let header = format!("warioland3 trace, {} frames", machine.frames);
+        std::fs::write(&out, t.to_text(&header)).map_err(|e| format!("{}: {e}", out.display()))?;
+        eprintln!(
+            "RC_TRACE=code: {} instructions, {} entries, {} jp hl sources, {} odd returns -> {}",
+            t.executed.len(),
+            t.entries.len(),
+            t.indirect.len(),
+            t.odd_returns.len(),
+            out.display()
+        );
+    }
+    if let (Some(path), Some(hashes)) = (&framehash, &machine.frame_hashes) {
+        let text: String = hashes.iter().map(|h| format!("{h:016x}\n")).collect();
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if machine.pc_counts.is_some() {
+        eprintln!("RC_TRACE=pc: the most executed instructions (bank:address count)");
+        for ((bank, pc), n) in machine.hottest(
+            std::env::var("RC_TRACE_TOP")
+                .ok()
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(40),
+        ) {
+            eprintln!("  {bank:02x}:{pc:04x} {n}");
+        }
     }
     if args.headless {
         let secs = started.elapsed().as_secs_f64();

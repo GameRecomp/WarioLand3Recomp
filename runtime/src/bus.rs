@@ -209,8 +209,15 @@ impl Bus {
         cpu.rom_bank = self.rom_bank;
     }
 
-    /// A byte of memory as the CPU would read it, without side effects (DMA sources).
-    fn peek(&self, a: u16) -> u8 {
+    /// A byte of memory as the CPU would read it, without side effects (DMA sources, debugging;
+    /// I/O reads as 0xFF except HRAM and IE).
+    pub fn peek(&self, a: u16) -> u8 {
+        match a {
+            0xfe00..=0xfe9f => return self.ppu.oam[usize::from(a - 0xfe00)],
+            0xff80..=0xfffe => return self.hram[usize::from(a - 0xff80)],
+            0xffff => return self.ie,
+            _ => {}
+        }
         let a_ = usize::from(a);
         // SAFETY: every offset below is inside its region of the allocation.
         unsafe {
@@ -595,6 +602,11 @@ impl Bus {
             self.timer.write_div();
         }
         self.set_deadline(cpu);
+    }
+
+    /// The WRAM bank mapped at 0xD000 (1..7).
+    pub fn wram_bank(&self) -> u8 {
+        (self.svbk & 7).max(1)
     }
 
     pub fn rom_len(&self) -> usize {
