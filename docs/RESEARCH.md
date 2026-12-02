@@ -72,6 +72,14 @@ Headless and unpaced, release build, this machine (16 cores), the scripted run t
 |------|------|-----------------|
 | 2026-12-02 | interpreter | 7 600 |
 | 2026-12-02 | lifted code, exact (a deadline check per instruction, cycles per access) | 9 300 |
+| 2026-12-02 | I/O without a full catch-up unless an event fell due (835 → 440 catch-ups a frame) | 9 700 |
+| 2026-12-02 | the PPU decodes a tile row at once, objects only on lines that have some | 11 200 |
+
+Where a frame's 90 µs went then (`RC_PROFILE`, which adds two clock reads per catch-up): the PPU 41 µs,
+the APU 11 µs, the host 2 µs, the game's code with the runtime's service 36 µs. That is half a percent of
+a frame's 16.7 ms here; a phone a few times slower stays in the low percent. The game's own code is no
+longer what costs: batching cycles per block or skipping polling loops would save microseconds a frame
+and is left until a slower target asks for it.
 
 Most of each frame the game waits in `halt`, which both skip in one step, so these numbers say more about
 the waiting than about the code; M5 measures per frame of guest work. The lifted run still interprets RAM

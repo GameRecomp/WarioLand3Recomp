@@ -68,6 +68,8 @@ pub struct Ppu {
     obj_color: [u8; SCREEN_W],
     obj_line_pal: [u8; SCREEN_W],
     obj_behind: [bool; SCREEN_W],
+    /// Some object shows on this line.
+    obj_any: bool,
     /// Final colours of the palettes, kept up to date on writes.
     bg_rgb: [u32; 32],
     obj_rgb: [u32; 32],
@@ -110,6 +112,7 @@ impl Default for Ppu {
             obj_color: [0; SCREEN_W],
             obj_line_pal: [0; SCREEN_W],
             obj_behind: [false; SCREEN_W],
+            obj_any: false,
             bg_rgb: [0; 32],
             obj_rgb: [0; 32],
             colors: Colors::default(),
@@ -120,6 +123,26 @@ impl Default for Ppu {
         p
     }
 }
+
+/// A byte's bits spread to every other bit (bit 7 to bit 14, ..., bit 0 to bit 0), so a tile row's
+/// two bytes interleave into its eight 2-bit colour indices.
+const SPREAD: [u16; 256] = {
+    let mut t = [0u16; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut v = 0u16;
+        let mut b = 0;
+        while b < 8 {
+            if i & (1 << b) != 0 {
+                v |= 1 << (2 * b);
+            }
+            b += 1;
+        }
+        t[i] = v;
+        i += 1;
+    }
+    t
+};
 
 /// VRAM as the PPU reads it: two banks of 8 KiB.
 pub type Vram = [u8; 0x4000];
@@ -339,6 +362,7 @@ impl Ppu {
         self.drawn_x = 0;
         self.window_drawn = false;
         self.obj_color = [0; SCREEN_W];
+        self.obj_any = false;
         let tall = self.lcdc & 4 != 0;
         let height = if tall { 16 } else { 8 };
         let ly = i32::from(self.ly);
@@ -391,6 +415,7 @@ impl Ppu {
                     continue;
                 }
                 taken[sx] = true;
+                self.obj_any = true;
                 self.obj_color[sx] = color;
                 self.obj_line_pal[sx] = attr & 7;
                 self.obj_behind[sx] = attr & 0x80 != 0;
@@ -440,29 +465,40 @@ impl Ppu {
             };
             let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
             let addr = bank + base + trow * 2;
-            let (lo, hi) = (vram[addr], vram[addr + 1]);
-            // The rest of this tile's row, up to the end, the window's start or `to`.
-            let mut tx = px & 7;
-            loop {
-                let bit = if attr & 0x20 != 0 { tx } else { 7 - tx };
-                let color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
-                let mut rgb = self.bg_rgb[usize::from(attr & 7) * 4 + usize::from(color)];
-                let oc = self.obj_color[x];
-                if oc != 0 {
-                    let bg_wins = self.lcdc & 1 != 0
-                        && color != 0
-                        && (attr & 0x80 != 0 || self.obj_behind[x]);
-                    if !bg_wins {
-                        rgb = self.obj_rgb[usize::from(self.obj_line_pal[x]) * 4 + usize::from(oc)];
+            let (mut lo, mut hi) = (vram[addr], vram[addr + 1]);
+            if attr & 0x20 != 0 {
+                lo = lo.reverse_bits();
+                hi = hi.reverse_bits();
+            }
+            // The row's eight colour indices, leftmost in the top two bits.
+            let bits = SPREAD[usize::from(lo)] | (SPREAD[usize::from(hi)] << 1);
+            // This run: the rest of the tile, up to `to` and to where the window begins.
+            let tx = usize::from(px & 7);
+            let mut end = (x + 8 - tx).min(to);
+            if !in_window && window_on && wx_start > x as i32 {
+                end = end.min(wx_start as usize);
+            }
+            let pal_base = usize::from(attr & 7) * 4;
+            let bg_priority = attr & 0x80 != 0;
+            for (i, out) in row[x..end].iter_mut().enumerate() {
+                let color = usize::from((bits >> (14 - 2 * (tx + i))) as u8 & 3);
+                let mut rgb = self.bg_rgb[pal_base + color];
+                if self.obj_any {
+                    let xx = x + i;
+                    let oc = self.obj_color[xx];
+                    if oc != 0 {
+                        let bg_wins = self.lcdc & 1 != 0
+                            && color != 0
+                            && (bg_priority || self.obj_behind[xx]);
+                        if !bg_wins {
+                            rgb = self.obj_rgb
+                                [usize::from(self.obj_line_pal[xx]) * 4 + usize::from(oc)];
+                        }
                     }
                 }
-                row[x] = rgb;
-                x += 1;
-                tx += 1;
-                if tx == 8 || x >= to || (!in_window && window_on && x as i32 == wx_start) {
-                    break;
-                }
+                *out = rgb;
             }
+            x = end;
         }
         self.drawn_x = to;
     }

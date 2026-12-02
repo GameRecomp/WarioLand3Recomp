@@ -242,7 +242,11 @@ impl Ctx {
         if let Some(h) = &mut self.frame_hashes {
             h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
+        let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
         self.input = self.host.frame(&self.bus.ppu.picture);
+        if let (Some(p), Some(t0)) = (&mut self.bus.profile, t0) {
+            p.host += t0.elapsed();
+        }
         if let Some(v) = &mut self.inputs {
             v.push(self.input.buttons);
         }

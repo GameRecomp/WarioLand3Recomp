@@ -223,6 +223,9 @@ fn run() -> Result<(), String> {
     if framehash.is_some() {
         machine.frame_hashes = Some(Vec::new());
     }
+    if std::env::var_os("RC_PROFILE").is_some() {
+        machine.bus.profile = Some(Default::default());
+    }
     let started = std::time::Instant::now();
     // RC_WATCH=c0a0,d548,...@N: print these bytes every N frames (default 60), for debugging.
     let watch = std::env::var("RC_WATCH").ok().map(|w| {
@@ -313,6 +316,21 @@ fn run() -> Result<(), String> {
     if let (Some(path), Some(hashes)) = (&framehash, &machine.frame_hashes) {
         let text: String = hashes.iter().map(|h| format!("{h:016x}\n")).collect();
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if let Some(p) = &machine.bus.profile {
+        let total = started.elapsed();
+        let f = machine.frames.max(1) as f64;
+        let us = |d: std::time::Duration| d.as_secs_f64() * 1e6 / f;
+        let rest = total.saturating_sub(p.ppu + p.apu + p.host);
+        eprintln!(
+            "RC_PROFILE: per frame {:.1} us: PPU {:.1}, APU {:.1}, host {:.1}, the rest (game code, runtime) {:.1}; {:.0} catch-ups a frame",
+            us(total),
+            us(p.ppu),
+            us(p.apu),
+            us(p.host),
+            us(rest),
+            p.catch_ups as f64 / f
+        );
     }
     if !machine.misses.is_empty() {
         let total: u64 = machine.misses.values().sum();

@@ -75,6 +75,17 @@ pub struct Bus {
     /// The CPU is halted (stopped, until an interrupt is pending).
     pub halted: bool,
     pub halt_bug: bool,
+    /// `RC_PROFILE`: where the time goes.
+    pub profile: Option<Box<Profile>>,
+}
+
+/// Time spent per part (`RC_PROFILE`).
+#[derive(Debug, Default, Clone)]
+pub struct Profile {
+    pub ppu: std::time::Duration,
+    pub apu: std::time::Duration,
+    pub host: std::time::Duration,
+    pub catch_ups: u64,
 }
 
 impl Drop for Bus {
@@ -143,6 +154,7 @@ impl Bus {
             frame_ready: false,
             halted: false,
             halt_bug: false,
+            profile: None,
         }
     }
 
@@ -263,7 +275,12 @@ impl Bus {
         let dots = self.clock.dots(cycles);
         let vram: *const Vram = self.vram();
         // SAFETY: the PPU reads VRAM while the bus updates only its own fields.
+        let t0 = self.profile.as_ref().map(|_| std::time::Instant::now());
         let ev = self.ppu.advance(dots, unsafe { &*vram });
+        if let (Some(p), Some(t0)) = (&mut self.profile, t0) {
+            p.ppu += t0.elapsed();
+            p.catch_ups += 1;
+        }
         self.iflag |= ev.irq;
         if ev.frame {
             self.frame_ready = true;
@@ -300,7 +317,11 @@ impl Bus {
 
     /// The APU's samples are made up to now (the machine calls this once a frame).
     pub fn catch_up_audio(&mut self, cpu: &Cpu) {
+        let t0 = self.profile.as_ref().map(|_| std::time::Instant::now());
         self.apu.advance(self.clock.dots(cpu.cycles));
+        if let (Some(p), Some(t0)) = (&mut self.profile, t0) {
+            p.apu += t0.elapsed();
+        }
     }
 
     // ---- input ----
@@ -398,8 +419,19 @@ impl Bus {
         }
     }
 
+    /// Before an I/O access: the full catch-up only when an event fell due inside the instruction
+    /// (otherwise every unit is caught up to its last event already, the invariant above); the
+    /// timer always, since DIV and TIMA count between events.
+    fn sync(&mut self, cpu: &mut Cpu) {
+        if cpu.cycles >= cpu.deadline {
+            self.catch_up(cpu);
+        } else if self.timer.advance(cpu.cycles * 4) {
+            self.iflag |= IRQ_TIMER;
+        }
+    }
+
     fn read_io(&mut self, cpu: &mut Cpu, a: u16) -> u8 {
-        self.catch_up(cpu);
+        self.sync(cpu);
         match a {
             0xff00 => 0xc0 | self.p1_select | self.p1_low(),
             0xff01 => self.sb,
@@ -457,7 +489,7 @@ impl Bus {
     }
 
     fn write_io(&mut self, cpu: &mut Cpu, a: u16, v: u8) {
-        self.catch_up(cpu);
+        self.sync(cpu);
         let now = self.clock.dots(cpu.cycles);
         let vram: *const Vram = self.vram();
         // SAFETY: the PPU only reads VRAM during these calls.

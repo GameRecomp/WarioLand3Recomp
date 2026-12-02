@@ -74,7 +74,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M2 | Find the code | 🔶 | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
 | M3 | Lift and build | ✅ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
-| M5 | Performance | ⬜ | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
+| M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | ⬜ | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ⬜ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M7 | Converter and native platforms | ⬜ | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
@@ -190,9 +190,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 ### M5 – Performance
 
-- [ ] Benchmarks: `--bench N` (headless, unpaced, frames a second) for interpreter, Rust and Cranelift code;
-      kept in `docs/RESEARCH.md` per change
-- [ ] Every item of "Performance" below in place, measured one by one
+- [x] Measuring: headless runs report frames a second, `RC_PROFILE` splits a frame's time (PPU, APU, host,
+      the rest); numbers per change in `docs/RESEARCH.md`
+- [x] I/O accesses catch the hardware up only when an event fell due (half the catch-ups), the PPU draws a
+      tile row at once: 90 µs a frame, 0.5 % of real time here; pictures unchanged
+- [ ] Per-block cycle batching and deadline checks, constant addresses resolved at lift time, polling loops
+      skipped (exactly: whole iterations): left until a slower target (the browser, a phone) needs them
+- [ ] Native stand-ins for the RAM routines (about 210 interpreted instructions a frame)
 
 ### M6 – Platform
 
