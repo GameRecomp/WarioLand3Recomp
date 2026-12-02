@@ -713,3 +713,19 @@ pub fn user_dir() -> Option<PathBuf> {
         Some(path)
     }
 }
+
+/// A file through SDL's I/O: on Android a relative path is an asset of the APK.
+pub fn load_file(name: &str) -> Option<Vec<u8>> {
+    let c = CString::new(name).ok()?;
+    let mut size = 0usize;
+    // SAFETY: SDL returns a buffer of `size` bytes to free with SDL_free, or null.
+    unsafe {
+        let p = SDL_LoadFile(c.as_ptr(), &mut size);
+        if p.is_null() {
+            return None;
+        }
+        let v = std::slice::from_raw_parts(p.cast::<u8>(), size).to_vec();
+        SDL_free(p);
+        Some(v)
+    }
+}

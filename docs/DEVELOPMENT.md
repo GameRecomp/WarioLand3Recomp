@@ -78,6 +78,10 @@ cargo run --release -p rc-cli -- convert --system linux "orig/Wario Land 3 (Worl
 cargo run --release -p rc-cli -- seeds --trace traces/a.txt ...   # after new traces: the converter's seeds
 ```
 
+Android: `tools/build-android OUT.apk` (needs the SDK, the NDK, a JDK and CMake; see the script), then
+`recomp template --system android --shell OUT.apk -o templates/template-android.zip`. The release
+workflow builds every system's template and attaches a converter per desktop system with all of them.
+
 An AppImage template takes `--appimage-runtime runtime-x86_64 --icon tools/icons/warioland3.svg` (the
 type2-runtime from github.com/AppImage/type2-runtime). `recomp native` writes the code blob alone; the
 shell runs it as `RC_CODE=file`.

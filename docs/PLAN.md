@@ -258,10 +258,15 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] End to end here: a shell built without lifted code (`RC_NO_GENERATED`, SDL3 static) as the Linux
       template, the converter's package (zip and AppImage) from the dump in 3 s, run unpacked: the same
       frames as the interpreter over the recorded session
-- [ ] CI: shell templates for every system on GitHub's runners (Windows x86-64 and ARM64, Linux x86-64
-      and ARM64 on the oldest Ubuntu, macOS universal, iOS, Android), the release and Pages workflows
-- [ ] Android: SDL3's `SDLActivity` (Java from SDL's source, compiled by CI into the template's
-      `classes.dex`), the shell as `libmain.so`, the dump and code read from the APK's assets
+- [x] The release workflow (`.github/workflows/release.yml`): shell templates for every system on
+      GitHub's runners (Windows x86-64 and ARM64, Linux x86-64 and ARM64 on the oldest Ubuntu, macOS
+      universal, iOS, Android) and a converter per desktop system with all of them; `recomp` carries the
+      manifest and the seeds, so it needs no repository. **Not run yet** (nothing pushed)
+- [x] Android: `tools/build-android` builds SDL3 (`libSDL3.so`) from the sdl3-src crate's source with the
+      NDK, the shell as `libmain.so` (`SDL_main`), and SDL's `SDLActivity` from SDL's own Java into
+      `classes.dex` (no Java here); the shell reads the dump and its code from the APK's assets through
+      SDL. **Untested**: no SDK, NDK or device here
+- [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, macOS, ARM64, Android, iOS: none here)
 
 ### M8 – Browser

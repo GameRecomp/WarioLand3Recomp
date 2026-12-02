@@ -16,6 +16,11 @@ window = ["rc-platform/sdl"]
 sdl-static = ["window", "rc-platform/sdl-static"]
 
 
+# The shell as a library (tools/build-android builds it as a cdylib, `libmain.so`) and a program.
+[lib]
+name = "warioland3"
+path = "src/lib.rs"
+
 [[bin]]
 name = "warioland3"
 path = "src/main.rs"

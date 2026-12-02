@@ -55,6 +55,26 @@ fn main() -> ExitCode {
     }
 }
 
+/// The manifests built into this program (a converter runs without the repository).
+const BUILT_IN: &[(&str, &str)] = &[(
+    include_str!("../../../../games/warioland3/game.toml"),
+    include_str!("../../../../games/warioland3/seeds.txt"),
+)];
+
+/// The manifests in `games` when it exists (development), else the built-in ones.
+fn load_catalog(games: &Path) -> Result<Catalog, String> {
+    if games.is_dir() {
+        return Catalog::load_dir(games);
+    }
+    let mut cat = Catalog::default();
+    for (manifest, seeds) in BUILT_IN {
+        let mut m = rc_manifest::Manifest::parse(manifest)?;
+        m.add_seeds(seeds)?;
+        cat.games.push(m);
+    }
+    Ok(cat)
+}
+
 fn default_games_dir() -> PathBuf {
     // The repository's games/ when run from inside it, else beside the current directory.
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../games");
@@ -112,7 +132,7 @@ fn identify(args: &[String]) -> Result<ExitCode, String> {
     if files.is_empty() {
         return Err("identify needs at least one file".into());
     }
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     let mut all_known = true;
     for f in files {
         let bytes = read(f)?;
@@ -181,7 +201,7 @@ fn info(args: &[String]) -> Result<ExitCode, String> {
     for p in &problems {
         println!("problem       {p}");
     }
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     match catalog.identify(&bytes) {
         Some(hit) => {
             println!(
@@ -290,7 +310,7 @@ fn discover(args: &[String]) -> Result<Discovered, String> {
     }
     let rom_path = rom_path.ok_or("discover needs the ROM")?;
     let bytes = read(&rom_path)?;
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     let hit = catalog
         .identify(&bytes)
         .ok_or(format!("{rom_path}: not a dump the manifests pin"))?;
@@ -409,7 +429,7 @@ fn seeds(args: &[String]) -> Result<ExitCode, String> {
     }
     let rom_path = rom_path.ok_or("seeds needs the ROM")?;
     let bytes = read(&rom_path)?;
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     let hit = catalog
         .identify(&bytes)
         .ok_or(format!("{rom_path}: not a dump the manifests pin"))?;
@@ -516,7 +536,7 @@ fn native(args: &[String]) -> Result<ExitCode, String> {
     let target = target.ok_or("no target for this machine: name one with --target")?;
     let rom_path = rom_path.ok_or("native needs the ROM")?;
     let bytes = read(&rom_path)?;
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     let started = std::time::Instant::now();
     let blob = native_blob(&catalog, &bytes, target)?;
     let id = &catalog.identify(&bytes).unwrap().game.game.id;
@@ -610,7 +630,7 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
     let system = system.ok_or("convert needs --system")?;
     let rom_path = rom_path.ok_or("convert needs your dump")?;
     let bytes = read(&rom_path)?;
-    let catalog = Catalog::load_dir(&games)?;
+    let catalog = load_catalog(&games)?;
     catalog.identify(&bytes).ok_or(format!(
         "{rom_path}: not the dump this converter knows (docs/TARGETS.md)"
     ))?;
