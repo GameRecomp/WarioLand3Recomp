@@ -5,15 +5,16 @@
 #   tools/audit.sh            check all tracked files
 #   tools/audit.sh --staged   check the files staged for commit (pre-commit hook)
 #
-# Checks: no game files or generated code, no large files, no C or C++ sources (our code is
+# Checks: no stray file names, no game files or generated code, no large files, no C or C++ sources (our code is
 # Rust only; SDL3 comes from its crates), SPDX headers on sources, no absolute home paths.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 mode=${1:-all}
 case "$mode" in
-  all) mapfile -t files < <(git ls-files) ;;
-  --staged) mapfile -t files < <(git diff --cached --name-only --diff-filter=ACMR) ;;
+  # NUL-separated: git would quote unusual names, and a quoted name is no file to check.
+  all) mapfile -d '' -t files < <(git ls-files -z) ;;
+  --staged) mapfile -d '' -t files < <(git diff --cached --name-only -z --diff-filter=ACMR) ;;
   *) echo "usage: $0 [--staged]" >&2; exit 2 ;;
 esac
 
@@ -25,6 +26,10 @@ forbidden_ext='gb|gbc|cgb|sgb|sav|srm|rtc|state|ss[0-9]|zip|7z|rar|gz|xz|bin|rom
 max_size=$((512 * 1024))
 
 for f in "${files[@]}"; do
+  if [[ "$f" =~ [[:cntrl:]] ]]; then
+    err "$(printf '%q' "$f"): a control character in the file name (a stray file?)"
+    continue
+  fi
   [[ -f "$f" ]] || continue
   case "$f" in
     orig/*|generated/*|traces/*|build/*|out/*|*/target/*) err "$f: inside a git-ignored area (game files / build output)"; continue ;;
