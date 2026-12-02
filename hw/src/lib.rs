@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: MIT
-//! The Game Boy Color's hardware besides the CPU, driven by the runtime's cycle counter
-//! (docs/ARCHITECTURE.md, "Hardware").
-//!
-//! Planned modules (docs/PLAN.md, M1):
+//! The Game Boy Color's hardware besides the CPU and the memory map, driven lazily by the
+//! runtime's clock (docs/ARCHITECTURE.md, "Hardware"): every unit runs from one event to the next
+//! when the runtime catches it up, never dot by dot.
 //!
 //! | Module | Job |
 //! |--------|-----|
-//! | `ppu` | LCDC, STAT, LY/LYC, scrolling, the window; BG, window and objects with CGB attributes and priorities; two VRAM banks; eight BG and eight object palettes (RGB555); rendered a line at a time when the runtime catches up, mid-line writes replayed at their dot |
-//! | `dma` | OAM DMA, CGB general and HBlank HDMA (which stalls the CPU) |
-//! | `apu` | The four channels, the frame sequencer, wave RAM, PCM12/PCM34; samples at the host's rate, generated when the runtime catches up |
-//! | `timer` | DIV and TIMA from one internal counter, with the falling-edge rules |
-//! | `joypad` | P1 from the host's buttons, the joypad interrupt |
-//! | `serial` | No link partner: transfers with the internal clock complete with `0xFF` |
-//! | `color` | RGB555 to the host's pixels: raw, or corrected as on the Color Game Boy's LCD (a 32768-entry table) |
+//! | [`ppu`] | Modes and timing, STAT and LYC, BG, window and objects with CGB attributes, palettes; a line drawn as mode 3 ends, writes inside a line replayed at their place |
+//! | [`apu`] | The four channels, the frame sequencer, the mixer; samples at 48 kHz |
+//! | [`timer`] | DIV and TIMA in closed form |
+//! | [`color`] | RGB555 to the host's pixels |
+//!
+//! OAM DMA, HDMA, the joypad and the serial port live in the runtime's bus, which owns the memory
+//! they touch.
+
+pub mod apu;
+pub mod color;
+pub mod ppu;
+pub mod timer;
 
 /// The screen in pixels.
 pub const SCREEN_W: usize = 160;
