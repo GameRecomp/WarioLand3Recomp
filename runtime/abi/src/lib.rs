@@ -65,6 +65,8 @@ pub struct Cpu {
     pub write_page: [*mut u8; 16],
     /// The runtime's own state, for the entry points lifted code calls.
     pub ctx: *mut core::ffi::c_void,
+    /// The runtime's functions native code (Cranelift) calls, by number (`rc-emit-native`).
+    pub helpers: *const usize,
 }
 
 /// A lifted function: runs the guest from block `start` until the code returns (`ret`) or leaves
@@ -99,6 +101,7 @@ impl Cpu {
             read_page: [core::ptr::null(); 16],
             write_page: [core::ptr::null_mut(); 16],
             ctx: core::ptr::null_mut(),
+            helpers: core::ptr::null(),
         }
     }
 
@@ -128,6 +131,9 @@ pub mod offsets {
     pub const CYCLES: usize = 24;
     pub const DEADLINE: usize = 32;
     pub const READ_PAGE: usize = 40;
+    pub const WRITE_PAGE: usize = 168;
+    pub const CTX: usize = 296;
+    pub const HELPERS: usize = 304;
 }
 
 #[cfg(test)]
@@ -146,6 +152,11 @@ mod tests {
         assert_eq!(offset_of!(Cpu, cycles), offsets::CYCLES);
         assert_eq!(offset_of!(Cpu, deadline), offsets::DEADLINE);
         assert_eq!(offset_of!(Cpu, read_page), offsets::READ_PAGE);
+        if core::mem::size_of::<usize>() == 8 {
+            assert_eq!(offset_of!(Cpu, write_page), offsets::WRITE_PAGE);
+            assert_eq!(offset_of!(Cpu, ctx), offsets::CTX);
+            assert_eq!(offset_of!(Cpu, helpers), offsets::HELPERS);
+        }
     }
 
     #[test]

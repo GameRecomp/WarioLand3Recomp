@@ -18,6 +18,7 @@ rc-platform.workspace = true
 [build-dependencies]
 rc-discover.workspace = true
 rc-emit-rust.workspace = true
+rc-emit-native.workspace = true
 rc-gb.workspace = true
 rc-sm83.workspace = true
 

@@ -27,6 +27,7 @@ rc-gb = { path = "recomp/crates/rc-gb" }
 rc-manifest = { path = "recomp/crates/rc-manifest" }
 rc-sm83 = { path = "recomp/crates/rc-sm83" }
 rc-emit-rust = { path = "recomp/crates/rc-emit-rust" }
+rc-emit-native = { path = "recomp/crates/rc-emit-native" }
 rc-discover = { path = "recomp/crates/rc-discover" }
 rc-runtime = { path = "runtime" }
 rc-abi = { path = "runtime/abi" }

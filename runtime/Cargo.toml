@@ -14,6 +14,10 @@ rc-hw.workspace = true
 rc-platform.workspace = true
 rc-sm83.workspace = true
 
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+# Executable memory for the converter's native code.
+memmap2 = "0.9"
+
 [dev-dependencies]
 rc-gb.workspace = true
 

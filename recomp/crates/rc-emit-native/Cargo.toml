@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "rc-emit-native"
-description = "Lifted code as native machine code with Cranelift (the converter)"
+description = "Lifted code as native machine code with Cranelift (the converter): one position-independent blob"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,12 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rc-discover.workspace = true
+rc-gb.workspace = true
+rc-sm83.workspace = true
+rc-abi.workspace = true
+cranelift-codegen = { version = "0.137", default-features = false, features = ["std", "x86", "arm64"] }
+cranelift-frontend = { version = "0.137", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

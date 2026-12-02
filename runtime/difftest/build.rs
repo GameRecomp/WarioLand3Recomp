@@ -67,6 +67,12 @@ fn main() {
         map.leaders.insert((0, *a));
     }
     let out = rc_emit_rust::emit(&map, &[], "difftest");
+    // The same, as native code for the machine the tests run on (Cranelift).
+    let image = rc_gb::Rom::new(&rom).unwrap();
+    let native = match rc_emit_native::Target::host() {
+        Some(t) => rc_emit_native::compile(&image, &map, &[], t).unwrap(),
+        None => Vec::new(),
+    };
 
     let dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let mut modules = String::new();
@@ -81,6 +87,7 @@ fn main() {
     let _ = writeln!(modules, "pub use table::ENTRIES;");
     std::fs::write(dir.join("modules.rs"), modules).unwrap();
     std::fs::write(dir.join("rom.bin"), &rom).unwrap();
+    std::fs::write(dir.join("native.bin"), &native).unwrap();
     let mut list = String::from("pub static FORMS: &[(u16, &[u8])] = &[\n");
     for (a, bytes) in &forms {
         let _ = writeln!(list, "    ({a:#06x}, &{bytes:?}),");

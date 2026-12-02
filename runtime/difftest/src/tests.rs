@@ -104,14 +104,37 @@ const NAMES: [&str; 15] = [
     "rom_bank",
 ];
 
+/// How a form is run besides the interpreter.
+type Run = Box<dyn Fn(&mut Machine, u16)>;
+
 #[test]
 fn every_form_lifted_equals_interpreted() {
     let table: std::collections::HashMap<u16, rc_abi::LiftedFn> =
         ENTRIES.iter().map(|&(_, a, f)| (a, f)).collect();
+    compare(Box::new(move |m, at| table[&at](&mut m.cpu, at)));
+}
+
+#[test]
+fn every_form_native_equals_interpreted() {
+    if NATIVE.is_empty() {
+        return;
+    }
+    let loaded = rc_runtime::native::load(NATIVE).unwrap();
+    let table: std::collections::HashMap<u16, rc_runtime::native::NativeFn> =
+        loaded.entries.iter().map(|&(_, a, f)| (a, f)).collect();
+    compare(Box::new(move |m, at| {
+        let f = table[&at];
+        // SAFETY: a function of the blob just loaded for this machine, given the CPU state of a
+        // machine (helpers bound by Machine::new).
+        unsafe { f(&mut *m.cpu, u32::from(at)) }
+    }));
+    drop(loaded);
+}
+
+fn compare(run: Run) {
     let mut r = Rng(0x9e37_79b9_7f4a_7c15);
     let mut failures = Vec::new();
     for &(at, bytes) in FORMS {
-        let f = table[&at];
         for round in 0..40 {
             let seed = r.next();
             let mut a = machine();
@@ -122,7 +145,7 @@ fn every_form_lifted_equals_interpreted() {
                 let (c, x) = a.parts();
                 interp::step(c, &mut x.bus);
             }
-            f(&mut b.cpu, at);
+            run(&mut b, at);
             let (ra, ma) = snapshot(&mut a);
             let (rb, mb) = snapshot(&mut b);
             if ra != rb || ma != mb {

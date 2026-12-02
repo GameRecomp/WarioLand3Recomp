@@ -10,13 +10,15 @@
 //! | [`machine`] | CPU, bus and host together: the event service, frames, saving, the run loop |
 //! | [`trace`] | Run traces for the discovery: code executed, entries, indirect jumps, odd returns |
 //!
-//! Planned: `native` (the converter's code blobs, M7).
+//! | [`native`] | The converter's native code: its helpers, the blob loaded into executable memory |
 
 pub mod bus;
 pub mod clock;
 pub mod interp;
 pub mod lifted;
 pub mod machine;
+#[cfg(not(target_family = "wasm"))]
+pub mod native;
 pub mod trace;
 
 pub use machine::{input_script, Battery, Ctx, Machine, NoBattery};

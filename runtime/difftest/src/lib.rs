@@ -13,6 +13,9 @@
 include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 include!(concat!(env!("OUT_DIR"), "/forms.rs"));
 
+/// The forms as native code for this machine (empty where Cranelift has no back end).
+pub static NATIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/native.bin"));
+
 /// The test image the forms live in.
 pub static ROM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/rom.bin"));
 

@@ -105,6 +105,8 @@ impl Machine {
             bus.load_sram(&saved);
         }
         let mut cpu = Box::new(Cpu::after_boot_cgb());
+        #[cfg(not(target_family = "wasm"))]
+        crate::native::bind(&mut cpu);
         bus.map(&mut cpu);
         bus.set_deadline(&mut cpu);
         let ctx = Box::into_raw(Box::new(Ctx {

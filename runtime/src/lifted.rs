@@ -15,13 +15,38 @@ use rc_abi::{Cpu, LiftedFn};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+/// A block start's function: lifted Rust built into the program, or native code a package
+/// carries (the converter's, `native`).
+#[derive(Clone, Copy)]
+pub enum Entry {
+    Rust(LiftedFn),
+    #[cfg(not(target_family = "wasm"))]
+    Native(crate::native::NativeFn),
+}
+
 /// The lifted code's block starts: (bank, address) to the function that contains it.
-static TABLE: OnceLock<HashMap<(u16, u16), LiftedFn>> = OnceLock::new();
+static TABLE: OnceLock<HashMap<(u16, u16), Entry>> = OnceLock::new();
 
 /// Registers the generated table (once, before running).
 pub fn register(entries: &[(u16, u16, LiftedFn)]) {
-    let map = entries.iter().map(|&(b, a, f)| ((b, a), f)).collect();
+    let map = entries
+        .iter()
+        .map(|&(b, a, f)| ((b, a), Entry::Rust(f)))
+        .collect();
     let _ = TABLE.set(map);
+}
+
+/// Registers a package's native code (once, before running); it stays loaded for good.
+#[cfg(not(target_family = "wasm"))]
+pub fn register_native(loaded: crate::native::Loaded) {
+    let map = loaded
+        .entries
+        .iter()
+        .map(|&(b, a, f)| ((b, a), Entry::Native(f)))
+        .collect();
+    let _ = TABLE.set(map);
+    // The executable memory lives as long as the program.
+    std::mem::forget(loaded);
 }
 
 /// Whether lifted code was registered.
@@ -29,7 +54,7 @@ pub fn available() -> bool {
     TABLE.get().is_some_and(|t| !t.is_empty())
 }
 
-fn lookup(c: &Cpu, pc: u16) -> Option<LiftedFn> {
+fn lookup(c: &Cpu, pc: u16) -> Option<Entry> {
     let key = match pc {
         0x0000..=0x3fff => (0, pc),
         0x4000..=0x7fff => (c.rom_bank, pc),
@@ -54,8 +79,17 @@ pub fn run_call(c: &mut Cpu, stop_sp: u32) {
         }
         let bus = &ctx(c).bus;
         if !bus.halt_bug && !bus.halted {
-            if let Some(f) = lookup(c, c.pc) {
-                f(c, c.pc);
+            if let Some(e) = lookup(c, c.pc) {
+                match e {
+                    Entry::Rust(f) => f(c, c.pc),
+                    #[cfg(not(target_family = "wasm"))]
+                    Entry::Native(f) => {
+                        let pc = u32::from(c.pc);
+                        // SAFETY: a function of the loaded blob, made for this machine and the
+                        // CPU layout (checked when loading); it gets the CPU state it runs on.
+                        unsafe { f(c, pc) }
+                    }
+                }
                 if u32::from(c.sp) >= stop_sp {
                     return;
                 }
