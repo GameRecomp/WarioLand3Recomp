@@ -112,6 +112,21 @@ python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS 
 `play.html?rom=URL&code=URL` takes the dump and the code module from URLs instead of the browser's storage
 (local tests; serve them only on your own machine).
 
+## VS Code (optional)
+
+`CMakeLists.txt` is a front end over cargo for IDEs (CMake Tools; nothing is compiled by CMake itself):
+
+```sh
+cmake --preset release && cmake --build --preset release     # lift if needed, build (build/release/bin/)
+cmake --build --preset release --target run                  # play (RC_ROM: your dump, orig/ by default)
+cmake --build --preset release --target run-headless         # the first level by script, no window
+ctest --preset release                                       # audit, fmt, clippy, cargo test
+```
+
+Presets: `release`, `dev` (full debug information), `template` (the converter's shell). `.vscode/` has the
+tasks (Ctrl+Shift+B builds) and launch configurations for gdb (`rust-gdb`) and, on Windows, the Visual
+Studio debugger.
+
 ## Run options
 
 | Option | Meaning |
