@@ -69,6 +69,13 @@ tools/compare-runs traces/session.txt
 
 `RC_TRACE=misses` lists the ROM addresses the dispatcher had to interpret (none should be left).
 
+Without input the game plays its attract demo, a session that needs no hands:
+
+```sh
+RC_TRACE=code RC_TRACE_OUT=traces/attract-demo.txt target/release/warioland3 --headless --frames 30000
+for m in interp lifted; do RC_MODE=$m RC_FRAMEHASH=/tmp/demo-$m.txt target/release/warioland3 --headless --frames 30000; done
+```
+
 The converter (M7), as the release page offers it, from the dump and a shell template:
 
 ```sh

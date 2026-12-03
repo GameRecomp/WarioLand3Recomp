@@ -188,6 +188,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 - [ ] A playthrough lifted, misses logged (`RC_TRACE=misses`) and seeded until there are none in ROM code
 - [x] Frame-hash comparison lifted against interpreted over long scripted runs: identical so far
+- [x] The attract demo (no input: the game plays levels by itself) traced and seeded: 217 new entries,
+      the code map from 63 265 to 71 384 instructions; 30 000 frames of it without interpreted ROM code,
+      identical lifted and interpreted
 - [x] Sessions recorded (`RC_RECORD`, the buttons of every frame) and replayed headless (`RC_INPUT=@file`)
       identically; `tools/compare-runs` replays one on both and compares the frames
 - [ ] The same comparison over a whole playthrough's recording (by hand)
