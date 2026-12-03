@@ -229,6 +229,11 @@ The repository has a ready-made glyph table for the game's English text: copy
 `assets/packs/outline-font/` to `packs/outline-font/` in the user directory, add a font of your choice as
 `font.ttf` there, and set `tiles = plain` (or `smooth`) and `pack = outline-font`.
 
+Simpler, without a pack: `font = NotoSans-Regular.ttf` (a file in `fonts/` in the user directory) or a
+whole path. The glyph table above is built into the program (a pack's own `glyphs.txt` still wins, and a
+pack with only `font.ttf` uses the built-in one: the browser's way), tiles are turned on (plain) if they are
+off, and characters the font lacks (kana in a Latin font) keep the game's tile.
+
 ## Wider views (M6c)
 
 In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),

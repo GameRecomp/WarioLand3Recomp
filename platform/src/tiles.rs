@@ -341,24 +341,16 @@ impl Textures {
         let mut font = None;
         if let Some(p) = &pack {
             if let Some(text) = p.read("glyphs.txt").and_then(|b| String::from_utf8(b).ok()) {
-                for line in text.lines() {
-                    let line = line.split('#').next().unwrap_or("");
-                    if let Some((h, c)) = line.split_once('=') {
-                        let c = c.trim();
-                        let ch = if c == "space" {
-                            Some(' ')
-                        } else {
-                            c.chars().next()
-                        };
-                        if let Some(ch) = ch {
-                            glyphs.insert(h.trim().to_string(), ch);
-                        }
-                    }
-                }
+                glyphs = parse_glyphs(&text);
             }
             if let Some(bytes) = p.read("font.ttf") {
                 font = ab_glyph::FontVec::try_from_vec(bytes).ok();
             }
+        }
+        // A pack with a font but no table of its own: the game's font, as the table built in
+        // knows it.
+        if font.is_some() && glyphs.is_empty() {
+            glyphs = parse_glyphs(GAME_GLYPHS);
         }
         if let Some(d) = dump {
             let _ = std::fs::create_dir_all(d);
@@ -396,6 +388,18 @@ impl Textures {
 
     pub fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// The game's text drawn from this outline font (TrueType or OpenType), whatever the pack
+    /// says; the glyph table is the pack's if it has one, else the one built in for the game's
+    /// font. Characters the font lacks keep the game's tile.
+    pub fn set_font(&mut self, bytes: Vec<u8>) -> Result<(), String> {
+        let font = ab_glyph::FontVec::try_from_vec(bytes).map_err(|e| format!("font: {e}"))?;
+        self.font = Some(font);
+        if self.glyphs.is_empty() {
+            self.glyphs = parse_glyphs(GAME_GLYPHS);
+        }
+        Ok(())
     }
 
     /// The tile's texture, [`Textures::slot`] a side.
@@ -472,10 +476,38 @@ impl Textures {
             }
         }
         if let (Some(&ch), Some(font)) = (self.glyphs.get(&shape), &self.font) {
-            return Some(glyph(font, ch, k, self.slot()));
+            use ab_glyph::Font;
+            // A character the font lacks (kana in a Latin font): the game's own tile.
+            if ch == ' ' || font.glyph_id(ch).0 != 0 {
+                return Some(glyph(font, ch, k, self.slot()));
+            }
         }
         None
     }
+}
+
+/// The glyph table for Wario Land 3's own text font (which tile shape is which character: English
+/// letters, digits, signs, kana), for an outline font without a table of its own.
+const GAME_GLYPHS: &str = include_str!("../../assets/packs/outline-font/glyphs.txt");
+
+/// A glyph table: `<shape> = <character>` lines (`space` for a blank, `#` comments).
+fn parse_glyphs(text: &str) -> HashMap<String, char> {
+    let mut glyphs = HashMap::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or("");
+        if let Some((h, c)) = line.split_once('=') {
+            let c = c.trim();
+            let ch = if c == "space" {
+                Some(' ')
+            } else {
+                c.chars().next()
+            };
+            if let Some(ch) = ch {
+                glyphs.insert(h.trim().to_string(), ch);
+            }
+        }
+    }
+    glyphs
 }
 
 /// How many threads smoothing may use.

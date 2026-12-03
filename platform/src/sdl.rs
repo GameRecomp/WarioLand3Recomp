@@ -190,11 +190,7 @@ impl Window {
                     SDL_ResumeAudioStreamDevice(audio);
                 }
             }
-            let mode = match set.tiles.as_str() {
-                "plain" => tiles::Mode::Plain,
-                "smooth" => tiles::Mode::Smooth,
-                _ => tiles::Mode::Off,
-            };
+            let mode = set.tile_mode();
             let mut atlas = std::ptr::null_mut();
             if mode != tiles::Mode::Off {
                 atlas = SDL_CreateTexture(
@@ -212,7 +208,7 @@ impl Window {
                 }
             }
             let textures = (!atlas.is_null()).then(|| {
-                Textures::new(
+                let mut t = Textures::new(
                     mode,
                     options.pack_dir.as_deref(),
                     if set.dump_tiles {
@@ -220,7 +216,13 @@ impl Window {
                     } else {
                         None
                     },
-                )
+                );
+                if let Some(bytes) = &options.font {
+                    if let Err(e) = t.set_font(bytes.clone()) {
+                        eprintln!("warioland3: {e}");
+                    }
+                }
+                t
             });
             let keys = std::array::from_fn(|i| {
                 set.keys[i]

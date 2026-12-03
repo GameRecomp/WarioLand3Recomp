@@ -2,7 +2,9 @@
 # Wario Land 3's text font: shape = character, for a pack with an outline font (docs/DEVELOPMENT.md,
 # "Tiles as textures and packs"): English letters, digits and signs, then hiragana and katakana
 # (the font must have them, e.g. a CJK one). Kanji are left out: the game loads them per text.
-# "(" is left out: its shape is also the empty text cell and a wall pattern.
+# "(" is left out: its shape is also the empty text cell and a wall pattern. The full stop's shape
+# is not known yet (168b7143... is the comma: a dot with a tail; 828870f6..., once listed as the
+# comma, is the language menu's "(").
 11903f71cc9c8309 = ~
 7095f1ddd6fdcf55 = !
 dbd2b98d1ef1f855 = ?
@@ -19,8 +21,7 @@ e25bfe13e09ae46d = 7
 d135044c2a675a95 = 8
 9bd0564a0ccad705 = 9
 29a75b15b16ddbd5 = ’
-168b7143ac543295 = .
-828870f62ea9c2fd = ,
+168b7143ac543295 = ,
 0394681b13545185 = )
 7844fb0f3a86b36d = A
 20e36f03eb5e90b5 = B

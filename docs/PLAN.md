@@ -293,6 +293,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       letters, digits, signs; made from a VRAM sheet, `research_font_sheet`), with any outline font as
       `font.ttf`; checked on a window capture. The glyph's colours: the background is the tile's most used
       colour (this font draws its letters in colour 0)
+- [x] Setting `font` (a TTF/OTF in `fonts/` or a path): the game's text from an outline font without a pack;
+      the glyph table built in, tiles turned on, characters the font lacks keep the game's tile. The
+      table's comma and full stop were mixed up: 168b71 is the comma (by its pixels), the shape listed as
+      the comma is the language menu's "(" (taken out); the full stop's shape is **(open)**
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with
       a CJK font, the language set with the save editor). Kanji are left out: the game loads them per
       text, so no sheet holds them all

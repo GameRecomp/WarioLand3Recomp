@@ -106,11 +106,8 @@ impl Shell {
 
     /// The textures as the settings ask (none without tiles), the atlas forgotten.
     fn remake_textures(&mut self) {
-        let mode = match self.settings.tiles.as_str() {
-            "plain" => Mode::Plain,
-            "smooth" => Mode::Smooth,
-            _ => Mode::Off,
-        };
+        // (The page takes a font from a pack: font.ttf, the game's glyph table built in.)
+        let mode = self.settings.tile_mode();
         self.atlas.clear();
         self.textures = (mode != Mode::Off).then(|| {
             let pack = (!self.settings.pack.is_empty() && !self.pack_files.is_empty())
@@ -124,7 +121,10 @@ impl Shell {
 fn apply_to_machine() {
     let (lcd, tiles) = SHELL.with(|s| {
         let s = s.borrow();
-        (s.settings.colors == "lcd", s.settings.tiles != "off")
+        (
+            s.settings.colors == "lcd",
+            s.settings.tile_mode() != Mode::Off,
+        )
     });
     MACHINE.with(|cell| {
         if let Some(m) = cell.borrow_mut().as_mut() {

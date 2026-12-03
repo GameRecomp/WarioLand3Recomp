@@ -63,6 +63,8 @@ pub struct Options {
     pub pack_dir: Option<std::path::PathBuf>,
     /// Where `dump_tiles` writes.
     pub dump_dir: Option<std::path::PathBuf>,
+    /// The outline font's file (`font`), read by the shell.
+    pub font: Option<Vec<u8>>,
     /// Where the settings file is (the menu saves to it).
     pub settings_dir: Option<std::path::PathBuf>,
 }
@@ -74,6 +76,7 @@ impl Default for Options {
             settings: Settings::default(),
             pack_dir: None,
             dump_dir: None,
+            font: None,
             settings_dir: None,
         }
     }

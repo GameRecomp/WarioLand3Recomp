@@ -42,6 +42,9 @@ pub struct Settings {
     pub tiles: String,
     /// A texture pack: a folder under `packs/` in the user directory, or empty.
     pub pack: String,
+    /// An outline font (TTF or OTF) for the game's text: a file in `fonts/` in the user directory,
+    /// or a path; empty: the game's own pixel font.
+    pub font: String,
     /// Write every new tile to `dump/` in the user directory (to make packs).
     pub dump_tiles: bool,
     /// `original`, `16:9`, `21:9` or `window`: the view's shape; wider than the original shows
@@ -91,6 +94,7 @@ impl Default for Settings {
             touch: Touch::Auto,
             tiles: "off".into(),
             pack: String::new(),
+            font: String::new(),
             dump_tiles: false,
             view: "original".into(),
             zoom: 100,
@@ -140,6 +144,10 @@ touch = {touch}
 # font.ttf with glyphs.txt draws the text. dump_tiles writes every new tile to dump/ for packs.
 tiles = {tiles}
 pack = {pack}
+# The game's text from an outline font (TTF or OTF) instead of its pixel font: a file in fonts/
+# beside this file (font = NotoSans-Regular.ttf), or a whole path. Characters the font lacks keep
+# the game's own; empty: the pixel font. Turns on tiles (plain) if they are off.
+font = {font}
 dump_tiles = {dump_tiles}
 # The view: original; 16:9; 21:9; window (the window's shape). Wider shows more of the level around
 # the picture, which stays as it is in the middle; the title and menus continue their own background
@@ -237,6 +245,7 @@ impl Settings {
                         .then(|| v.to_string()),
                 ),
                 "pack" => set(&mut s.pack, Some(v.to_string())),
+                "font" => set(&mut s.font, Some(v.to_string())),
                 "dump_tiles" => set(&mut s.dump_tiles, flag(v)),
                 "view" => set(
                     &mut s.view,
@@ -277,6 +286,7 @@ impl Settings {
             .replace("{colors}", &self.colors)
             .replace("{tiles}", &self.tiles)
             .replace("{pack}", &self.pack)
+            .replace("{font}", &self.font)
             .replace("{dump_tiles}", b(self.dump_tiles))
             .replace("{view}", &self.view)
             .replace("{zoom}", &self.zoom.to_string())
@@ -345,9 +355,52 @@ impl Settings {
 /// The original picture's width / height.
 const SCREEN_ASPECT: f32 = 160.0 / 144.0;
 
+impl Settings {
+    /// How tiles are drawn: as `tiles` says, but at least plain when an outline font is set (the
+    /// text is drawn from tiles).
+    pub fn tile_mode(&self) -> crate::tiles::Mode {
+        match self.tiles.as_str() {
+            "smooth" => crate::tiles::Mode::Smooth,
+            "plain" => crate::tiles::Mode::Plain,
+            _ if !self.font.is_empty() => crate::tiles::Mode::Plain,
+            _ => crate::tiles::Mode::Off,
+        }
+    }
+
+    /// The outline font's file: a whole path as it is, a bare name in `fonts/` of `user_dir`.
+    pub fn font_path(&self, user_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+        if self.font.is_empty() {
+            return None;
+        }
+        let p = std::path::Path::new(&self.font);
+        Some(if p.is_absolute() || p.components().count() > 1 {
+            p.to_path_buf()
+        } else {
+            user_dir.join("fonts").join(p)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_turns_tiles_on_and_is_found_in_fonts() {
+        let (s, w) = Settings::parse("font = Noto.ttf\n");
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(s.tile_mode(), crate::tiles::Mode::Plain);
+        let user = std::path::Path::new("u");
+        assert_eq!(s.font_path(user), Some(user.join("fonts").join("Noto.ttf")));
+        let (s, _) = Settings::parse("font = /x/y.otf\ntiles = smooth\n");
+        assert_eq!(s.tile_mode(), crate::tiles::Mode::Smooth);
+        assert_eq!(
+            s.font_path(user),
+            Some(std::path::PathBuf::from("/x/y.otf"))
+        );
+        assert_eq!(Settings::default().font_path(user), None);
+        assert!(s.to_text().contains("font = /x/y.otf"));
+    }
 
     #[test]
     fn an_old_file_with_wide_objects_reads_without_a_warning() {
