@@ -269,7 +269,8 @@ impl<W: Write> SquashWriter<W> {
         let t = tables(&tree, &BTreeMap::new());
         let inode_start = data_end;
         let dir_start = inode_start + t.inodes.len() as u64;
-        let (ids, id_start) = id_table(dir_start + t.dirs.len() as u64);
+        let dir_end = dir_start + t.dirs.len() as u64;
+        let (ids, id_start) = id_table(dir_end);
         let end = dir_start + t.dirs.len() as u64 + ids.len() as u64;
         let mut sb = Vec::with_capacity(96);
         sb.extend_from_slice(&0x7371_7368u32.to_le_bytes()); // "hsqs"
@@ -289,7 +290,9 @@ impl<W: Write> SquashWriter<W> {
         sb.extend_from_slice(&NONE.to_le_bytes()); // xattrs
         sb.extend_from_slice(&inode_start.to_le_bytes());
         sb.extend_from_slice(&dir_start.to_le_bytes());
-        sb.extend_from_slice(&NONE.to_le_bytes()); // fragments
+        // No fragments: the (empty) fragment table where mksquashfs puts it, between the directory
+        // and the id table. squashfs-tools 4.5 (Ubuntu 22.04) insists on exactly that place.
+        sb.extend_from_slice(&dir_end.to_le_bytes()); // fragments
         sb.extend_from_slice(&NONE.to_le_bytes()); // export
         out.write_all(&sb)?;
         Ok(SquashWriter {
@@ -442,6 +445,24 @@ mod tests {
         let (img, len) = w.finish().unwrap();
         assert_eq!(img.len() as u64, len);
         assert_eq!(len % 4096, 0);
+        // The superblock's table starts as squashfs-tools 4.5 checks them (it reads only those
+        // whose place it can check, so this holds without the tool): with no fragments the
+        // fragment table starts where the id table's metadata does.
+        let u64_at = |o: usize| u64::from_le_bytes(img[o..o + 8].try_into().unwrap());
+        let (bytes_used, id_start, inode_start, dir_start, frag_start) =
+            (u64_at(40), u64_at(48), u64_at(64), u64_at(72), u64_at(80));
+        assert_eq!(
+            u32::from_le_bytes(img[16..20].try_into().unwrap()),
+            0,
+            "fragments"
+        );
+        assert!(id_start < bytes_used);
+        let id_meta = u64_at(id_start as usize);
+        assert_eq!(
+            frag_start, id_meta,
+            "the fragment table where the id table begins"
+        );
+        assert!(inode_start < dir_start && dir_start <= id_meta);
         let dir = std::env::temp_dir().join(format!("rc-squashfs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
