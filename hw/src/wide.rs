@@ -88,7 +88,7 @@ fn follow(last: Option<Track>, raw: i32, tile: u8, view: (i32, i32)) -> Track {
     let speed = if step == 0 {
         t.speed
     } else {
-        0.7 * t.speed + 0.3 * step as f32 / f32::from(t.still + 1)
+        0.7 * t.speed + 0.3 * step as f32 / (f32::from(t.still) + 1.0)
     };
     let track = |x: f32| Track {
         raw,
@@ -512,6 +512,10 @@ mod tests {
         stop.extend([176; 60]);
         let xs = run(&stop, 86);
         assert!(*xs.last().unwrap() > 208, "{:?}", &xs[xs.len() - 5..]);
+        // One that stood longer than its counter counts, then moves again (no overflow).
+        let mut long: Vec<i32> = vec![176; 300];
+        long.extend(177..=190);
+        assert_eq!(*run(&long, 86).last().unwrap(), 190);
         // One moving a pixel every other frame does not count as standing.
         let slow: Vec<i32> = (0..40).map(|i| 170 + i / 2).collect();
         let xs = run(&slow, 92);
