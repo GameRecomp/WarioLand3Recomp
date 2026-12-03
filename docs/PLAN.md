@@ -295,7 +295,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       colour (this font draws its letters in colour 0)
 - [x] Setting `font` (on/off, menu ROUND FONT): the game's text from the outline font that comes with the
       program, M PLUS Rounded 1c Bold (OFL), cut down to the table's characters (45 KB, built in); the
-      glyph table built in, tiles turned on, characters a font lacks keep the game's tile. The
+      glyph table built in, tiles turned on, characters a font lacks keep the game's tile. Each glyph
+      fills the game's letter's ink box in its cell (stretched at most a third beyond its proportions),
+      so the text keeps the game's size and spacing; set by the font's em it looked far apart. The
       table's comma and full stop were mixed up: 168b71 is the comma (by its pixels), the shape listed as
       the comma is the language menu's "(" (taken out); the full stop's shape is **(open)**
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with

@@ -595,7 +595,7 @@ fn load_png(bytes: &[u8], name: &str, slot: usize) -> Option<Texture> {
 /// A character of the outline font in the tile's colours: its background colour 0 (or
 /// transparent, for objects), the ink the colour the tile uses most.
 fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Texture {
-    use ab_glyph::{Font, ScaleFont};
+    use ab_glyph::Font;
     let mut counts = [0usize; 4];
     for y in 0..8 {
         for x in 0..8 {
@@ -628,11 +628,53 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Textur
     let ink = rgb(k.colors[ink_index]);
     let bg_alpha = if k.transparent { 0u8 } else { 255 };
     let mut pixels = vec![[bg[0], bg[1], bg[2], bg_alpha]; slot * slot];
-    let scaled = font.as_scaled(slot as f32);
-    let g = scaled.scaled_glyph(ch);
-    let advance = scaled.h_advance(g.id);
-    let mut g = g;
-    g.position = ab_glyph::point((slot as f32 - advance) / 2.0, scaled.ascent() * 0.9);
+    // The game's letter's place in its cell (its ink, every colour but the background): the
+    // glyph fills it as the letter did, so the text keeps the game's size and spacing (a
+    // font's own small letters, set by its em, look far apart in the game's 8-pixel cells).
+    let ink_at = |x: usize, y: usize| usize::from(k.index(x, y)) != bg_index;
+    let (mut x0, mut y0, mut x1, mut y1) = (8usize, 8usize, 0usize, 0usize);
+    for y in 0..8 {
+        for x in 0..8 {
+            if ink_at(x, y) {
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
+            }
+        }
+    }
+    if x0 >= x1 || ch == ' ' {
+        return Texture { size: slot, pixels };
+    }
+    let f = slot as f32 / 8.0;
+    let target = [x0 as f32 * f, y0 as f32 * f, x1 as f32 * f, y1 as f32 * f];
+    let (tw, th) = (target[2] - target[0], target[3] - target[1]);
+    // The glyph's ink at a large size, for its proportions.
+    const REFERENCE: f32 = 1000.0;
+    let id = font.glyph_id(ch);
+    let Some(r) =
+        font.outline_glyph(id.with_scale_and_position(REFERENCE, ab_glyph::point(0.0, 0.0)))
+    else {
+        return Texture { size: slot, pixels };
+    };
+    let rb = r.px_bounds();
+    let (rw, rh) = (
+        rb.width().max(1.0) / REFERENCE,
+        rb.height().max(1.0) / REFERENCE,
+    );
+    // Fitted into the letter's box, either way stretched by at most a third beyond the fit that
+    // keeps the glyph's proportions (a dash, a dot keep theirs).
+    let (fx, fy) = (tw / rw, th / rh);
+    let even = fx.min(fy);
+    let scale = ab_glyph::PxScale {
+        x: fx.min(even * 4.0 / 3.0),
+        y: fy.min(even * 4.0 / 3.0),
+    };
+    let mut g = id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
+    if let Some(o) = font.outline_glyph(g.clone()) {
+        let b = o.px_bounds();
+        g.position = ab_glyph::point(
+            (target[0] + target[2]) / 2.0 - (b.min.x + b.max.x) / 2.0,
+            (target[1] + target[3]) / 2.0 - (b.min.y + b.max.y) / 2.0,
+        );
+    }
     if let Some(outlined) = font.outline_glyph(g) {
         let b = outlined.px_bounds();
         outlined.draw(|x, y, cov| {
