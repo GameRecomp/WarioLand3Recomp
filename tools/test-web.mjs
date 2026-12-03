@@ -175,6 +175,13 @@ try {
   const lcd = await until(async () => (await js(`const d = document.getElementById('screen').getContext('2d')
     .getImageData(0, 0, 160, 144).data; return [d[0], d[1], d[2]].join(',');`)) !== rawColours, 10);
   check(!!lcd, 'the LCD colours change the picture');
+  await js(`const c = document.querySelector('#settings input[name=show_fps]'); c.checked = true;
+    c.dispatchEvent(new Event('input', { bubbles: true }));`);
+  const shownFps = await until(async () => {
+    const t = await js("const f = document.getElementById('fps'); return f.hidden ? '' : f.textContent");
+    return /^\d+ FPS$/.test(t) && Number(t.split(' ')[0]) > 30 && t;
+  }, 10);
+  check(!!shownFps, `the frames a second shown (${shownFps})`);
   await go(`${base}/play.html`);
   await until(async () => (await colours()) > 4, 20);
   const kept = await js(`return JSON.parse(localStorage.getItem('warioland3.settings') || '{}').colors`);

@@ -77,6 +77,11 @@ pub struct Window {
     menu_texture: *mut SDL_Texture,
     /// `RC_MENU=N`: the menu opens at frame N (checking it with `RC_WINDOW_SHOT`).
     menu_at: Option<u64>,
+    /// `show_fps`: the game's frames since `fps_since`, the last rate measured, its texture.
+    fps_frames: u32,
+    fps_since: Instant,
+    fps: f32,
+    fps_texture: *mut SDL_Texture,
 }
 
 /// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
@@ -273,6 +278,10 @@ impl Window {
                 menu: None,
                 menu_texture: std::ptr::null_mut(),
                 menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
+                fps_frames: 0,
+                fps_since: Instant::now(),
+                fps: 0.0,
+                fps_texture: std::ptr::null_mut(),
             })
         }
     }
@@ -470,6 +479,9 @@ impl Window {
             _ => unsafe {
                 SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
             },
+        }
+        if self.options.settings.show_fps {
+            self.draw_fps();
         }
         if self.menu.is_some() {
             self.draw_menu();
@@ -857,6 +869,66 @@ impl Window {
         }
     }
 
+    /// The game's frames a second, measured over half a second.
+    fn count_fps(&mut self) {
+        self.fps_frames += 1;
+        let t = self.fps_since.elapsed().as_secs_f32();
+        if t >= 0.5 {
+            self.fps = self.fps_frames as f32 / t;
+            self.fps_frames = 0;
+            self.fps_since = Instant::now();
+        }
+    }
+
+    /// The frames a second in the window's top left corner, in the menu's letters at the
+    /// picture's scale.
+    fn draw_fps(&mut self) {
+        const W: usize = 6 * 8 + 3;
+        const H: usize = 9;
+        let text = format!("{:.0} FPS", self.fps);
+        let mut px = vec![[16, 16, 32, 180]; W * H];
+        crate::menu::text_in(&mut px, W, 2, 1, &text, [240, 240, 240, 255]);
+        let scale = self.picture_rect().w / SCREEN_W as f32;
+        // SAFETY: the renderer is alive; the texture is W × H RGBA, filled with as many pixels.
+        unsafe {
+            if self.fps_texture.is_null() {
+                self.fps_texture = SDL_CreateTexture(
+                    self.renderer,
+                    SDL_PIXELFORMAT_ABGR8888,
+                    SDL_TEXTUREACCESS_STREAMING,
+                    W as i32,
+                    H as i32,
+                );
+                if self.fps_texture.is_null() {
+                    return;
+                }
+                SDL_SetTextureScaleMode(self.fps_texture, SDL_SCALEMODE_NEAREST);
+                SDL_SetTextureBlendMode(self.fps_texture, SDL_BLENDMODE_BLEND);
+            }
+            SDL_UpdateTexture(
+                self.fps_texture,
+                std::ptr::null(),
+                px.as_ptr().cast(),
+                (W * 4) as i32,
+            );
+            // As wide as the text.
+            let w = (6 * text.len() + 3).min(W) as f32;
+            let src = SDL_FRect {
+                x: 0.0,
+                y: 0.0,
+                w,
+                h: H as f32,
+            };
+            let dst = SDL_FRect {
+                x: scale,
+                y: scale,
+                w: w * scale,
+                h: H as f32 * scale,
+            };
+            SDL_RenderTexture(self.renderer, self.fps_texture, &src, &dst);
+        }
+    }
+
     /// The menu over the picture's place.
     fn draw_menu(&mut self) {
         let Some(m) = &self.menu else { return };
@@ -1161,6 +1233,7 @@ impl Host for Window {
             }
             self.previous.copy_from_slice(picture);
         }
+        self.count_fps();
         let shown: &Picture = if self.options.settings.frame_blend {
             &self.blended
         } else {
@@ -1293,6 +1366,9 @@ impl Drop for Window {
             }
             if !self.menu_texture.is_null() {
                 SDL_DestroyTexture(self.menu_texture);
+            }
+            if !self.fps_texture.is_null() {
+                SDL_DestroyTexture(self.fps_texture);
             }
             SDL_DestroyRenderer(self.renderer);
             SDL_DestroyWindow(self.window);

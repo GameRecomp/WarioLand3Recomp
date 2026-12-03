@@ -76,6 +76,7 @@ let fast = false;
 // WarioLand3Recomp.cfg; fast forward is on, as it leaves the game as it is).
 const DEFAULTS = {
   colors: 'raw', frame_blend: false, integer_scale: false, volume: 100, touch: 'auto', fast_forward: true,
+  show_fps: false,
 };
 const settings = { ...DEFAULTS };
 try {
@@ -90,7 +91,21 @@ const form = dialog.querySelector('form');
 function applySettings() {
   ffButton.textContent = `Fast forward: ${settings.fast_forward ? 'on' : 'off'}`;
   if (rt.wl3_set_colors) rt.wl3_set_colors(settings.colors === 'lcd' ? 1 : 0);
+  fpsBox.hidden = !settings.show_fps;
   fitScreen();
+}
+// show_fps: the game's frames run, counted over half a second.
+const fpsBox = document.getElementById('fps');
+let fpsFrames = 0;
+let fpsSince = performance.now();
+function countFps(runs) {
+  fpsFrames += runs;
+  const now = performance.now();
+  if (now - fpsSince >= 500) {
+    fpsBox.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} FPS`;
+    fpsFrames = 0;
+    fpsSince = now;
+  }
 }
 function showSettings() {
   for (const el of form.elements) {
@@ -287,8 +302,10 @@ function frame(now) {
   lastTouched = touched;
   if (!settings.fast_forward) fast = false;
   if (dialog.open) {
-    // The game waits while the settings are open.
+    // The game waits while the settings are open (and the count of frames starts again).
     owed = 0;
+    fpsFrames = 0;
+    fpsSince = performance.now();
     requestAnimationFrame(frame);
     return;
   }
@@ -297,6 +314,7 @@ function frame(now) {
     owed -= FRAME_MS;
     runs++;
   }
+  countFps(runs);
   for (let i = 0; i < runs; i++) {
     rt.wl3_frame(pressed);
     if (sound && !fast) {

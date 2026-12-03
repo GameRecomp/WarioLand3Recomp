@@ -11,6 +11,7 @@
 <body class="play">
   <canvas id="screen" width="160" height="144"></canvas>
   <canvas id="overlay"></canvas>
+  <div id="fps" hidden></div>
   <div id="bar">
     <button id="sound" class="secondary">Sound</button>
     <button id="full" class="secondary">Full screen</button>
@@ -32,6 +33,7 @@
         <select name="touch"><option value="auto">When the screen is touched</option>
           <option value="on">Always</option><option value="off">Never</option></select></label>
       <label><input type="checkbox" name="fast_forward"> Fast forward (Tab, a gamepad's right trigger)</label>
+      <label><input type="checkbox" name="show_fps"> The game's frames a second in the top left corner</label>
       <div class="buttons"><button value="close">Close</button></div>
     </form>
   </dialog>

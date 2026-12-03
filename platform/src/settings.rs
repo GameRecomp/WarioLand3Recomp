@@ -60,6 +60,8 @@ pub struct Settings {
     pub fast_forward: bool,
     /// The settings menu over the game (F1, or Back and Start on a gamepad).
     pub menu: bool,
+    /// The game's frames a second in the window's top left corner.
+    pub show_fps: bool,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -97,6 +99,7 @@ impl Default for Settings {
             wide_objects: true,
             fast_forward: true,
             menu: true,
+            show_fps: false,
             keys: [
                 "Up",
                 "Down",
@@ -156,6 +159,8 @@ wide_objects = {wide_objects}
 fast_forward = {fast_forward}
 # The settings menu over the game: F1, or Back and Start together on a gamepad.
 menu = {menu}
+# The game's frames a second in the window's top left corner.
+show_fps = {show_fps}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -248,6 +253,7 @@ impl Settings {
                 "wide_objects" => set(&mut s.wide_objects, flag(v)),
                 "fast_forward" => set(&mut s.fast_forward, flag(v)),
                 "menu" => set(&mut s.menu, flag(v)),
+                "show_fps" => set(&mut s.show_fps, flag(v)),
                 "zoom" => set(
                     &mut s.zoom,
                     v.parse().ok().filter(|z| [100, 75, 50].contains(z)),
@@ -281,6 +287,7 @@ impl Settings {
             .replace("{interpolate}", b(self.interpolate))
             .replace("{wide_objects}", b(self.wide_objects))
             .replace("{fast_forward}", b(self.fast_forward))
+            .replace("{show_fps}", b(self.show_fps))
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{volume}", &self.volume.to_string())
