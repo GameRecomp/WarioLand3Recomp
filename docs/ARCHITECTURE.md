@@ -171,7 +171,8 @@ The same holds for run traces (`traces/`).
 ## Repository layout
 
 ```
-.github/workflows/   ci.yml (audit, fmt/clippy/test, wasm, the wasm difftest), release.yml, pages.yml
+.github/workflows/   ci.yml (audit, fmt/clippy/test, wasm, the wasm difftest), templates.yml (every shell
+                     template), release.yml and pages.yml (both call templates.yml)
 Cargo.toml           the workspace
 android/             the APK's manifest (SDL's activity, the shell as libmain.so)
 docs/                PLAN, ARCHITECTURE, DEVELOPMENT, TARGETS, RESEARCH

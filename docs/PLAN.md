@@ -377,7 +377,8 @@ of a wider one; the game's state is never changed for the view, except by the op
 - [x] Android: `tools/build-android` builds SDL3 (`libSDL3.so`) from the sdl3-src crate's source with the
       NDK, the shell as `libmain.so` (`SDL_main`), and SDL's `SDLActivity` from SDL's own Java into
       `classes.dex` (no Java here); the shell reads the dump and its code from the APK's assets through
-      SDL. **Untested**: no SDK, NDK or device here
+      SDL. Built here (SDK 35, NDK 27) and converted: the APK with the dump and both code blobs, signed
+      (v2), 25.6 MB in 9 s. **Untested on a device**
 - [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
 - [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
@@ -397,8 +398,8 @@ of a wider one; the game's state is never changed for the view, except by the op
       program over the recorded session (18 400 frames, about 4 300 frames a second)
 - [x] The page (`web/`): the dump picked and checked, a package per system from the site's templates, or the
       game stored in OPFS and played (`play.html`: canvas, keyboard, gamepads, touch, an AudioWorklet,
-      saves in OPFS); `tools/build-web` makes the site, the Pages workflow publishes it with the latest
-      release's templates
+      saves in OPFS); `tools/build-web` makes the site, the Pages workflow publishes it with the templates
+      of every system offered, built from the same commit (`templates.yml`, shared with the release)
 - [x] The page in a real browser: `tools/test-web.mjs` drives Firefox (headless, geckodriver) through it:
       a wrong file refused, the dump recognised, converted for the browser in 0.6 s, played from OPFS with
       keys and fast forward, saved, reloaded with the save, no errors, 60 animation frames a second; a
@@ -539,5 +540,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
+| 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. |
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |
