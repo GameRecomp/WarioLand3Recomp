@@ -2,9 +2,10 @@
 //! The save as JSON (docs/SAVES.md, "The JSON save"): what the shell writes, readable and editable
 //! by hand, made into the battery RAM when the game starts.
 //!
-//! Every byte the game reads has a place: the progress and the game in progress by name, the
-//! game's own state (Wario, the camera, the objects, the level's map) as hexadecimal, the bytes no
-//! name covers in `raw`, the bytes outside the records in `other`. A save made into JSON and back
+//! Every byte the game reads has a place of its own: the progress and the game in progress by
+//! name, the level as it was (Wario, the camera, each object's slot, the map) by name, the bytes
+//! whose meaning is open by their address (`open`, as numbers), a value no name can hold (an odd
+//! bit) in `raw`, the bytes outside the records in `other`. A save made into JSON and back
 //! is the same save to the game: each record once (the first valid copy, as the game takes it),
 //! written into the copies listed, every sum made again. What the original cannot keep goes into
 //! `extra`, which the game never sees and the shell keeps as it finds it (with fields of its own:
@@ -17,11 +18,22 @@ use std::collections::BTreeMap;
 
 /// The `format` of a file.
 pub const FORMAT: &str = "Wario Land 3 save";
-/// The `version` this writes; files of a later one are refused.
-pub const VERSION: u32 = 1;
+/// The `version` this writes and reads (no other).
+pub const VERSION: u32 = 2;
 
-/// Bytes a row of a level area's hexadecimal.
-const ROW: usize = 64;
+/// Blocks in a row of the level's map (one byte a block).
+const ROW: usize = 256;
+/// The level's map and the backup a save from the pause menu makes: cartridge RAM (level areas
+/// 1 and 2, as one range each).
+const MAP: std::ops::Range<usize> = 0x2000..0x5000;
+const MAP_BACKUP: std::ops::Range<usize> = 0x5000..0x8000;
+/// The game's state in the game record: 0xCA5C–0xCAC9.
+const STATE: std::ops::Range<u8> = 0x5c..0xca;
+/// Bank 1's part of the game record: 0xD000–0xD149 (eight object slots, the running one, more).
+const BANK1: u16 = 0x14a;
+const SLOT: usize = 32;
+/// Bytes the game writes outside every record (one a level?), when not all 0xFF.
+const OPEN_0FE0: std::ops::Range<usize> = 0x0fe0..0x0ff9;
 
 /// A whole save.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -32,8 +44,12 @@ pub struct File {
     pub progress: Option<Record>,
     /// The game in progress (`WAR3`, "save" in the pause menu), with `in_level`.
     pub game: Option<Record>,
-    /// Bytes of the battery RAM outside the records, their sums and the level areas that are not
-    /// 0xFF, by offset (hexadecimal): none in the saves seen so far.
+    /// 0x0FE0–0x0FF8: written by the game outside every record (open; one a level?), when not
+    /// all 0xFF.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_0fe0: Option<Vec<u8>>,
+    /// Other bytes of the battery RAM outside the records, their sums and the level areas that
+    /// are not 0xFF, by offset (hexadecimal): none in the saves seen so far.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub other: BTreeMap<String, String>,
     /// More than the original keeps; the game never sees it.
@@ -96,11 +112,18 @@ pub struct Record {
     pub treasures: Vec<u8>,
     /// The level Wario is in or was last in, 1–25.
     pub level: u8,
+    /// 0xCA47–0xCA5A (open: zero in every save so far).
+    pub open_ca47: Vec<u8>,
+    /// Bank 2's 0xD00D, 0xD00E and 0xD010 (open: 0xFF, 0x1B and 0 so far).
+    pub open_d00d: u8,
+    pub open_d00e: u8,
+    pub open_d010: u8,
     /// The game in progress only: the level as it was saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_level: Option<InLevel>,
-    /// Bytes the names above do not hold (or hold otherwise), by the game's address
-    /// (`CA47`, `2:D00D`, `1:D010`): hexadecimal from there on, written last.
+    /// Values the names above cannot hold (a digit where the game keeps none, a bit it never
+    /// sets), by the game's address (`CA04`, `2:D000`, `1:D010`): hexadecimal from there on,
+    /// written last.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub raw: BTreeMap<String, String>,
 }
@@ -110,14 +133,264 @@ pub struct Record {
 pub struct InLevel {
     /// The level's chests opened: grey, red, green, blue (0xCA5B bits 4–7).
     pub chests_opened: Vec<String>,
-    /// Wario, the camera, the level's state: 0xCA5C–0xCAC9.
-    pub state: String,
-    /// WRAM bank 1's 0xD000–0xD149: the objects and the rest.
-    pub objects: String,
-    /// Cartridge RAM 0x2000–0x4FFF: level area 1 (the map), in rows.
-    pub area1: Vec<String>,
-    /// Cartridge RAM 0x6000–0x7FFF and 0x5000–0x5FFF: level area 2, in rows.
-    pub area2: Vec<String>,
+    /// Wario's place in the level, world pixels (y 0xCA61–0xCA62, x 0xCA63–0xCA64).
+    pub wario: Place,
+    /// The screen's top left in the level, world pixels (y 0xCAC4–0xCAC5, x 0xCAC6–0xCAC7).
+    pub camera: Place,
+    /// The objects' eight slots (bank 1's 0xD000–0xD0FF), null where a slot is all zero.
+    pub objects: Vec<Option<Object>>,
+    /// The copy of the slot that was running (bank 1's 0xD100–0xD11F).
+    pub running: Option<Object>,
+    /// The bytes of the level's state whose meaning is open (the rest of 0xCA5C–0xCAC9, bank 1's
+    /// 0xD120–0xD149), by the address of each run (`CA5C`, `1:D120`).
+    pub open: BTreeMap<String, Vec<u8>>,
+    /// The level's map: a block a byte, 256 blocks a row (level area 1, cartridge RAM
+    /// 0x2000–0x4FFF), hexadecimal, a row a line.
+    pub map: Vec<String>,
+    /// The copy of the map a save from the pause menu leaves (level area 2, 0x5000–0x7FFF).
+    pub map_backup: Vec<String>,
+}
+
+/// A place in the level, world pixels.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub y: u16,
+    pub x: u16,
+}
+
+/// An object's slot (docs/RESEARCH.md, "The object table").
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Object {
+    /// Flag bit 0: the slot is in use.
+    pub in_use: bool,
+    /// Bit 1: drawn (within 24 pixels of the screen and not hidden).
+    pub drawn: bool,
+    /// Bit 4: not drawn.
+    pub hidden: bool,
+    /// Bit 7: drawn in front of the other objects.
+    pub front: bool,
+    /// The flags' other bits (2, 3, 5, 6; open).
+    pub flags_other: u8,
+    /// The world position (bytes 3–6, low byte first).
+    pub y: u16,
+    pub x: u16,
+    /// Byte 7's high nibble: its code is in bank 0x10 plus it, its frames in bank 0x60 plus it
+    /// (the lower three bits).
+    pub bank: u8,
+    /// Its place on the screen as OAM holds it (bytes 0x0D, 0x0E: y + 16 and x + 8, 8 bits).
+    pub oam_y: u8,
+    pub oam_x: u8,
+    /// The frame shown (byte 0x0F) and the frame table (0x10–0x11, in its frames' bank).
+    pub frame: u8,
+    pub frame_table: u16,
+    /// Its code (bytes 0x1E–0x1F, in its code's bank).
+    pub code: u16,
+    /// The bytes whose meaning is open, by offset in the slot (hexadecimal; byte 7's low
+    /// nibble as "07").
+    pub open: BTreeMap<String, Vec<u8>>,
+}
+
+/// The slot's bytes no name holds: 1–2, 8–0x0C, 0x12–0x1D.
+const OBJECT_OPEN: [std::ops::Range<usize>; 3] = [1..3, 8..0x0d, 0x12..0x1e];
+
+impl Object {
+    fn from_bytes(o: &[u8]) -> Option<Object> {
+        if o.iter().all(|&b| b == 0) {
+            return None;
+        }
+        let word = |i: usize| u16::from(o[i]) | u16::from(o[i + 1]) << 8;
+        let mut open = BTreeMap::new();
+        if o[7] & 0x0f != 0 {
+            open.insert("07".to_string(), vec![o[7] & 0x0f]);
+        }
+        for r in OBJECT_OPEN {
+            if o[r.clone()].iter().any(|&b| b != 0) {
+                open.insert(format!("{:02X}", r.start), o[r].to_vec());
+            }
+        }
+        Some(Object {
+            in_use: o[0] & 1 != 0,
+            drawn: o[0] & 2 != 0,
+            hidden: o[0] & 0x10 != 0,
+            front: o[0] & 0x80 != 0,
+            flags_other: o[0] & 0x6c,
+            y: word(3),
+            x: word(5),
+            bank: o[7] >> 4,
+            oam_y: o[0x0d],
+            oam_x: o[0x0e],
+            frame: o[0x0f],
+            frame_table: word(0x10),
+            code: word(0x1e),
+            open,
+        })
+    }
+
+    fn to_bytes(&self, what: &str) -> Result<[u8; SLOT], Error> {
+        let mut o = [0u8; SLOT];
+        if self.flags_other & !0x6c != 0 {
+            return Err(value(format!(
+                "{what}: flags_other {:#04x}: only bits 2, 3, 5 and 6",
+                self.flags_other
+            )));
+        }
+        if self.bank > 15 {
+            return Err(value(format!("{what}: bank {}: at most 15", self.bank)));
+        }
+        o[0] = u8::from(self.in_use)
+            | u8::from(self.drawn) << 1
+            | u8::from(self.hidden) << 4
+            | u8::from(self.front) << 7
+            | self.flags_other;
+        let mut word = |i: usize, v: u16| o[i..i + 2].copy_from_slice(&v.to_le_bytes());
+        word(3, self.y);
+        word(5, self.x);
+        word(0x10, self.frame_table);
+        word(0x1e, self.code);
+        o[7] = self.bank << 4;
+        o[0x0d] = self.oam_y;
+        o[0x0e] = self.oam_x;
+        o[0x0f] = self.frame;
+        for (at, bytes) in &self.open {
+            let i = usize::from_str_radix(at, 16)
+                .map_err(|_| value(format!("{what}: open: \"{at}\" is no offset")))?;
+            if i == 7 && bytes.len() == 1 && bytes[0] < 16 {
+                o[7] |= bytes[0];
+                continue;
+            }
+            let fits = OBJECT_OPEN
+                .iter()
+                .any(|r| r.start <= i && i + bytes.len() <= r.end);
+            if !fits {
+                return Err(value(format!(
+                    "{what}: open: {at} and {} bytes: not a place without a name",
+                    bytes.len()
+                )));
+            }
+            o[i..i + bytes.len()].copy_from_slice(bytes);
+        }
+        Ok(o)
+    }
+}
+
+/// The game record's state bytes (offset from 0xCA00, value) and bank 1's part.
+type LevelBytes = (Vec<(u8, u8)>, Vec<u8>);
+
+/// Where the level's state has names: Wario 0xCA61–0xCA64, the camera 0xCAC4–0xCAC7.
+fn state_named(o: u8) -> bool {
+    (0x61..0x65).contains(&o) || (0xc4..0xc8).contains(&o)
+}
+
+impl InLevel {
+    /// From the game record's state (0xCA5B–0xCAC9), bank 1's part and the battery RAM.
+    fn from_bytes(ca: impl Fn(u8) -> u8, bank1: &[u8], sram: &[u8]) -> InLevel {
+        let place = |o: u8| Place {
+            y: u16::from_be_bytes([ca(o), ca(o + 1)]),
+            x: u16::from_be_bytes([ca(o + 2), ca(o + 3)]),
+        };
+        let mut open = BTreeMap::new();
+        let mut run: Option<(u8, Vec<u8>)> = None;
+        for o in STATE {
+            if state_named(o) {
+                if let Some((at, v)) = run.take() {
+                    open.insert(crate::Mem::Ca(at).address(), v);
+                }
+                continue;
+            }
+            run.get_or_insert((o, Vec::new())).1.push(ca(o));
+        }
+        if let Some((at, v)) = run {
+            open.insert(crate::Mem::Ca(at).address(), v);
+        }
+        open.insert(Mem::Bank1(0x120).address(), bank1[0x120..].to_vec());
+        let rows = |r: std::ops::Range<usize>| sram[r].chunks(ROW).map(hex).collect();
+        InLevel {
+            chests_opened: (0..4)
+                .filter(|k| ca(0x5b) & (0x10 << k) != 0)
+                .map(|k| COLOURS[k].to_string())
+                .collect(),
+            wario: place(0x61),
+            camera: place(0xc4),
+            objects: bank1[..0x100]
+                .chunks(SLOT)
+                .map(Object::from_bytes)
+                .collect(),
+            running: Object::from_bytes(&bank1[0x100..0x120]),
+            open,
+            map: rows(MAP),
+            map_backup: rows(MAP_BACKUP),
+        }
+    }
+
+    /// The state (0xCA5B..0xCAC9, by offset from 0xCA00) and bank 1's part.
+    fn to_bytes(&self) -> Result<LevelBytes, Error> {
+        let mut ca = Vec::new();
+        let mut chests = 0;
+        for c in &self.chests_opened {
+            let k = COLOURS
+                .iter()
+                .position(|x| x.eq_ignore_ascii_case(c))
+                .ok_or_else(|| value(format!("chests_opened: \"{c}\": grey, red, green, blue")))?;
+            chests |= 0x10 << k;
+        }
+        ca.push((0x5b, chests));
+        for (o, p) in [(0x61u8, self.wario), (0xc4, self.camera)] {
+            let [y0, y1] = p.y.to_be_bytes();
+            let [x0, x1] = p.x.to_be_bytes();
+            ca.extend([(o, y0), (o + 1, y1), (o + 2, x0), (o + 3, x1)]);
+        }
+        let mut bank1 = vec![0u8; usize::from(BANK1)];
+        if self.objects.len() != 8 {
+            return Err(value("objects: eight slots".into()));
+        }
+        for (i, o) in self.objects.iter().enumerate() {
+            if let Some(o) = o {
+                let b = o.to_bytes(&format!("objects[{i}]"))?;
+                bank1[i * SLOT..][..SLOT].copy_from_slice(&b);
+            }
+        }
+        if let Some(o) = &self.running {
+            bank1[0x100..0x120].copy_from_slice(&o.to_bytes("running")?);
+        }
+        for (at, bytes) in &self.open {
+            let start =
+                Mem::parse(at).ok_or_else(|| value(format!("open: \"{at}\" is no address")))?;
+            for (i, &b) in bytes.iter().enumerate() {
+                let m = next(start, i)
+                    .ok_or_else(|| value(format!("open: {at} runs past its part of WRAM")))?;
+                match m {
+                    Mem::Ca(o) if STATE.contains(&o) && !state_named(o) => ca.push((o, b)),
+                    Mem::Bank1(o) if (0x120..BANK1).contains(&o) => bank1[usize::from(o)] = b,
+                    _ => {
+                        return Err(value(format!(
+                            "open: {}: not a place without a name",
+                            m.address()
+                        )))
+                    }
+                }
+            }
+        }
+        Ok((ca, bank1))
+    }
+
+    /// The map and its backup into the battery RAM.
+    fn write_maps(&self, sram: &mut [u8]) -> Result<(), Error> {
+        for (name, rows, r) in [
+            ("map", &self.map, MAP),
+            ("map_backup", &self.map_backup, MAP_BACKUP),
+        ] {
+            let data = unhex(&rows.concat(), name)?;
+            if data.len() != r.len() {
+                return Err(value(format!(
+                    "{name}: {} bytes, not {}",
+                    data.len(),
+                    r.len()
+                )));
+            }
+            sram[r].copy_from_slice(&data);
+        }
+        Ok(())
+    }
 }
 
 /// The save as JSON, with `extra` (pretty printed).
@@ -187,7 +460,18 @@ fn compact(pretty: &str) -> String {
 
 /// The save and its `extra` from JSON.
 pub fn from_json(text: &str) -> Result<(Save, Extra), Error> {
-    let f: File = serde_json::from_str(text).map_err(|e| Error::Value(format!("JSON: {e}")))?;
+    let json = |e: serde_json::Error| Error::Value(format!("JSON: {e}"));
+    // The version first, so that another one is named rather than its fields.
+    let v: Value = serde_json::from_str(text).map_err(json)?;
+    match v.get("version").and_then(Value::as_u64) {
+        Some(n) if n != u64::from(VERSION) => {
+            return Err(Error::Value(format!(
+                "version {n}: this program reads version {VERSION} only"
+            )))
+        }
+        _ => {}
+    }
+    let f: File = serde_json::from_value(v).map_err(json)?;
     let save = f.to_save()?;
     Ok((save, f.extra))
 }
@@ -211,18 +495,16 @@ impl File {
             let mut copies: Vec<String> =
                 valid.iter().map(|c| letter(c.copy.name).into()).collect();
             copies.sort();
-            let areas = (kind == Kind::Game).then(|| {
-                AREAS.map(|(_, _, ranges)| {
-                    ranges
-                        .iter()
-                        .flat_map(|r| s.bytes[r.clone()].iter().copied())
-                        .collect::<Vec<u8>>()
-                })
-            });
-            Some(decode(bytes, kind, copies, areas))
+            let sram = (kind == Kind::Game).then_some(&s.bytes[..]);
+            Some(decode(bytes, kind, copies, sram))
         };
         let mut other = BTreeMap::new();
-        let known = known_ranges();
+        let mut known = known_ranges();
+        known.push(OPEN_0FE0);
+        let open_0fe0 = s.bytes[OPEN_0FE0]
+            .iter()
+            .any(|&b| b != 0xff)
+            .then(|| s.bytes[OPEN_0FE0].to_vec());
         let mut i = 0;
         while i < SIZE {
             if known.iter().any(|r| r.contains(&i)) || s.bytes[i] == 0xff {
@@ -240,6 +522,7 @@ impl File {
             version: VERSION,
             progress: record(Kind::Progress),
             game: record(Kind::Game),
+            open_0fe0,
             other,
             extra: Extra::default(),
         }
@@ -253,9 +536,9 @@ impl File {
                 self.format
             )));
         }
-        if self.version > VERSION {
+        if self.version != VERSION {
             return Err(Error::Value(format!(
-                "version {}: this program reads up to {VERSION}",
+                "version {}: this program reads version {VERSION} only",
                 self.version
             )));
         }
@@ -274,6 +557,12 @@ impl File {
                 return Err(Error::Value(format!("other: {at:04X} runs past the end")));
             }
             s.bytes[at..at + bytes.len()].copy_from_slice(&bytes);
+        }
+        if let Some(b) = &self.open_0fe0 {
+            if b.len() != OPEN_0FE0.len() {
+                return Err(value(format!("open_0fe0: {} bytes, not 25", b.len())));
+            }
+            s.bytes[OPEN_0FE0].copy_from_slice(b);
         }
         for (kind, rec) in [(Kind::Progress, &self.progress), (Kind::Game, &self.game)] {
             let Some(rec) = rec else { continue };
@@ -295,21 +584,7 @@ impl File {
                 s.bytes[c.at..c.at + kind.size()].copy_from_slice(&bytes);
             }
             if let Some(l) = &rec.in_level {
-                for ((name, _, ranges), rows) in AREAS.iter().zip([&l.area1, &l.area2]) {
-                    let data = unhex(&rows.concat(), name).map_err(ctx)?;
-                    let len: usize = ranges.iter().map(|r| r.len()).sum();
-                    if data.len() != len {
-                        return Err(ctx(Error::Value(format!(
-                            "{name}: {} bytes, not {len}",
-                            data.len()
-                        ))));
-                    }
-                    let mut at = 0;
-                    for r in ranges {
-                        s.bytes[r.clone()].copy_from_slice(&data[at..at + r.len()]);
-                        at += r.len();
-                    }
-                }
+                l.write_maps(&mut s.bytes).map_err(ctx)?;
             }
         }
         s.fix();
@@ -354,7 +629,7 @@ fn next(m: Mem, n: usize) -> Option<Mem> {
     })
 }
 
-fn decode(rec: &[u8], kind: Kind, copies: Vec<String>, areas: Option<[Vec<u8>; 2]>) -> Record {
+fn decode(rec: &[u8], kind: Kind, copies: Vec<String>, sram: Option<&[u8]>) -> Record {
     let get = |m: Mem| rec[kind.offset(m).expect("in the record")];
     let ca = |o: u8| get(Mem::Ca(o));
     let digits = |b: u8| from_bcd(b).min(99);
@@ -364,15 +639,9 @@ fn decode(rec: &[u8], kind: Kind, copies: Vec<String>, areas: Option<[Vec<u8>; 2
             (a != 0xaa || b != 0xaa).then(|| format!("{}:{:02}", digits(a), digits(b).min(59)))
         })
         .collect();
-    let in_level = areas.map(|areas| InLevel {
-        chests_opened: (0..4)
-            .filter(|k| ca(0x5b) & (0x10 << k) != 0)
-            .map(|k| COLOURS[k].to_string())
-            .collect(),
-        state: hex(&(0x5c..0xca).map(ca).collect::<Vec<_>>()),
-        objects: hex(&(0..0x14a).map(|o| get(Mem::Bank1(o))).collect::<Vec<_>>()),
-        area1: areas[0].chunks(ROW).map(hex).collect(),
-        area2: areas[1].chunks(ROW).map(hex).collect(),
+    let in_level = sram.map(|sram| {
+        let bank1: Vec<u8> = (0..BANK1).map(|o| get(Mem::Bank1(o))).collect();
+        InLevel::from_bytes(ca, &bank1, sram)
     });
     let mut r = Record {
         copies,
@@ -400,6 +669,10 @@ fn decode(rec: &[u8], kind: Kind, copies: Vec<String>, areas: Option<[Vec<u8>; 2
             .filter(|&n| get(Mem::Bank2(n / 8)) & (1 << (n % 8)) != 0)
             .collect(),
         level: get(Mem::Bank2(0x0f)),
+        open_ca47: (0x47..0x5b).map(ca).collect(),
+        open_d00d: get(Mem::Bank2(0x0d)),
+        open_d00e: get(Mem::Bank2(0x0e)),
+        open_d010: get(Mem::Bank2(0x10)),
         in_level,
         raw: BTreeMap::new(),
     };
@@ -511,31 +784,27 @@ fn encode(r: &Record, kind: Kind) -> Result<Vec<u8>, Error> {
         put(Mem::Bank2(i as u8), b)?;
     }
     put(Mem::Bank2(0x0f), r.level)?;
+    if r.open_ca47.len() != 20 {
+        return Err(value(format!(
+            "open_ca47: {} bytes, not 20",
+            r.open_ca47.len()
+        )));
+    }
+    for (i, &b) in r.open_ca47.iter().enumerate() {
+        put(Mem::Ca(0x47 + i as u8), b)?;
+    }
+    put(Mem::Bank2(0x0d), r.open_d00d)?;
+    put(Mem::Bank2(0x0e), r.open_d00e)?;
+    put(Mem::Bank2(0x10), r.open_d010)?;
     if let Some(l) = &r.in_level {
         if kind != Kind::Game {
             return Err(value("in_level: only in the game in progress".into()));
         }
-        let mut chests = 0;
-        for c in &l.chests_opened {
-            let k = COLOURS
-                .iter()
-                .position(|x| x.eq_ignore_ascii_case(c))
-                .ok_or_else(|| value(format!("chests_opened: \"{c}\": grey, red, green, blue")))?;
-            chests |= 0x10 << k;
+        let (ca, bank1) = l.to_bytes()?;
+        for (o, b) in ca {
+            put(Mem::Ca(o), b)?;
         }
-        put(Mem::Ca(0x5b), chests)?;
-        let state = unhex(&l.state, "state")?;
-        if state.len() != 0xca - 0x5c {
-            return Err(value(format!("state: {} bytes, not 110", state.len())));
-        }
-        for (i, b) in state.into_iter().enumerate() {
-            put(Mem::Ca(0x5c + i as u8), b)?;
-        }
-        let objects = unhex(&l.objects, "objects")?;
-        if objects.len() != 0x14a {
-            return Err(value(format!("objects: {} bytes, not 330", objects.len())));
-        }
-        for (i, b) in objects.into_iter().enumerate() {
+        for (i, b) in bank1.into_iter().enumerate() {
             put(Mem::Bank1(i as u16), b)?;
         }
     } else if kind == Kind::Game {
@@ -619,9 +888,9 @@ mod tests {
         let p = f.progress.as_ref().unwrap();
         assert_eq!(p.copies, ["A", "B"]);
         assert!(f.game.is_none() && f.other.is_empty());
-        // Only the open bytes need raw.
-        assert_eq!(p.raw.keys().collect::<Vec<_>>(), ["2:D00D"], "{:?}", p.raw);
-        assert_eq!(p.raw["2:D00D"], "ff1b");
+        // Every byte has a name: nothing in raw.
+        assert!(p.raw.is_empty(), "{:?}", p.raw);
+        assert_eq!((p.open_d00d, p.open_d00e), (0xff, 0x1b));
     }
 
     #[test]
@@ -672,7 +941,12 @@ mod tests {
         s.bytes[0x1234] = 0x56;
         assert!(round(&s) == s);
         let f = File::from_save(&s);
-        assert_eq!(f.progress.as_ref().unwrap().raw["CA50"], "0708");
+        let p = f.progress.as_ref().unwrap();
+        assert_eq!(p.open_ca47[9..11], [7, 8]);
+        assert_eq!(
+            p.raw.keys().collect::<Vec<_>>(),
+            ["2:D000", "CA04", "CA07", "CA3B"]
+        );
         assert_eq!(f.other["1234"], "56");
     }
 
@@ -704,9 +978,10 @@ mod tests {
         assert_eq!(g.copies, ["C", "D"]);
         let l = g.in_level.as_ref().unwrap();
         assert_eq!(l.chests_opened, ["red", "blue"]);
-        assert_eq!(&l.state[8..10], "12");
-        assert_eq!(&l.objects[6..8], "99");
-        assert_eq!(l.area1.len(), 0x3000 / ROW);
+        assert_eq!(l.open["CA5C"][4], 0x12);
+        assert_eq!(l.objects[0].as_ref().unwrap().y, 0x99);
+        assert!(l.objects[1..].iter().all(Option::is_none));
+        assert_eq!(l.map.len(), 0x3000 / ROW);
         let back = f.to_save().unwrap();
         assert!(File::from_save(&back) == f);
         // The copies cleared by continuing stay cleared; everything the game reads is the same.
@@ -719,6 +994,58 @@ mod tests {
         assert_eq!(state(&back), state(&s));
     }
 
+    /// A save with a game in progress in a level, its objects and its map.
+    fn in_a_level() -> Save {
+        let mut s = Save::new_game();
+        let mut rec = vec![0u8; Kind::Game.size()];
+        rec[..4].copy_from_slice(Kind::Game.magic());
+        let p = &COPIES[0];
+        rec[4..4 + 0x5b].copy_from_slice(&s.bytes[p.at + 4..p.at + 4 + 0x5b]);
+        rec[4 + 0xca..4 + 0xca + 0x11].copy_from_slice(&s.bytes[p.at + 4 + 0x5b..p.at + 4 + 0x6c]);
+        for (i, b) in rec[4 + 0x5c..4 + 0xca].iter_mut().enumerate() {
+            *b = (i * 13 % 256) as u8;
+        }
+        for (i, b) in rec[4 + 0xca + 0x11..].iter_mut().enumerate() {
+            *b = (i * 29 % 256) as u8;
+        }
+        rec[4 + 0x5b] = 0x30;
+        for c in COPIES.iter().filter(|c| c.kind == Kind::Game) {
+            s.bytes[c.at..c.at + rec.len()].copy_from_slice(&rec);
+        }
+        for (i, b) in s.bytes[0x2000..0x8000].iter_mut().enumerate() {
+            *b = (i * 7 % 251) as u8;
+        }
+        s.bytes[0x0fe0] = 3;
+        s.fix();
+        s
+    }
+
+    #[test]
+    fn every_byte_of_a_level_has_a_place_and_comes_back() {
+        let s = in_a_level();
+        assert!(round(&s) == s);
+        let f = File::from_save(&s);
+        assert_eq!(f.open_0fe0.as_ref().map(|b| b[0]), Some(3));
+        assert!(f.other.is_empty(), "{:?}", f.other);
+        let g = f.game.as_ref().unwrap();
+        assert!(g.raw.is_empty(), "{:?}", g.raw);
+        // An object moved by name.
+        let mut f2 = f.clone();
+        let l = f2.game.as_mut().unwrap().in_level.as_mut().unwrap();
+        let o = l.objects[2].as_mut().unwrap();
+        o.x = 0x1234;
+        o.in_use = !o.in_use;
+        let back = f2.to_save().unwrap();
+        let slot = |s: &Save| {
+            let at = COPIES.iter().find(|c| c.kind == Kind::Game).unwrap().at;
+            let o = at + Kind::Game.offset(Mem::Bank1(2 * 32)).unwrap();
+            s.bytes[o..o + 7].to_vec()
+        };
+        let (a, b) = (slot(&s), slot(&back));
+        assert_eq!(b[0], a[0] ^ 1);
+        assert_eq!(b[5..7], [0x34, 0x12]);
+    }
+
     #[test]
     fn mistakes_are_named() {
         let text = to_json(&Save::new_game(), &Extra::default());
@@ -728,7 +1055,8 @@ mod tests {
         };
         assert!(bad("\"coins\": 0", "\"coins\": 1000").contains("coins 1000"));
         assert!(bad("\"level\": 1", "\"levl\": 1").contains("level"));
-        assert!(bad("\"version\": 1", "\"version\": 9").contains("version 9"));
+        assert!(bad("\"version\": 2", "\"version\": 9").contains("version 9"));
+        assert!(bad("\"version\": 2", "\"version\": 1").contains("version 1"));
         assert!(bad("\"treasures\": []", "\"treasures\": [101]").contains("101"));
     }
 
