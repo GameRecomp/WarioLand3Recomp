@@ -5,7 +5,8 @@
 //
 //   node tools/play-node.mjs ROM CODE.wasm FRAMES [INPUT_FILE] [HASHES_OUT]
 //
-// CODE.wasm: `recomp wasm`, or "-" to run the interpreter. INPUT_FILE: as RC_RECORD writes it.
+// CODE.wasm: `recomp wasm`, or "-" to run the interpreter. INPUT_FILE: as RC_RECORD writes it,
+// or "-" for none (the attract demo).
 import fs from 'node:fs';
 
 const [romPath, codePath, framesArg, inputPath, hashesOut] = process.argv.slice(2);
@@ -45,8 +46,8 @@ if (codePath && codePath !== '-') {
 // Input as RC_RECORD writes it: frame:buttons:frames, ...
 const BITS = { r: 1, l: 2, u: 4, d: 8, a: 16, b: 32, s: 64, t: 128 };
 const held = new Uint8Array(frames + 2);
-if (inputPath) {
-  for (const e of fs.readFileSync(inputPath, 'utf8').trim().split(',')) {
+if (inputPath && inputPath !== '-') {
+  for (const e of fs.readFileSync(inputPath, 'utf8').trim().split(',').filter(Boolean)) {
     const [at, names, len] = e.split(':');
     let b = 0;
     for (const c of names) b |= BITS[c] || 0;
