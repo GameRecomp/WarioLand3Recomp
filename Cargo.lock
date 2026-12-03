@@ -1011,6 +1011,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "warioland3-save"
+version = "0.1.0"
+dependencies = [
+ "rc-platform",
+ "rc-runtime",
+]
+
+[[package]]
 name = "warioland3-shard-00"
 version = "0.1.0"
 dependencies = [

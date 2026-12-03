@@ -12,6 +12,7 @@ members = [
   "platform",
   "games/warioland3",
   "games/warioland3-web",
+  "games/warioland3-save",
   "games/warioland3/lifted/shard*",
 ]
 

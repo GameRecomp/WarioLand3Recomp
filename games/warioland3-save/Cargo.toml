@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+[package]
+name = "warioland3-save"
+description = "A save editor for Wario Land 3's battery RAM: every record, copy and checksum, the progress by name, every byte raw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "wl3save"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wl3save"
+path = "src/main.rs"
+
+[dev-dependencies]
+rc-runtime.workspace = true
+rc-platform.workspace = true
+
+[lints]
+workspace = true
