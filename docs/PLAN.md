@@ -296,8 +296,10 @@ of a wider one; the game's state is never changed for the view, except by the op
       held to the view's pixels in every frame of a run (`tests/wide.rs`), at 21:9 and zoom 50 % at
       most 1 335 textures a frame and 1 462 in two (the atlas has 4 096 slots); window captures checked
       by eye (plain and smooth)
-- [ ] Below a level's floor the map shows what the game never does (a repeated row); framing at level
-      edges, room transitions, the window layer when it shows
+- [x] Below a level's floor, past a room's edges: the room's bounds are the camera's (WRAM 0xC0B6–0xC0BA,
+      set as a room is entered), and beyond them the view has bars, as the game never shows that part of
+      the map (below a floor the same row again); a new room brings its bounds. Where the window shows
+      (a status bar) the world does not go on beside or below it (`rc_hw::wide`, a unit test)
 - [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
       enemies at the sides are alive when seen; a patch of the game's activation bounds, off by default
 - [x] Setting `interpolate`; the camera's motion interpolated: with vsync and a display above 70 Hz the

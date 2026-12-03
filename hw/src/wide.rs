@@ -144,6 +144,13 @@ impl Ppu {
             _ => None,
         };
         let signed = self.lcdc & 0x10 == 0;
+        // The window (a status bar, a menu) covers the screen from WY down: beside it and below
+        // the screen the world does not go on, so the view has the border there.
+        let window_top = if self.lcdc & 0x20 != 0 && self.wy < SCREEN_H as u8 && self.wx <= 166 {
+            Some(i32::from(self.wy))
+        } else {
+            None
+        };
         // Per pixel outside the screen: the BG colour index and whether the BG takes priority.
         let mut bg_index = vec![0u8; view.width * view.height];
         let mut bg_first = vec![false; view.width * view.height];
@@ -159,7 +166,8 @@ impl Ppu {
                     }
                     continue;
                 }
-                let Some((ox, oy)) = origin else {
+                let sy = y as i32 - view.inner_y as i32;
+                let Some((ox, oy)) = origin.filter(|_| window_top.is_none_or(|t| sy < t)) else {
                     view.pixels[at] = border;
                     // No tile here: the bar under the layer shows.
                     if let Some((l, _)) = &mut layer {
@@ -261,6 +269,29 @@ impl Ppu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beside_and_below_the_window_is_the_border() {
+        let mut ppu = Ppu::default();
+        ppu.lcdc = 0xb1; // window on
+        ppu.wy = 128;
+        ppu.wx = 7;
+        let vram = [0u8; 0x4000];
+        let mut view = Wide::new(200, 160);
+        let cell = |_: i32, _: i32| Some((0u8, 0u8));
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, 0xdead);
+        let (bg, _) = ppu.colors_now();
+        for y in 0..view.height {
+            let x = 0;
+            let p = view.pixels[y * view.width + x];
+            let sy = y as i32 - view.inner_y as i32;
+            if sy < 128 {
+                assert_eq!(p, bg[0], "row {y}: the world");
+            } else {
+                assert_eq!(p, 0xdead, "row {y}: beside or below the window");
+            }
+        }
+    }
 
     #[test]
     fn camera_steps() {

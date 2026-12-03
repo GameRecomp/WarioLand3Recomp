@@ -4,6 +4,10 @@
 //! blocks a row, from SRAM 0x2000), and the four tiles and four CGB attributes of each block are
 //! in WRAM (0xC600, and 0xD300 of bank 3). The screen's place in the level is SCX/SCY plus some
 //! multiple of 256: the one whose blocks give the tiles the BG map shows.
+//!
+//! The room's bounds are the camera's (WRAM 0xC0B6–0xC0BA, set when a room is entered): beyond
+//! them the map holds what the game never shows (below a floor the same row again and again), so
+//! the view has bars there as at the level's edges.
 
 use rc_runtime::bus::Bus;
 use rc_runtime::Surroundings;
@@ -22,6 +26,27 @@ const SAMPLE_ROWS: [i32; 5] = [0, 4, 8, 12, 17];
 pub struct Levels {
     /// The multiples of 256 found last time (tried first).
     last: Option<(i32, i32)>,
+    /// The part of the world the room shows (world pixels: left, top, right, bottom, exclusive).
+    room: Option<(i32, i32, i32, i32)>,
+}
+
+/// The world the camera can show in this room: its bounds for the screen's top left (Wario
+/// Land 3's camera clamps to them) widened by a screen.
+fn room(bus: &Bus) -> (i32, i32, i32, i32) {
+    let w = bus.wram_banks();
+    let (bottom, top, left, right, flags) = (
+        i32::from(w[0xb6]),
+        i32::from(w[0xb7]),
+        i32::from(w[0xb8]),
+        i32::from(w[0xb9]),
+        w[0xba],
+    );
+    let bit = |b: u8| flags & (1 << b) != 0;
+    let x0 = left * 256 + if bit(5) { 0x20 } else { 0 };
+    let x1 = (right - 1) * 256 + if bit(4) { 0x40 } else { 0x60 };
+    let y0 = top * 256 + if bit(6) { 0x20 } else { 0 };
+    let y1 = (bottom - 1) * 256 + if bit(7) { 0x48 } else { 0x68 };
+    (x0, y0, x1 + 160, y1 + 144)
 }
 
 fn cell(bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
@@ -61,6 +86,24 @@ fn matches(bus: &Bus, wx: i32, wy: i32, rows: &[i32]) -> usize {
 
 impl Surroundings for Levels {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
+        let o = self.find(bus);
+        self.room = o.map(|_| room(bus));
+        o
+    }
+
+    fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
+        if let Some((x0, y0, x1, y1)) = self.room {
+            // A cell partly inside is drawn whole (bounds need not be cell-aligned).
+            if cx * 8 + 8 <= x0 || cx * 8 >= x1 || cy * 8 + 8 <= y0 || cy * 8 >= y1 {
+                return None;
+            }
+        }
+        cell(bus, cx, cy)
+    }
+}
+
+impl Levels {
+    fn find(&mut self, bus: &Bus) -> Option<(i32, i32)> {
         let p = &bus.ppu;
         if p.lcdc & 1 == 0 || bus.sram().len() < 0x8000 {
             return None;
@@ -114,9 +157,5 @@ impl Surroundings for Levels {
         }
         self.last = found.or(self.last);
         found.map(at)
-    }
-
-    fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
-        cell(bus, cx, cy)
     }
 }

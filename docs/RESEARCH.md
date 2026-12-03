@@ -48,6 +48,12 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
      one whose blocks give the tiles on screen.
    - Levels have no HUD on screen (the window is off, WY = 144).
+   - The **camera** (2026-12-03): the screen's world position is at WRAM 0xCAC4–0xCAC7 (y, then x, high
+     byte first; the same as the place found from the block map). Its bounds for the room are set when
+     the room is entered: 0xC0B7 and 0xC0B6 the top band and one past the bottom band of 256 pixels,
+     0xC0B8 and 0xC0B9 the left and one past the right, 0xC0BA flags (bit 4: the right bound 0x40 into its
+     band instead of 0x60; bit 5: the left 0x20; bit 6: the top 0x20; bit 7: the bottom 0x48 instead of
+     0x68). The first level's first room: x 0–320, y 512–616.
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).

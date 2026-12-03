@@ -268,3 +268,60 @@ fn the_views_tile_layer_is_its_picture() {
         "the view has a layer whenever the screen has"
     );
 }
+
+/// Research: the world position over a run (`RC_INPUT=@file`), and WRAM bytes that stay the same
+/// in the level while matching the camera's bounds.
+#[test]
+#[ignore]
+fn research_camera_range() {
+    struct Origins(
+        Rc<RefCell<Vec<(u64, Option<(i32, i32)>)>>>,
+        rc_platform::null::Null,
+        u64,
+    );
+    impl Host for Origins {
+        fn frame(
+            &mut self,
+            p: &Picture,
+            t: Option<&rc_runtime::hw::tiles::TileFrame>,
+            w: Option<&Wide>,
+        ) -> Input {
+            self.2 += 1;
+            self.0.borrow_mut().push((self.2, w.and_then(|w| w.origin)));
+            self.1.frame(p, t, None)
+        }
+        fn view(&self) -> Option<(usize, usize)> {
+            Some((256, 144))
+        }
+    }
+    let rom = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    ))
+    .unwrap();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let host = Origins(log.clone(), rc_platform::null::Null::default(), 0);
+    let mut m = Machine::new(&rom, 0x8000, Box::new(host), Box::new(NoBattery));
+    m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
+    let frames: u64 = std::env::var("RC_WIDE_FRAMES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(19000);
+    m.run_interpreted_for(frames);
+    if let Ok(path) = std::env::var("RC_WRAM_DUMP") {
+        std::fs::write(path, m.bus.wram_banks()).unwrap();
+    }
+    let l = log.borrow();
+    let ys: Vec<i32> = l.iter().filter_map(|(_, o)| o.map(|o| o.1)).collect();
+    let xs: Vec<i32> = l.iter().filter_map(|(_, o)| o.map(|o| o.0)).collect();
+    eprintln!(
+        "x {}..{}, y {}..{}",
+        xs.iter().min().unwrap(),
+        xs.iter().max().unwrap(),
+        ys.iter().min().unwrap(),
+        ys.iter().max().unwrap()
+    );
+    for (f, o) in l.iter().step_by(250) {
+        eprintln!("{f} {o:?}");
+    }
+}
