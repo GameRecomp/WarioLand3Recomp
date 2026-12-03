@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+//! Every level against the wider view's surroundings (docs/RESEARCH.md, "Wider views"), on the
+//! player's dump (in `orig/`, never committed):
+//! `cargo test --release -p warioland3 --no-default-features --test levels -- --ignored --nocapture`.
+//!
+//! A run plays into the first level and saves; the save editor drops the game in progress and
+//! sets the level; each level is entered from the map and walked through to the right. In every
+//! level the screen's place in the level map must be found in most frames.
+
+use rc_platform::{button, Host, Input, Picture};
+use rc_runtime::hw::wide::Wide;
+use rc_runtime::{Battery, Machine};
+use std::cell::RefCell;
+use std::rc::Rc;
+use wl3save::Save;
+
+const ROM: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+);
+
+struct Script {
+    presses: Vec<(u64, u8, u64)>,
+    frames: u64,
+    /// From this frame on, frames with a level on screen and with the place found.
+    count_from: u64,
+    counts: Rc<RefCell<(u64, u64)>>,
+    shot: Option<(u64, String)>,
+}
+
+impl Host for Script {
+    fn frame(
+        &mut self,
+        picture: &Picture,
+        _: Option<&rc_runtime::hw::tiles::TileFrame>,
+        wide: Option<&Wide>,
+    ) -> Input {
+        self.frames += 1;
+        let n = self.frames;
+        if n >= self.count_from {
+            let mut c = self.counts.borrow_mut();
+            c.0 += 1;
+            if wide.and_then(|w| w.origin).is_some() {
+                c.1 += 1;
+            }
+        }
+        if let (Some((at, path)), Some(w)) = (&self.shot, wide) {
+            if *at == n {
+                let px: Vec<[u8; 4]> = w
+                    .pixels
+                    .iter()
+                    .map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8, 255])
+                    .collect();
+                let _ = std::fs::write(path, rc_platform::png::encode_rgba(w.width, w.height, &px));
+            }
+        }
+        let _ = picture;
+        let buttons = self
+            .presses
+            .iter()
+            .filter(|&&(at, _, len)| n >= at && n < at + len)
+            .fold(0, |b, &(_, x, _)| b | x);
+        Input {
+            buttons,
+            quit: false,
+            fast_forward: true,
+        }
+    }
+
+    fn view(&self) -> Option<(usize, usize)> {
+        Some((256, 144))
+    }
+}
+
+struct Kept(Rc<RefCell<Option<Vec<u8>>>>);
+
+impl Battery for Kept {
+    fn load(&mut self) -> Option<Vec<u8>> {
+        self.0.borrow().clone()
+    }
+    fn save(&mut self, data: &[u8]) {
+        *self.0.borrow_mut() = Some(data.to_vec());
+    }
+}
+
+fn run(rom: &[u8], sram: Option<Vec<u8>>, script: Script, frames: u64) -> Option<Vec<u8>> {
+    let kept = Rc::new(RefCell::new(sram));
+    let mut m = Machine::new(rom, 0x8000, Box::new(script), Box::new(Kept(kept.clone())));
+    m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
+    m.run_interpreted_for(frames);
+    m.save();
+    let out = kept.borrow().clone();
+    out
+}
+
+#[test]
+#[ignore]
+fn every_level_has_its_place_found() {
+    let Ok(rom) = std::fs::read(ROM) else {
+        eprintln!("{ROM} missing");
+        return;
+    };
+    // Into the first level and "save" (as tools/first-level-input, then the pause menu).
+    let mut p: Vec<(u64, u8, u64)> = (3000..=11700)
+        .step_by(60)
+        .map(|f| (f, button::A, 5))
+        .collect();
+    p.extend([
+        (11800, button::START, 5),
+        (12100, button::B, 5),
+        (12400, button::DOWN, 120),
+        (12700, button::LEFT, 120),
+        (13000, button::RIGHT, 120),
+        (13300, button::LEFT, 10),
+        (13500, button::A, 5),
+        (14200, button::START, 5),
+        (14350, button::RIGHT, 5),
+        (14450, button::A, 5),
+    ]);
+    let base = run(
+        &rom,
+        None,
+        Script {
+            presses: p,
+            frames: 0,
+            count_from: u64::MAX,
+            counts: Default::default(),
+            shot: None,
+        },
+        15000,
+    )
+    .expect("saved");
+    let mut base = Save::new(base).unwrap();
+    base.drop_game();
+    let shots = std::env::var("RC_LEVEL_SHOTS").ok();
+    let mut weak = Vec::new();
+    let only: Option<usize> = std::env::var("RC_LEVEL").ok().and_then(|n| n.parse().ok());
+    for level in (1..=wl3save::LEVELS).filter(|l| only.is_none_or(|o| o == *l)) {
+        let mut s = base.clone();
+        s.set_level(level).unwrap();
+        // The title, CONTINUE onto the map, into the level, then right with jumps.
+        let mut p: Vec<(u64, u8, u64)> = (300..=3600)
+            .step_by(60)
+            .map(|f| (f, button::A, 5))
+            .collect();
+        p.extend([
+            (4400, button::A, 5),
+            (5200, button::A, 5),
+            (6000, button::RIGHT, 3000),
+        ]);
+        p.extend((6050..9000).step_by(90).map(|f| (f, button::A, 25)));
+        let counts = Rc::new(RefCell::new((0, 0)));
+        run(
+            &rom,
+            Some(s.bytes),
+            Script {
+                presses: p,
+                frames: 0,
+                count_from: 6000,
+                counts: counts.clone(),
+                shot: shots
+                    .as_ref()
+                    .map(|d| (8000, format!("{d}/level{level:02}.png"))),
+            },
+            9000,
+        );
+        let (all, found) = *counts.borrow();
+        let share = found as f64 / all.max(1) as f64;
+        eprintln!(
+            "level {level:2}: the place found in {:5.1} % of {all} frames",
+            share * 100.0
+        );
+        if share < 0.8 {
+            weak.push(level);
+        }
+    }
+    assert!(
+        weak.is_empty(),
+        "levels where the place is not found: {weak:?}"
+    );
+}

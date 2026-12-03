@@ -14,7 +14,9 @@ use rc_runtime::Surroundings;
 
 const MAP: usize = 0x2000;
 const ROW: usize = 256;
-const ROWS: usize = (0x8000 - MAP) / ROW;
+/// The map's rows: level area 1 (cartridge RAM 0x2000–0x4FFF). The rest of the RAM holds the
+/// backup copy a save from the pause menu makes (area 2), which would fit the screen as well.
+const ROWS: usize = 0x3000 / ROW;
 const TILES: usize = 0x0600;
 const ATTRS: usize = 3 * 0x1000 + 0x0300;
 

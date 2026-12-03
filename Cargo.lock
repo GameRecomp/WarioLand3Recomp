@@ -1000,6 +1000,7 @@ dependencies = [
  "rc-manifest",
  "rc-platform",
  "rc-runtime",
+ "warioland3-save",
  "warioland3-shard-00",
  "warioland3-shard-01",
  "warioland3-shard-02",
