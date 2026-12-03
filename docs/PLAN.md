@@ -171,7 +171,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [ ] Traces of a whole playthrough (by hand, `RC_TRACE=code`), and the seeds the manifest needs (so far:
       the intro and the first level by script, and the attract demo; see M4)
 - [x] Code executed from RAM identified: transfers into RAM and RAM code the traces ran, listed
-- [ ] RAM routines: the interpreter runs them, or a recognised one gets a native stand-in
+- [x] RAM routines: the interpreter runs them (about 150 instructions a frame in a level, a few
+      microseconds); the OAM DMA routine's countdown is skipped whole (below, M5)
 - [x] Coverage report per bank (code found, code executed, entries, dynamic sites) and `codemap.json`,
       deterministic (a test); every problem reported with where the path came from
 
@@ -220,7 +221,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       tile row at once: 90 µs a frame, 0.5 % of real time here; pictures unchanged
 - [ ] Per-block cycle batching and deadline checks, constant addresses resolved at lift time, polling loops
       skipped (exactly: whole iterations): left until a slower target (the browser, a phone) needs them
-- [ ] Native stand-ins for the RAM routines (about 210 interpreted instructions a frame)
+- [x] RAM routines: measured (`RC_TRACE=misses` lists them): 0xFFEC's countdown in the OAM DMA routine
+      is 40 % of the interpreted instructions, 0xFF80's ten-instruction routine about 6 calls a frame,
+      the rest in 0xC200. The countdown runs whole at once when no event falls inside it (exact, a unit
+      test; the frames the same); whole native stand-ins do not pay off (all RAM code is under 3 % of a
+      frame's time)
 
 ### M6 – Platform
 

@@ -27,7 +27,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    the code popped itself are dropped). **(open)**: where each table ends.
 3. **Code in RAM (answered in part).** A routine at `0xFF80` in HRAM is called from some 580 places, another at
    `0xFFE8`; code also runs at `0xC200`, `0xC210` and `0xC800` in WRAM (353 RAM instructions executed in the
-   first trace). **(open)**: what each does, and whether a native stand-in pays off.
+   first trace). Measured 2026-12-03 over the first level: 182 interpreted instructions a frame, 40 % of
+   them the countdown at 0xFFEC (`dec a; jr nz` in the OAM DMA routine, now skipped whole), 0xFF80 a
+   routine of ten instructions called about 6 times a frame, the rest at 0xC200; all under 3 % of a
+   frame's time, so no native stand-ins.
 4. **Hardware use (open).** Mid-scanline effects (palette, scroll or LCDC writes in mode 3), HBlank HDMA,
    double speed, the infrared port (`RP`, `0xFF56`), the joypad interrupt, `stop`. How does the game keep its
    day and night cycle without a clock (MBC5 has none)?
