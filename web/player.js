@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The browser player: the runtime module (warioland3_web.wasm) and the game's code module
 // (code.wasm from the converter, in this browser's storage), one frame per call, paced to the
-// Game Boy's 59.73 frames a second. Keyboard, gamepads, touch, sound, saves (OPFS).
+// Game Boy's 59.73 frames a second. Keyboard, gamepads, touch, sound, saves (OPFS). The settings
+// are the window's (WarioLand3Recomp.cfg's text, in local storage) with its menu (F1), drawn and
+// laid out by the runtime module; this page draws what it lays out with WebGL 2.
 const FRAME_MS = 70224 / 4194304 * 1000;
 const BITS = { right: 1, left: 2, up: 4, down: 8, a: 16, b: 32, select: 64, start: 128 };
 const KEYS = {
@@ -69,84 +71,103 @@ await WebAssembly.instantiate(code, {
 });
 rt.wl3_register(copyIn(entries), entries.length / 8, base);
 
+// The settings: the window's file, kept by the browser; the runtime reads and writes it.
+const CFG = 'warioland3.cfg';
+const textIn = (t) => {
+  const b = new TextEncoder().encode(t);
+  return [b.length ? copyIn(b) : 0, b.length];
+};
+const textOut = (p) => new TextDecoder().decode(new Uint8Array(rt.memory.buffer, p, rt.wl3_out_len()).slice());
+rt.wl3_settings_load(...textIn(localStorage.getItem(CFG) || ''));
+const setting = (i) => rt.wl3_setting(i);
+const saveSettings = () => localStorage.setItem(CFG, textOut(rt.wl3_settings_text()));
+
+// Packs: folders of the window's packs/, kept in this browser's storage (packs/NAME/...).
+const packsDir = await dir.getDirectoryHandle('packs', { create: true });
+async function packNames() {
+  const names = [];
+  for await (const [n, h] of packsDir.entries()) if (h.kind === 'directory') names.push(n);
+  return names.sort();
+}
+async function tellPacks() {
+  rt.wl3_packs(...textIn((await packNames()).join('\n')));
+}
+// The chosen pack's files into the runtime (and none when there is no such pack).
+async function loadPack() {
+  const name = textOut(rt.wl3_pack_name());
+  let any = 0;
+  if (name) {
+    try {
+      const d = await packsDir.getDirectoryHandle(name);
+      for await (const [n, h] of d.entries()) {
+        if (h.kind !== 'file') continue;
+        const data = new Uint8Array(await (await h.getFile()).arrayBuffer());
+        const [np, nl] = textIn(n);
+        rt.wl3_pack_file(any ? 0 : 1, np, nl, copyIn(data), data.length);
+        any = 1;
+      }
+    } catch { /* gone: none */ }
+  }
+  rt.wl3_pack_done(any);
+}
+await tellPacks();
+await loadPack();
+const packInput = document.getElementById('pack-input');
+document.getElementById('pack-add').onclick = () => packInput.click();
+packInput.addEventListener('change', async () => {
+  const files = [...packInput.files];
+  if (!files.length) return;
+  // The folder chosen: its name, its files (pictures, font.ttf, glyphs.txt) without subfolders.
+  const name = files[0].webkitRelativePath.split('/')[0] || 'pack';
+  const d = await packsDir.getDirectoryHandle(name, { create: true });
+  for (const f of files) {
+    const parts = f.webkitRelativePath.split('/');
+    if (parts.length !== 2) continue;
+    const w = await (await d.getFileHandle(parts[1], { create: true })).createWritable();
+    await w.write(await f.arrayBuffer());
+    await w.close();
+  }
+  await tellPacks();
+  message(`Pack "${name}" added: choose it in the settings (F1, PACK).`);
+  packInput.value = '';
+});
+
 // Input.
 let keys = 0;
 let fast = false;
-// Settings, remembered by the browser: the original unless chosen otherwise (as the window's
-// WarioLand3Recomp.cfg; fast forward is on, as it leaves the game as it is).
-const DEFAULTS = {
-  colors: 'raw', frame_blend: false, integer_scale: false, volume: 100, touch: 'auto', fast_forward: true,
-  show_fps: false,
+let menuOpen = false;
+// The menu's commands (wl3_menu): 0 open/close, 1 up, 2 down, 3 left, 4 right, 5 confirm, 6 back.
+async function menu(cmd) {
+  const r = rt.wl3_menu(cmd);
+  menuOpen = (r & 1) !== 0;
+  if (r & 4) saveSettings();
+  if (r & 8) await loadPack();
+  if (r & 2) applySettings();
+  if (menuOpen) keys = 0;
+}
+const MENU_KEYS = {
+  ArrowUp: 1, ArrowDown: 2, ArrowLeft: 3, ArrowRight: 4, Enter: 5, NumpadEnter: 5, KeyX: 5, Escape: 6, KeyZ: 6, Backspace: 6,
 };
-const settings = { ...DEFAULTS };
-try {
-  Object.assign(settings, JSON.parse(localStorage.getItem('warioland3.settings') || '{}'));
-} catch (_) { /* the defaults */ }
-// The bar's earlier fast-forward switch.
-if (localStorage.getItem('warioland3.fast_forward') === 'off') settings.fast_forward = false;
-const saveSettings = () => localStorage.setItem('warioland3.settings', JSON.stringify(settings));
-const ffButton = document.getElementById('ff');
-const dialog = document.getElementById('settings');
-const form = dialog.querySelector('form');
+function toggleFull() {
+  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
+}
+// What the page itself does of the settings: full screen, the frames a second.
 function applySettings() {
-  ffButton.textContent = `Fast forward: ${settings.fast_forward ? 'on' : 'off'}`;
-  if (rt.wl3_set_colors) rt.wl3_set_colors(settings.colors === 'lcd' ? 1 : 0);
-  fpsBox.hidden = !settings.show_fps;
-  fitScreen();
+  const full = setting(4) === 1;
+  if (full !== !!document.fullscreenElement) toggleFull();
+  document.getElementById('fps').hidden = setting(0) !== 1;
 }
-// show_fps: the game's frames run, counted over half a second.
-const fpsBox = document.getElementById('fps');
-let fpsFrames = 0;
-let fpsSince = performance.now();
-function countFps(runs) {
-  fpsFrames += runs;
-  const now = performance.now();
-  if (now - fpsSince >= 500) {
-    fpsBox.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} FPS`;
-    fpsFrames = 0;
-    fpsSince = now;
-  }
-}
-function showSettings() {
-  for (const el of form.elements) {
-    if (!el.name) continue;
-    if (el.type === 'checkbox') el.checked = !!settings[el.name]; else el.value = String(settings[el.name]);
-  }
-}
-form.addEventListener('input', () => {
-  for (const el of form.elements) {
-    if (!el.name) continue;
-    if (el.type === 'checkbox') settings[el.name] = el.checked;
-    else if (el.type === 'range') settings[el.name] = Number(el.value);
-    else settings[el.name] = el.value;
-  }
-  saveSettings();
-  applySettings();
-});
-function toggleSettings() {
-  if (dialog.open) { dialog.close(); return; }
-  showSettings();
-  keys = 0;
-  dialog.showModal();
-}
-document.getElementById('settings-open').onclick = toggleSettings;
-ffButton.addEventListener('click', () => {
-  settings.fast_forward = !settings.fast_forward;
-  saveSettings();
-  applySettings();
-});
-// Whole pixels: the picture in the largest whole multiple that fits.
-function fitScreen() {
-  const el = document.getElementById('screen');
-  if (!settings.integer_scale) { el.style.width = ''; return; }
-  const k = Math.max(1, Math.floor(Math.min(innerWidth / 160, innerHeight / 144)));
-  el.style.width = `${160 * k}px`;
-}
-addEventListener('resize', fitScreen);
+document.addEventListener('fullscreenchange', () => rt.wl3_set_fullscreen(document.fullscreenElement ? 1 : 0));
+document.getElementById('settings-open').onclick = () => menu(0);
+document.getElementById('full').onclick = toggleFull;
+document.getElementById('back').onclick = () => { location.href = 'index.html'; };
 
 addEventListener('keydown', (e) => {
-  if (e.code === 'F1') { toggleSettings(); e.preventDefault(); return; }
-  if (dialog.open) return;
+  if (e.code === 'F1') { menu(0); e.preventDefault(); return; }
+  if (menuOpen) {
+    if (MENU_KEYS[e.code]) { menu(MENU_KEYS[e.code]); e.preventDefault(); }
+    return;
+  }
   if (KEYS[e.code]) { keys |= BITS[KEYS[e.code]]; e.preventDefault(); }
   if (e.code === 'Tab') { fast = true; e.preventDefault(); }
   if (e.code === 'F11') { toggleFull(); e.preventDefault(); }
@@ -157,14 +178,17 @@ addEventListener('keyup', (e) => {
 });
 addEventListener('blur', () => { keys = 0; fast = false; });
 
+// Gamepads (the standard mapping): as the window's, A by position or by label; Back and Start
+// together open the menu, which the d-pad, A and B work.
 function gamepads() {
   let b = 0;
+  let menuCombo = false;
+  const labels = setting(6) === 1;
   for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
     if (!p || p.mapping !== 'standard') continue;
     const on = (i) => p.buttons[i] && p.buttons[i].pressed;
-    // By position, as on the Game Boy: A is the right face button, B the bottom one.
-    if (on(1)) b |= BITS.a;
-    if (on(0) || on(2)) b |= BITS.b;
+    if (on(labels ? 0 : 1)) b |= BITS.a;
+    if (on(labels ? 1 : 0) || on(2)) b |= BITS.b;
     if (on(9)) b |= BITS.start;
     if (on(8)) b |= BITS.select;
     if (on(12) || p.axes[1] < -0.5) b |= BITS.up;
@@ -172,15 +196,18 @@ function gamepads() {
     if (on(14) || p.axes[0] < -0.5) b |= BITS.left;
     if (on(15) || p.axes[0] > 0.5) b |= BITS.right;
     if (on(7)) fast = true;
+    if (on(8) && on(9)) menuCombo = true;
   }
-  return b;
+  return [b, menuCombo];
 }
 
-// Touch: rc_platform::touch's layout, drawn on the overlay once a finger touches the screen.
+// Touch: rc_platform::touch's layout (the pad, A, B, Select, Start, the menu's button in the top
+// right corner), drawn on the overlay once a finger touches the screen.
 const overlay = document.getElementById('overlay');
 const octx = overlay.getContext('2d');
 const fingers = new Map();
 let touchSeen = false;
+const MENU_BUTTON = 256;
 function layout() {
   const w = overlay.width;
   const h = overlay.height;
@@ -191,6 +218,7 @@ function layout() {
     { x: w - 3 * u, y: h - 1.8 * u, r: 0.75 * u, bit: BITS.b },
     { x: w / 2 - u, y: h - 0.6 * u, r: 0.45 * u, bit: BITS.select },
     { x: w / 2 + u, y: h - 0.6 * u, r: 0.45 * u, bit: BITS.start },
+    { x: w - 1.2 * u, y: 1.2 * u, r: 0.5 * u, bit: MENU_BUTTON },
   ];
 }
 function press(x, y) {
@@ -214,14 +242,15 @@ function press(x, y) {
   }
   return 0;
 }
-const touchButtons = () => (settings.touch === 'off'
+const touchShown = () => setting(3) === 1 || (setting(3) === 0 && touchSeen);
+const touchButtons = () => (setting(3) === 2
   ? 0 : [...fingers.values()].reduce((b, [x, y]) => b | press(x, y), 0));
 function onTouch(e) {
   touchSeen = true;
   const k = devicePixelRatio;
   fingers.clear();
   for (const t of e.touches) fingers.set(t.identifier, [t.clientX * k, t.clientY * k]);
-  if (!dialog.open) e.preventDefault();
+  if (e.target.tagName !== 'BUTTON') e.preventDefault();
 }
 for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
   addEventListener(ev, onTouch, { passive: false });
@@ -229,16 +258,19 @@ for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
 function drawTouch(pressed) {
   overlay.width = innerWidth * devicePixelRatio;
   overlay.height = innerHeight * devicePixelRatio;
-  overlay.style.width = `${innerWidth}px`;
-  overlay.style.height = `${innerHeight}px`;
   octx.clearRect(0, 0, overlay.width, overlay.height);
-  if (settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen)) return;
+  if (!touchShown()) return;
   for (const c of layout()) {
     const on = c.pad ? pressed & 15 : pressed & c.bit;
     octx.fillStyle = `rgba(255,255,255,${on ? 0.45 : 0.22})`;
     octx.beginPath();
     octx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
     octx.fill();
+    if (c.bit === MENU_BUTTON) {
+      // Three lines: the menu.
+      octx.fillStyle = 'rgba(255,255,255,0.8)';
+      for (const k of [-1, 0, 1]) octx.fillRect(c.x - c.r * 0.5, c.y + k * c.r * 0.35 - c.r * 0.07, c.r, c.r * 0.14);
+    }
   }
 }
 
@@ -255,20 +287,163 @@ async function startSound() {
 for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, startSound, { once: true });
 document.getElementById('sound').onclick = startSound;
 
-function toggleFull() {
-  if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen();
+// Drawing: WebGL 2, textured rectangles and the atlas's quads in the page's pixels.
+const canvas = document.getElementById('screen');
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true });
+if (!gl) {
+  message('This browser has no WebGL 2.');
+  throw new Error('webgl2');
 }
-document.getElementById('full').onclick = toggleFull;
-document.getElementById('back').onclick = () => { location.href = 'index.html'; };
+function shader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, shader(gl.VERTEX_SHADER, `#version 300 es
+in vec2 pos; in vec2 uv; uniform vec2 size; out vec2 t;
+void main() { t = uv; gl_Position = vec4(pos / size * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0); }`));
+gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `#version 300 es
+precision mediump float; in vec2 t; uniform sampler2D tex; out vec4 c;
+void main() { c = texture(tex, t); }`));
+gl.linkProgram(prog);
+gl.useProgram(prog);
+const uSize = gl.getUniformLocation(prog, 'size');
+const vbo = gl.createBuffer();
+const ibo = gl.createBuffer();
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+for (const [name, at] of [['pos', 0], ['uv', 8]]) {
+  const l = gl.getAttribLocation(prog, name);
+  gl.enableVertexAttribArray(l);
+  gl.vertexAttribPointer(l, 2, gl.FLOAT, false, 16, at);
+}
+gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+function texture(w, h) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST],
+    [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  return t;
+}
+const atlasInfo = rt.wl3_atlas_size();
+const ATLAS = atlasInfo >>> 16;
+const SLOT = atlasInfo & 0xffff;
+const atlasTex = texture(ATLAS, ATLAS);
+const menuTex = texture(160, 144);
+let baseTex = null;
+let baseSize = [0, 0];
+let indexCount = 0;
+function quadIndices(n) {
+  if (n <= indexCount) return;
+  indexCount = Math.max(n, indexCount * 2, 1024);
+  const idx = new Uint32Array(indexCount * 6);
+  for (let q = 0; q < indexCount; q++) idx.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+}
+// A rectangle of `tex`: the part (u0, v0)–(u1, v1) at (x, y, w, h).
+function rect(tex, [x, y, w, h], [u0, v0, u1, v1]) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  quadIndices(1);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    x, y, u0, v0, x + w, y, u1, v0, x + w, y + h, u1, v1, x, y + h, u0, v1]), gl.STREAM_DRAW);
+  gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0);
+}
+let lastScene = null;
+function draw(t) {
+  const W = Math.round(innerWidth * devicePixelRatio);
+  const H = Math.round(innerHeight * devicePixelRatio);
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  rt.wl3_display(W / H, refresh);
+  const n = rt.wl3_present(t, W, H);
+  const sc = new Float32Array(rt.memory.buffer, rt.wl3_scene(), n).slice();
+  lastScene = sc;
+  const [bw, bh] = [sc[0], sc[1]];
+  gl.viewport(0, 0, W, H);
+  gl.uniform2f(uSize, W, H);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.disable(gl.BLEND);
+  if (sc[10]) {
+    if (!baseTex || baseSize[0] !== bw || baseSize[1] !== bh) {
+      if (baseTex) gl.deleteTexture(baseTex);
+      baseTex = texture(bw, bh);
+      baseSize = [bw, bh];
+    }
+    gl.bindTexture(gl.TEXTURE_2D, baseTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array(rt.memory.buffer, rt.wl3_base(), bw * bh * 4));
+    const [sx, sy, sw, sh] = [sc[2], sc[3], sc[4], sc[5]];
+    rect(baseTex, [sc[6], sc[7], sc[8], sc[9]], [sx / bw, sy / bh, (sx + sw) / bw, (sy + sh) / bh]);
+  }
+  const quads = sc[15];
+  const uploads = sc[16];
+  if (uploads) {
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    const p = rt.wl3_uploads();
+    const size = 4 + SLOT * SLOT * 4;
+    for (let i = 0; i < uploads; i++) {
+      const slot = new DataView(rt.memory.buffer, p + i * size, 4).getUint32(0, true);
+      const sx = (slot % (ATLAS / SLOT)) * SLOT;
+      const sy = Math.floor(slot / (ATLAS / SLOT)) * SLOT;
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, sx, sy, SLOT, SLOT, gl.RGBA, gl.UNSIGNED_BYTE,
+        new Uint8Array(rt.memory.buffer, p + i * size + 4, SLOT * SLOT * 4));
+    }
+  }
+  if (quads) {
+    gl.enable(gl.BLEND);
+    gl.enable(gl.SCISSOR_TEST);
+    const [cx, cy, cw, ch] = [sc[11], sc[12], sc[13], sc[14]];
+    gl.scissor(Math.round(cx), Math.round(H - cy - ch), Math.round(cw), Math.round(ch));
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    quadIndices(quads);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(rt.memory.buffer, rt.wl3_corners(), quads * 16), gl.STREAM_DRAW);
+    gl.drawElements(gl.TRIANGLES, quads * 6, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.SCISSOR_TEST);
+  }
+  if (sc[17]) {
+    gl.enable(gl.BLEND);
+    gl.bindTexture(gl.TEXTURE_2D, menuTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 160, 144, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array(rt.memory.buffer, rt.wl3_menu_pixels(), 160 * 144 * 4));
+    rect(menuTex, [sc[18], sc[19], sc[20], sc[21]], [0, 0, 1, 1]);
+  }
+}
 
-// The loop.
-const screen = document.getElementById('screen').getContext('2d');
-const image = screen.createImageData(160, 144);
-const previous = new Uint8Array(160 * 144 * 4);
-const blended = new Uint8Array(160 * 144 * 4);
-applySettings();
-let last = performance.now();
-let owed = 0;
+// The display's refresh rate, from the animation frames (for smoothing between frames).
+let refresh = 60;
+const gaps = [];
+function measure(dt) {
+  gaps.push(dt);
+  if (gaps.length > 60) gaps.shift();
+  if (gaps.length >= 30) {
+    const sorted = [...gaps].sort((a, b) => a - b);
+    refresh = 1000 / sorted[gaps.length >> 1];
+  }
+}
+
+// The game's frames a second (show_fps), counted over half a second.
+const fpsBox = document.getElementById('fps');
+let fpsFrames = 0;
+let fpsSince = performance.now();
+function countFps(runs) {
+  fpsFrames += runs;
+  const now = performance.now();
+  if (now - fpsSince >= 500) {
+    fpsBox.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} FPS`;
+    fpsFrames = 0;
+    fpsSince = now;
+  }
+}
+
 // Saving: one write at a time; a save asked for meanwhile follows it.
 let saving = false;
 let again = false;
@@ -288,68 +463,80 @@ function keep() {
     }
   });
 }
+
+// The loop.
+applySettings();
+let last = performance.now();
+let owed = 0;
 let lastTouched = 0;
+let lastPad = 0;
+let lastCombo = false;
+// Edges of buttons as menu commands (the pad's d-pad, A and B).
+function menuEdges(now, before) {
+  const edge = now & ~before;
+  for (const [bit, cmd] of [[BITS.up, 1], [BITS.down, 2], [BITS.left, 3], [BITS.right, 4], [BITS.a, 5], [BITS.b, 6]]) {
+    if (edge & bit) menu(cmd);
+  }
+}
 function frame(now) {
+  measure(now - last);
   owed += now - last;
   last = now;
   if (owed > 250) owed = FRAME_MS; // the tab was away: carry on, not catch up
-  const pad = gamepads();
+  const [pad, combo] = gamepads();
   const touched = touchButtons();
-  const pressed = keys | pad | touched;
-  // Start and Select together on the on-screen pad open the settings (as F1 and the window's pad).
+  // Start and Select together on the on-screen pad, the menu's button, Back and Start on a
+  // gamepad: the menu (as the window's).
   const both = BITS.start | BITS.select;
-  if ((touched & both) === both && (touched & ~lastTouched & both) && !dialog.open) showSettings();
+  const touchCombo = (touched & both) === both && (touched & ~lastTouched & both);
+  const tapped = (touched & MENU_BUTTON) && !(lastTouched & MENU_BUTTON);
+  if (touchCombo || tapped || (combo && !lastCombo)) menu(0);
+  else if (menuOpen) {
+    menuEdges(pad & ~both, lastPad & ~both);
+    menuEdges(touched & ~both & ~MENU_BUTTON, lastTouched & ~both & ~MENU_BUTTON);
+  }
   lastTouched = touched;
-  if (!settings.fast_forward) fast = false;
-  if (dialog.open) {
-    // The game waits while the settings are open (and the count of frames starts again).
+  lastPad = pad;
+  lastCombo = combo;
+  const pressed = (keys | pad | touched) & 0xff;
+  if (setting(1) !== 1) fast = false;
+  if (menuOpen) {
+    // The game waits while the menu is open (and the count of frames starts again).
     owed = 0;
     fpsFrames = 0;
     fpsSince = performance.now();
-    requestAnimationFrame(frame);
-    return;
-  }
-  let runs = fast ? 8 : 0;
-  while (!fast && owed >= FRAME_MS && runs < 3) {
-    owed -= FRAME_MS;
-    runs++;
-  }
-  countFps(runs);
-  for (let i = 0; i < runs; i++) {
-    rt.wl3_frame(pressed);
-    if (sound && !fast) {
-      const n = rt.wl3_audio_len();
-      if (n > 0) {
-        const p = rt.wl3_audio();
-        const s = new Int16Array(rt.memory.buffer, p, n);
-        const f = new Float32Array(n);
-        const v = settings.volume / 100 / 32768;
-        for (let j = 0; j < n; j++) f[j] = s[j] * v;
-        sound.port.postMessage(f, [f.buffer]);
-      }
+  } else {
+    let runs = fast ? 8 : 0;
+    while (!fast && owed >= FRAME_MS && runs < 3) {
+      owed -= FRAME_MS;
+      runs++;
     }
-    rt.wl3_audio_clear();
-  }
-  if (runs > 0) {
-    const pic = rt.wl3_picture();
-    const now = new Uint8Array(rt.memory.buffer, pic, 160 * 144 * 4);
-    if (settings.frame_blend) {
-      // Each picture with the one before, half and half (as the window's frame_blend).
-      for (let j = 0; j < now.length; j++) {
-        const x = now[j];
-        blended[j] = (x + previous[j]) >> 1;
-        previous[j] = x;
+    countFps(runs);
+    for (let i = 0; i < runs; i++) {
+      rt.wl3_frame(pressed, fast ? 1 : 0);
+      if (sound && !fast) {
+        const n = rt.wl3_audio_len();
+        if (n > 0) {
+          const p = rt.wl3_audio();
+          const s = new Int16Array(rt.memory.buffer, p, n);
+          const f = new Float32Array(n);
+          const v = setting(2) / 100 / 32768;
+          for (let j = 0; j < n; j++) f[j] = s[j] * v;
+          sound.port.postMessage(f, [f.buffer]);
+        }
       }
-      image.data.set(blended);
-    } else {
-      previous.set(now);
-      image.data.set(now);
+      rt.wl3_audio_clear();
     }
-    screen.putImageData(image, 0, 0);
     if (rt.wl3_sram_dirty()) keep();
   }
-  drawTouch(pressed);
+  // Between the frame before and this one (smoothing on fast displays).
+  draw(Math.min(1, owed / FRAME_MS));
+  drawTouch(pressed | (touched & MENU_BUTTON));
   requestAnimationFrame(frame);
 }
+// For tests: whether the menu is open, the settings' text.
+window.__player = {
+  menuOpen: () => menuOpen, settings: () => textOut(rt.wl3_settings_text()), setting, scene: () => [...lastScene],
+};
 setTimeout(() => message(''), 6000);
 requestAnimationFrame(frame);

@@ -100,11 +100,15 @@ const stored = () => jsAsync(`const done = arguments[0];
   (async () => {
     const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3', { create: true });
     const out = {};
-    for await (const [n, h] of d.entries()) out[n] = (await h.getFile()).size;
+    for await (const [n, h] of d.entries()) if (h.kind === 'file') out[n] = (await h.getFile()).size;
     done(out);
   })().catch((e) => done(String(e)));`);
-const colours = () => js(`const d = document.getElementById('screen').getContext('2d').getImageData(0, 0, 160, 144).data;
-  const n = new Set(); for (let i = 0; i < d.length; i += 4) n.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return n.size;`);
+// The colours the picture shows (the WebGL canvas, read through a 2D one).
+const colours = () => js(`const c = document.getElementById('screen');
+  const d = document.createElement('canvas'); d.width = c.width; d.height = c.height;
+  const x = d.getContext('2d'); x.drawImage(c, 0, 0);
+  const p = x.getImageData(0, 0, d.width, d.height).data;
+  const n = new Set(); for (let i = 0; i < p.length; i += 16) n.add(p[i] << 16 | p[i + 1] << 8 | p[i + 2]); return n.size;`);
 
 try {
   // The converter page.
@@ -155,38 +159,82 @@ try {
   check(!!(await until(async () => (await colours()) > 4, 20)), 'after a reload the game runs again');
   check(JSON.stringify(await progress()) === JSON.stringify(saved), 'the save is still there');
 
-  // The settings: from the bar's button and F1; the game waits; the colours change; remembered.
-  const pictureHash = () => js(`const d = document.getElementById('screen').getContext('2d')
-    .getImageData(0, 0, 160, 144).data; let h = 0; for (let i = 0; i < d.length; i++) h = (h * 31 + d[i]) | 0;
-    return h;`);
+  // The settings: the window's menu, from the bar's button and F1, worked with the keys.
+  const key = (k) => wd('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'kb', actions: [
+    { type: 'keyDown', value: k }, { type: 'keyUp', value: k }, { type: 'pause', duration: 60 }] }] });
+  const K = { up: '\uE013', down: '\uE015', left: '\uE012', right: '\uE014', enter: '\uE006', f1: '\uE031' };
+  const menuOpen = () => js('return window.__player.menuOpen()');
+  const settingsText = () => js('return window.__player.settings()');
+  const scene = () => js('return window.__player.scene()');
+  // A line of the browser's menu, by its place (shell.rs ITEMS), from the first.
+  const LINE = { colours: 2, tiles: 7, view: 9, fps: 14 };
+  async function change(line, presses = 1) {
+    await key(K.f1);
+    for (let i = 0; i < line; i++) await key(K.down);
+    for (let i = 0; i < presses; i++) await key(K.right);
+    await key(K.f1);
+  }
   await js("document.getElementById('settings-open').click()");
-  check(await js("return document.getElementById('settings').open"), 'the settings open from the bar');
-  const still = await pictureHash();
-  await new Promise((r) => setTimeout(r, 600));
-  check((await pictureHash()) === still, 'the game waits while they are open');
-  const rawColours = await js(`const d = document.getElementById('screen').getContext('2d')
-    .getImageData(0, 0, 160, 144).data; return [d[0], d[1], d[2]].join(',');`);
-  await js(`const s = document.querySelector('#settings select[name=colors]'); s.value = 'lcd';
-    s.dispatchEvent(new Event('input', { bubbles: true }));`);
-  await shot('web-settings.png');
-  await wd('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'kb', actions: [
-    { type: 'keyDown', value: '\uE031' }, { type: 'keyUp', value: '\uE031' }] }] });
-  check(!(await js("return document.getElementById('settings').open")), 'F1 closes them');
-  const lcd = await until(async () => (await js(`const d = document.getElementById('screen').getContext('2d')
-    .getImageData(0, 0, 160, 144).data; return [d[0], d[1], d[2]].join(',');`)) !== rawColours, 10);
-  check(!!lcd, 'the LCD colours change the picture');
-  await js(`const c = document.querySelector('#settings input[name=show_fps]'); c.checked = true;
-    c.dispatchEvent(new Event('input', { bubbles: true }));`);
+  check(await until(menuOpen, 5), 'the menu opens from the bar');
+  // Once a picture with the menu is drawn.
+  await sleep(300);
+  const still = await colours();
+  await sleep(600);
+  check(await menuOpen() && (await colours()) === still, 'the game waits while it is open');
+  await key(K.f1);
+  check(!(await menuOpen()), 'F1 closes it');
+  await change(LINE.colours);
+  check((await settingsText()).includes('colors = lcd'), 'the menu changes the colours (LCD)');
+  await change(LINE.fps);
   const shownFps = await until(async () => {
     const t = await js("const f = document.getElementById('fps'); return f.hidden ? '' : f.textContent");
     return /^\d+ FPS$/.test(t) && Number(t.split(' ')[0]) > 30 && t;
   }, 10);
   check(!!shownFps, `the frames a second shown (${shownFps})`);
+  await change(LINE.view);
+  const wide = await until(async () => {
+    const sc = await scene();
+    return Math.abs(sc[8] / sc[9] - 16 / 9) < 0.02 && sc;
+  }, 10);
+  check(!!wide, `the view 16:9 (${wide && `${Math.round(wide[8])} × ${Math.round(wide[9])}`})`);
+  await change(LINE.tiles, 2);
+  const tiled = await until(async () => {
+    const sc = await scene();
+    return sc[15] > 0 && sc;
+  }, 10);
+  check(!!tiled, `the tiles smoothed as textures (${tiled && tiled[15]} quads)`);
+  await shot('web-wide-smooth.png');
+  // Save and close: the line before the last.
+  await key(K.f1);
+  await key(K.up);
+  await key(K.up);
+  await key(K.enter);
+  check(!(await menuOpen()), 'SAVE AND CLOSE closes it');
   await go(`${base}/play.html`);
+  await watchErrors();
   await until(async () => (await colours()) > 4, 20);
-  const kept = await js(`return JSON.parse(localStorage.getItem('warioland3.settings') || '{}').colors`);
-  check(kept === 'lcd', `the settings are remembered (${kept})`);
-  await js("localStorage.removeItem('warioland3.settings')");
+  const kept = await settingsText();
+  check(kept.includes('colors = lcd') && kept.includes('view = 16:9'), 'the settings are remembered');
+  const e2 = await errors();
+  check(e2.length === 0, `no errors with the settings ${e2.length ? JSON.stringify(e2) : ''}`);
+  // A pack in the browser's storage (as "Add pack" keeps one): listed in the menu, chosen there.
+  await jsAsync(`const done = arguments[0];
+    (async () => {
+      const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3');
+      const p = await (await d.getDirectoryHandle('packs', { create: true })).getDirectoryHandle('test', { create: true });
+      const w = await (await p.getFileHandle('glyphs.txt', { create: true })).createWritable();
+      await w.write('# none\\n'); await w.close();
+      done(true);
+    })().catch((e) => done(String(e)));`);
+  await go(`${base}/play.html`);
+  await watchErrors();
+  await until(async () => (await colours()) > 4, 20);
+  await change(LINE.tiles + 1);
+  const chosen = await settingsText();
+  check(chosen.includes('pack = test'), 'a pack in the storage is chosen in the menu');
+  const e3 = await errors();
+  check(e3.length === 0, `no errors with the pack ${e3.length ? JSON.stringify(e3) : ''}`);
+  await js("localStorage.removeItem('warioland3.cfg')");
   await go(`${base}/index.html`);
   const again = await until(() => js("return [...document.querySelectorAll('#systems button')].some((b) => b.textContent.startsWith('Continue'))"), 10);
   check(!!again, 'the converter page offers the stored game');

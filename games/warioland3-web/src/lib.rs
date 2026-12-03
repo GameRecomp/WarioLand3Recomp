@@ -36,6 +36,12 @@ impl Battery for PageBattery {
 }
 use std::cell::RefCell;
 
+mod shell;
+/// Wario Land 3's surroundings for the wider view, the window's own (games/warioland3).
+#[allow(dead_code)]
+#[path = "../../warioland3/src/wide.rs"]
+mod wide;
+
 thread_local! {
     static MACHINE: RefCell<Option<Machine>> = const { RefCell::new(None) };
     /// The save's `extra` (kept as found, with when, how often and how long) and the JSON last
@@ -48,8 +54,8 @@ thread_local! {
 #[derive(Default)]
 struct Io {
     buttons: u8,
+    fast_forward: bool,
     audio: Vec<i16>,
-    rgba: Vec<u8>,
 }
 
 struct WebHost;
@@ -57,15 +63,32 @@ struct WebHost;
 impl Host for WebHost {
     fn frame(
         &mut self,
-        _p: &Picture,
-        _t: Option<&rc_runtime::hw::tiles::TileFrame>,
-        _w: Option<&rc_runtime::hw::wide::Wide>,
+        p: &Picture,
+        t: Option<&rc_runtime::hw::tiles::TileFrame>,
+        w: Option<&rc_runtime::hw::wide::Wide>,
     ) -> Input {
-        let buttons = IO.with(|io| io.borrow().buttons);
+        shell::frame(p, t, w);
+        let (buttons, fast_forward) = IO.with(|io| {
+            let io = io.borrow();
+            (io.buttons, io.fast_forward)
+        });
         Input {
             buttons,
+            fast_forward,
             ..Input::default()
         }
+    }
+
+    fn view(&self) -> Option<(usize, usize)> {
+        shell::view()
+    }
+
+    fn wants_objects(&self) -> bool {
+        shell::wants_objects()
+    }
+
+    fn wide_objects(&self) -> bool {
+        shell::wide_objects()
     }
 
     fn audio(&mut self, samples: &[i16]) {
@@ -127,7 +150,9 @@ pub extern "C" fn wl3_init(
     } else if !sram.is_empty() {
         m.bus.load_sram(sram);
     }
+    m.surroundings = Some(Box::new(wide::Levels::default()));
     MACHINE.with(|cell| *cell.borrow_mut() = Some(m));
+    shell::machine_changed();
     0
 }
 
@@ -148,10 +173,15 @@ pub extern "C" fn wl3_register(entries: *const u8, count: usize, table_base: u32
     rc_runtime::lifted::register_wasm(&list, table_base);
 }
 
-/// Runs one frame with `buttons` held; the frames so far.
+/// Runs one frame with `buttons` held (`fast`: fast forward, no smoothing between frames); the
+/// frames so far.
 #[no_mangle]
-pub extern "C" fn wl3_frame(buttons: u32) -> u32 {
-    IO.with(|io| io.borrow_mut().buttons = buttons as u8);
+pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
+    IO.with(|io| {
+        let mut io = io.borrow_mut();
+        io.buttons = buttons as u8;
+        io.fast_forward = fast != 0;
+    });
     MACHINE.with(|cell| {
         let mut cell = cell.borrow_mut();
         let Some(m) = cell.as_mut() else { return 0 };
@@ -161,26 +191,6 @@ pub extern "C" fn wl3_frame(buttons: u32) -> u32 {
             m.run_interpreted_for(1);
         }
         m.frames as u32
-    })
-}
-
-/// The picture as RGBA, 160 × 144 × 4 bytes.
-#[no_mangle]
-pub extern "C" fn wl3_picture() -> *const u8 {
-    MACHINE.with(|cell| {
-        let cell = cell.borrow();
-        let Some(m) = cell.as_ref() else {
-            return std::ptr::null();
-        };
-        IO.with(|io| {
-            let mut io = io.borrow_mut();
-            io.rgba.clear();
-            for &p in m.bus.ppu.picture.iter() {
-                io.rgba
-                    .extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, 255]);
-            }
-            io.rgba.as_ptr()
-        })
     })
 }
 
@@ -248,19 +258,4 @@ pub extern "C" fn wl3_save_json_len() -> usize {
 #[no_mangle]
 pub extern "C" fn wl3_sram_dirty() -> u32 {
     u32::from(SAVED.swap(false, Ordering::Relaxed))
-}
-
-/// The colours: 0 as the game stores them, 1 closer to the Color Game Boy's screen (the
-/// settings' `colors = raw | lcd`).
-#[no_mangle]
-pub extern "C" fn wl3_set_colors(lcd: u32) {
-    MACHINE.with(|cell| {
-        if let Some(m) = cell.borrow_mut().as_mut() {
-            m.bus.ppu.set_colors(if lcd != 0 {
-                rc_runtime::hw::color::Colors::Lcd
-            } else {
-                rc_runtime::hw::color::Colors::Raw
-            });
-        }
-    });
 }

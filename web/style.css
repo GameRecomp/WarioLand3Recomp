@@ -18,15 +18,9 @@ code { background: #0003; padding: 1px 4px; border-radius: 4px; }
 
 /* The player */
 body.play { background: #000; overflow: hidden; height: 100vh; display: flex; align-items: center; justify-content: center; }
-#screen { image-rendering: pixelated; image-rendering: crisp-edges; width: min(100vw, calc(100vh * 160 / 144)); height: auto; aspect-ratio: 160 / 144; background: #fff; touch-action: none; }
-#overlay { position: fixed; inset: 0; pointer-events: none; }
+#screen { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
+#overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 #bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.6; }
 #bar button { padding: 6px 10px; font-size: 14px; }
 #fps { position: fixed; top: 6px; left: 6px; padding: 2px 6px; background: rgba(16, 16, 32, 0.7); color: #f0f0f0; font: 14px monospace; pointer-events: none; }
 #message { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #ccc; font-size: 14px; pointer-events: none; }
-#settings { background: var(--panel); color: var(--text); border: 0; border-radius: 12px; padding: 16px 20px; max-width: 440px; }
-#settings::backdrop { background: #0008; }
-#settings h2 { margin: 0 0 4px; font-size: 1.1rem; }
-#settings label { display: block; margin: 10px 0; }
-#settings select, #settings input[type=range] { display: block; width: 100%; margin-top: 4px; font: inherit; }
-#settings .buttons { text-align: right; margin-top: 12px; }
