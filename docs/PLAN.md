@@ -28,7 +28,7 @@
 8. **The game's tiles reach the screen as textures** (the maintainer's call, section "Tiles as textures"):
    besides the plain 160×144 picture, the PPU can report for every pixel which tile, row, column and palette
    it came from, and the platform draws the frame from SDL textures of those tiles. So tiles can be replaced
-   by edited ones (texture packs), enlarged by an edge-directed scaler, and the game's pixel font drawn from an
+   by edited ones (texture packs), enlarged by a pixel-art scaler (OmniScale), and the game's pixel font drawn from an
    outline font, at any window size, with raster effects intact. Off by default: the plain picture stays the
    reference.
 
@@ -278,10 +278,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The reference compositor equals the PPU's picture at one texel a pixel: in a unit test (flips, a
       scroll change inside a line, objects) and on the game, every frame of the recorded session through
       the first level (`runtime/tests/tiles.rs`, 18 400 frames)
-- [x] SDL renderer: an atlas texture (64 × 64 slots of 32 pixels), textures made once per tile, the frame
+- [x] SDL renderer: an atlas texture (slots of 8 × the factor, at least 32 a row, up to 4096²), textures made once per tile, the frame
       as indexed quads through `SDL_RenderGeometry`; `tiles = plain` gives the window the same pixels as
       the plain picture (compared on a window capture, `RC_WINDOW_SHOT`)
-- [x] `tiles = smooth`: the edge-directed 4× scaler with sharpening, taken over from TechnoMageRecomp (MIT)
+- [x] `tiles = smooth`: OmniScale (ported from SameBoy, Expat licence; `platform/src/omniscale.rs`) at the
+      factor the picture is shown at (a screen pixel's size, rounded up, 2 to 16: on a 4K display 15), so
+      nothing is enlarged after; the textures and the atlas follow the window's size. Replaced the first
+      scaler (an xBR-like 4× with sharpening from TechnoMageRecomp), which looked pixelated on 4K
 - [x] Packs: `packs/<name>/<shape>_<colours>.png` or `<shape>.png` (square, a multiple of 8, with alpha);
       `dump_tiles` writes every new tile for making them; checked end to end
 - [x] Outline font: `font.ttf` and `glyphs.txt` (`<shape> = <character>`) in a pack draw text tiles as
@@ -293,11 +296,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with
       a CJK font, the language set with the save editor). Kanji are left out: the game loads them per
       text, so no sheet holds them all
-- [x] Seams: whole tiles are smoothed with four texels of their surroundings in their layer (exactly the
-      whole picture smoothed at once, a test holds it), cached by tile and surroundings; only the rows
-      the middle needs, a flat patch at once, many at once on threads; the atlas gives up only slots the
-      last two frames did not draw. About 0.6 ms a frame on average over the recorded session, at
-      most 15–20 ms on a frame where the whole screen is new (`runtime/tests/tiles.rs`, `smoothing_cost`)
+- [x] Seams: whole tiles are smoothed with two texels of their surroundings in their layer (exactly the
+      whole picture smoothed at once, a test holds it), cached by tile and surroundings; a quarter's case
+      decided once, not per pixel; many at once on threads; the atlas gives up only slots the last two
+      frames did not draw. At 15× (4K) about 0.85 ms a frame on average over the recorded session, at
+      most 27 ms on a frame where the whole screen is new; at 8× 0.6 ms and 16 ms
+      (`runtime/tests/tiles.rs`, `smoothing_cost`, `RC_SMOOTH_FACTOR`). The browser smooths on one
+      thread and stops at 8×
 
 ### M6c – Wider views
 
@@ -491,7 +496,7 @@ screen without raster effects is about 20×18 background quads plus the objects.
 tile's texture rather than copying its 8 pixels, the texture behind it can be anything of the same aspect:
 
 - **edited tiles** from a texture pack (a PNG per tile hash, larger than 8×8 if wanted, with alpha),
-- **enlarged tiles** from an edge-directed scaler, computed once per tile and its surroundings (so smoothed
+- **enlarged tiles** from OmniScale at the size they are shown at, computed once per tile and its surroundings (so smoothed
   edges run on across tile borders),
 - **text** drawn from an outline font: a pack's `glyphs.txt` maps tile shapes to characters, and those quads
   take their glyph from the pack's TrueType font.
@@ -568,3 +573,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. Version 2 (2026-12-03): every byte by name, the level too (Wario, the camera, each object slot, the map by rows of blocks); bytes whose meaning is open in named `open` places by address, not in `raw`; version 1 is not read (not needed, the maintainer). |
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |
+| 2026-12-03 | **OmniScale for smoothing** (the maintainer's call: the 4× scaler looked pixelated on 4K): SameBoy's OmniScale, ported to Rust (Expat licence, its notice in the source and the README; xBRZ stays out, GPL-3). It draws any factor, so textures are made at the size the picture is shown at and the GPU enlarges nothing; the cost (about 0.85 ms a frame at 4K, more on a new screen) is the CPU's, on threads. Our own changes: the decisions once per quarter of a texel, transparency as a difference and premultiplied blends for objects, the picture's edge repeated. |

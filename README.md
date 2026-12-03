@@ -28,7 +28,7 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 the same pictures as the runtime's own interpreter, frame for frame, through the intro, the first level and
 the game's attract demo so far. The hardware around it passes Blargg's CPU and timing tests, `cgb-acid2` and
 61 of mooneye's 67 tests for the Color Game Boy. The SDL3 window has sound, gamepads, touch, saving, colour
-correction, the tiles as textures (packs, seamless smoothing, outline fonts), widescreen (16:9, 21:9) and
+correction, the tiles as textures (packs, smoothing by OmniScale at the screen's resolution, outline fonts), widescreen (16:9, 21:9) and
 zoom-out with the level drawn around the original picture, and smoothed scrolling on displays faster than
 60 Hz. The converter makes packages for every system from your dump; the browser page plays it in the
 browser (tested in Firefox). Not yet played through; the packages for Windows and Android, the
@@ -87,3 +87,6 @@ How it works and how to build it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 ## License
 
 [MIT](LICENSE) applies to the code in this repository. The game is the property of its rights holders.
+
+`tiles = smooth` uses OmniScale, ported from [SameBoy](https://github.com/LIJI32/SameBoy): Copyright (c)
+2015-2026 Lior Halphon, under the Expat (MIT) licence, whose notice is in `platform/src/omniscale.rs`.

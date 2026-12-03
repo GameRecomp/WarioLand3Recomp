@@ -131,8 +131,8 @@ A small API between the runtime and the host; nothing above it names SDL.
   the first start.
 - **Tiles as textures** (`tiles`, M6b): with the PPU's tile layer on, the window draws the frame from SDL
   textures of the tiles in use (quads through `SDL_RenderGeometry` on an atlas of 64 × 64 slots) instead of
-  the plain picture, so tiles can come from texture packs, the edge-directed scaler (`upscale`; whole tiles
-  smoothed with their surroundings, so without seams) or an outline font (ab_glyph).
+  the plain picture, so tiles can come from texture packs, OmniScale (`omniscale`, from SameBoy, at the
+  factor the picture is shown at; whole tiles smoothed with their surroundings, so without seams) or an outline font (ab_glyph).
 - **Wider views** (M6c): with `view` or `zoom` set the window asks for a wider view and draws it, the tiles
   (when on) over its middle; with `interpolate` it carries an 8-pixel margin and moves the view along the
   camera's step between two frames, a picture each refresh of a display faster than 60 Hz.
@@ -182,7 +182,7 @@ docs/                PLAN, ARCHITECTURE, DEVELOPMENT, TARGETS, RESEARCH
 games/warioland3/    game.toml, seeds.txt, the shell crate, the lifted-code shards
 games/warioland3-web/ the browser player's runtime module
 hw/                  PPU, APU, timer, colours, tile layer, wider view (crate rc-hw)
-platform/            SDL3 window, null backend, settings, tiles, scaler, touch (crate rc-platform)
+platform/            SDL3 window, null backend, settings, tiles, atlas, OmniScale, menu, touch (rc-platform)
 platforms.json       the systems the converter builds for
 recomp/crates/       the recompiler, the converter and the `recomp` CLI
 runtime/             bus (memory map, MBC5, DMA, I/O), clock, machine, interpreter, dispatcher (rc-runtime)

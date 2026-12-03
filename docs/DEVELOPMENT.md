@@ -206,7 +206,8 @@ with WebGL 2.
 
 ## Tiles as textures and packs
 
-`tiles = plain` or `smooth` in the settings draws the picture from its tiles. A pack is a folder in
+`tiles = plain` or `smooth` in the settings draws the picture from its tiles; `smooth` enlarges them with
+OmniScale to the size they are shown at (on a 4K display 15 times; the browser at most 8). A pack is a folder in
 `packs/` in the user directory, named by `pack = <folder>`:
 
 - `<shape>.png`: replaces the tile in every colour; `<shape>_<colours>.png` only in those colours. Square,
@@ -269,5 +270,6 @@ cargo run --release -p warioland3-save -- convert WarioLand3.json emulator.sav  
   (`cargo test -p rc-difftest`), the WebAssembly module (`node tools/difftest-wasm.mjs`).
 - Frame-hash comparisons of whole runs against the interpreter: `tools/compare-runs` (a recorded session),
   the attract demo (above), the browser's module in Node (`tools/play-node.mjs`).
-- `runtime/tests/tiles.rs` `smoothing_cost`: what `tiles = smooth` costs the CPU a frame over a session.
+- `runtime/tests/tiles.rs` `smoothing_cost`: what `tiles = smooth` costs the CPU a frame over a session
+  (`RC_SMOOTH_FACTOR=15`, the default, is a 4K display).
 - The page in Firefox: `node tools/test-web.mjs build/site ROM`.

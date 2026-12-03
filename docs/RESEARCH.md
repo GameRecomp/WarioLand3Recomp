@@ -203,6 +203,8 @@ Other back ends (2026-12-03, without picture hashes unless said): Cranelift's co
 8 900 frames a second with hashes; the WebAssembly module in Node about 6 500 frames a second without
 hashes (the recorded session; Node's own hashing of each picture brings it to about 370).
 
-`tiles = smooth` (tiles smoothed with their surroundings, cached): about 0.6 ms of CPU a frame on average over
-the recorded session, 15 to 20 ms on a frame where the whole screen is new (`smoothing_cost`). The scaler
-over a whole 160 × 144 picture would take 10 ms a frame on one core.
+`tiles = smooth` (tiles smoothed with their surroundings, cached), 16 threads here: with the first scaler (4×)
+about 0.6 ms of CPU a frame on average over the recorded session, 15 to 20 ms on a frame where the whole
+screen is new; with OmniScale (2026-12-03) at 15× (a 4K display) 0.85 ms and at most 27 ms, at 8× 0.6 ms and
+16 ms (`smoothing_cost`, `RC_SMOOTH_FACTOR`). About 99 000 textures are made over the session's 18 400
+frames, five a frame.
