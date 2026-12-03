@@ -13,6 +13,7 @@
 #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
 pub mod sdl;
 
+pub mod atlas;
 pub mod menu;
 pub mod null;
 pub mod png;

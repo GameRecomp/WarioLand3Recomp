@@ -288,10 +288,25 @@ pub enum Mode {
 /// The texture side every tile gets in the atlas.
 pub const SLOT: usize = 32;
 
+/// A pack's files: a folder, or files in memory by name (the browser's, from its storage).
+pub enum Pack {
+    Dir(PathBuf),
+    Files(HashMap<String, Vec<u8>>),
+}
+
+impl Pack {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        match self {
+            Pack::Dir(d) => std::fs::read(d.join(name)).ok(),
+            Pack::Files(f) => f.get(name).cloned(),
+        }
+    }
+}
+
 /// Where tile textures come from: the pack, the outline font, the scaler.
 pub struct Textures {
     mode: Mode,
-    pack: Option<PathBuf>,
+    pack: Option<Pack>,
     glyphs: HashMap<String, char>,
     font: Option<ab_glyph::FontVec>,
     dump: Option<PathBuf>,
@@ -310,10 +325,15 @@ impl Textures {
     /// `pack`: a folder with `<shape>[_<colours>].png` pictures and, optionally, `font.ttf` with
     /// `glyphs.txt` (`<shape> = <character>` lines); `dump`: a folder to write every new tile to.
     pub fn new(mode: Mode, pack: Option<&Path>, dump: Option<&Path>) -> Textures {
+        Textures::with_pack(mode, pack.map(|p| Pack::Dir(p.to_path_buf())), dump)
+    }
+
+    /// As [`Textures::new`], the pack's files from anywhere.
+    pub fn with_pack(mode: Mode, pack: Option<Pack>, dump: Option<&Path>) -> Textures {
         let mut glyphs = HashMap::new();
         let mut font = None;
-        if let Some(p) = pack {
-            if let Ok(text) = std::fs::read_to_string(p.join("glyphs.txt")) {
+        if let Some(p) = &pack {
+            if let Some(text) = p.read("glyphs.txt").and_then(|b| String::from_utf8(b).ok()) {
                 for line in text.lines() {
                     let line = line.split('#').next().unwrap_or("");
                     if let Some((h, c)) = line.split_once('=') {
@@ -329,7 +349,7 @@ impl Textures {
                     }
                 }
             }
-            if let Ok(bytes) = std::fs::read(p.join("font.ttf")) {
+            if let Some(bytes) = p.read("font.ttf") {
                 font = ab_glyph::FontVec::try_from_vec(bytes).ok();
             }
         }
@@ -338,7 +358,7 @@ impl Textures {
         }
         Textures {
             mode,
-            pack: pack.map(Path::to_path_buf),
+            pack,
             glyphs,
             font,
             dump: dump.map(Path::to_path_buf),
@@ -418,7 +438,7 @@ impl Textures {
         }
         if let Some(p) = &self.pack {
             for name in [format!("{shape}_{colors}.png"), format!("{shape}.png")] {
-                if let Some(t) = load_png(&p.join(name)) {
+                if let Some(t) = p.read(&name).and_then(|b| load_png(&b, &name)) {
                     return Some(t);
                 }
             }
@@ -486,19 +506,15 @@ fn nearest(t: &Texture, size: usize) -> Texture {
 }
 
 /// A pack's picture: square, a multiple of 8 a side, as RGBA.
-fn load_png(path: &Path) -> Option<Texture> {
-    let file = std::fs::File::open(path).ok()?;
-    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+fn load_png(bytes: &[u8], name: &str) -> Option<Texture> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
     let (w, h) = (info.width as usize, info.height as usize);
     if w != h || w % 8 != 0 || w == 0 {
-        eprintln!(
-            "{}: packs need square pictures, a multiple of 8 a side",
-            path.display()
-        );
+        eprintln!("{name}: packs need square pictures, a multiple of 8 a side");
         return None;
     }
     let ch = info.color_type.samples();

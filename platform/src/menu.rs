@@ -39,6 +39,7 @@ pub enum Item {
     Gamepad,
     Touch,
     Tiles,
+    Pack,
     View,
     Zoom,
     Interpolate,
@@ -49,7 +50,7 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 18] = [
+pub const ITEMS: [Item; 19] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -60,6 +61,7 @@ pub const ITEMS: [Item; 18] = [
     Item::Gamepad,
     Item::Touch,
     Item::Tiles,
+    Item::Pack,
     Item::View,
     Item::Zoom,
     Item::Interpolate,
@@ -95,9 +97,13 @@ pub enum Outcome {
 /// The menu's state: the line chosen, the settings as changed so far.
 #[derive(Debug, Clone)]
 pub struct Menu {
+    /// Its lines: [`ITEMS`] in the window, fewer where some do not apply (the browser).
+    pub items: &'static [Item],
     pub at: usize,
     /// The first line shown: the menu scrolls when it has more lines than fit.
     pub top: usize,
+    /// The packs to choose from (folders in `packs/`, or the browser's).
+    pub packs: Vec<String>,
     pub settings: Settings,
     /// A change waits for the next start.
     pub restart: bool,
@@ -126,6 +132,7 @@ impl Item {
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
             Item::Tiles => "TILES",
+            Item::Pack => "PACK",
             Item::View => "VIEW",
             Item::Zoom => "ZOOM",
             Item::Interpolate => "SMOOTH SCROLL",
@@ -158,6 +165,8 @@ impl Item {
                 Touch::Off => "OFF".into(),
             },
             Item::Tiles => s.tiles.to_uppercase(),
+            Item::Pack if s.pack.is_empty() => "NONE".into(),
+            Item::Pack => s.pack.to_uppercase(),
             Item::View => s.view.to_uppercase(),
             Item::Zoom => format!("{}%", s.zoom),
             Item::Interpolate => b(s.interpolate),
@@ -235,23 +244,46 @@ impl Item {
                 s.show_fps = !s.show_fps;
                 Effect::Live
             }
-            Item::Save | Item::Close => return None,
+            // The packs there are: [`Menu::press`].
+            Item::Pack | Item::Save | Item::Close => return None,
         })
     }
 }
 
 impl Menu {
     pub fn new(settings: Settings) -> Menu {
+        Menu::with_items(settings, &ITEMS)
+    }
+
+    /// A menu of these lines only.
+    pub fn with_items(settings: Settings, items: &'static [Item]) -> Menu {
         Menu {
+            items,
             at: 0,
             top: 0,
+            packs: Vec::new(),
             settings,
             restart: false,
         }
     }
 
     pub fn press(&mut self, p: Press) -> Outcome {
-        let item = ITEMS[self.at];
+        let item = self.items[self.at];
+        if item == Item::Pack {
+            let step = match p {
+                Press::Left => -1,
+                Press::Right | Press::Confirm => 1,
+                _ => 0,
+            };
+            if step != 0 {
+                // None, then each pack there is.
+                let mut names: Vec<&str> = vec![""];
+                names.extend(self.packs.iter().map(String::as_str));
+                self.settings.pack = cycle_str(&names, &self.settings.pack, step);
+                self.restart = true;
+                return Outcome::Changed(Effect::Restart);
+            }
+        }
         let changed = |m: &mut Menu, step: i32| match item.change(&mut m.settings, step) {
             Some(e) => {
                 m.restart |= e == Effect::Restart;
@@ -261,12 +293,12 @@ impl Menu {
         };
         match p {
             Press::Up => {
-                self.at = (self.at + ITEMS.len() - 1) % ITEMS.len();
+                self.at = (self.at + self.items.len() - 1) % self.items.len();
                 self.top = self.first_line();
                 Outcome::Stay
             }
             Press::Down => {
-                self.at = (self.at + 1) % ITEMS.len();
+                self.at = (self.at + 1) % self.items.len();
                 self.top = self.first_line();
                 Outcome::Stay
             }
@@ -283,7 +315,7 @@ impl Menu {
 
     /// The first line to show: `top`, moved as little as keeps the chosen line in sight.
     pub fn first_line(&self) -> usize {
-        let most = ITEMS.len().saturating_sub(SHOWN);
+        let most = self.items.len().saturating_sub(SHOWN);
         self.top
             .min(self.at)
             .max((self.at + 1).saturating_sub(SHOWN))
@@ -302,7 +334,7 @@ impl Menu {
         let gold = [255, 210, 60, 255];
         text(&mut px, 4, 1, "SETTINGS", gold);
         let top = self.first_line();
-        for (i, item) in ITEMS.iter().enumerate().skip(top).take(SHOWN) {
+        for (i, item) in self.items.iter().enumerate().skip(top).take(SHOWN) {
             let y = FIRST_Y + (i - top) * 8;
             let chosen = i == self.at;
             if chosen {
@@ -319,11 +351,11 @@ impl Menu {
             let x = W.saturating_sub(4 + 6 * v.len());
             text(&mut px, x, y, &v, colour);
         }
-        if ITEMS.len() > SHOWN {
+        if self.items.len() > SHOWN {
             // The bar's track along the lines, its thumb the part in sight.
             let (y0, h) = (FIRST_Y - 1, SHOWN * 8);
-            let thumb = h * SHOWN / ITEMS.len();
-            let at = y0 + (h - thumb) * top / (ITEMS.len() - SHOWN);
+            let thumb = h * SHOWN / self.items.len();
+            let at = y0 + (h - thumb) * top / (self.items.len() - SHOWN);
             for y in y0..y0 + h {
                 let c = if (at..at + thumb).contains(&y) {
                     grey
