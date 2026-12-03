@@ -21,6 +21,7 @@ rc-emit-rust.workspace = true
 rc-emit-native.workspace = true
 rc-convert.workspace = true
 rc-emit-wasm.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

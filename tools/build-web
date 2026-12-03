@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # The converter page and the player as a static site: web/, the two WebAssembly modules (rc-web:
-# the converter; warioland3-web: the player's runtime), the icon, platforms.json and, when given,
+# the converter; warioland3-web: the player's runtime) with their licences, the icon,
+# platforms.json and, when given,
 # the shell templates the page converts with (the release workflow's).
 #
 #   tools/build-web OUT_DIR [TEMPLATES_DIR]
@@ -15,6 +16,8 @@ cp web/* "$out/"
 cp tools/icons/warioland3.svg "$out/icon.svg"
 cp platforms.json "$out/"
 cp target/wasm32-unknown-unknown/dist/rc_web.wasm target/wasm32-unknown-unknown/dist/warioland3_web.wasm "$out/"
+# The licences of what the two modules are made of (linked from the page).
+cargo run --quiet --profile dist -p rc-cli -- licenses rc-web warioland3-web -o "$out/LICENSES.txt"
 if [ -n "$templates" ]; then
   mkdir -p "$out/templates"
   cp "$templates"/template-*.zip "$out/templates/" 2>/dev/null || true

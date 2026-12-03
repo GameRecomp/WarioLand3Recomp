@@ -9,6 +9,8 @@ use rc_manifest::Catalog;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod licenses;
+
 const USAGE: &str = "\
 recomp - static recompiler for Wario Land 3 (Game Boy Color)
 
@@ -29,7 +31,10 @@ USAGE:
                                             machine's target, generated/<game>/code-<target>.bin)
     recomp template --system SYSTEM --shell FILE [--appimage-runtime FILE --icon SVG] -o FILE
                                             a shell template: the program built without lifted
-                                            code, for a system (CI makes these)
+                                            code, for a system, with LICENSES.txt (CI makes these;
+                                            run in the repository)
+    recomp licenses [PACKAGE...] [-o FILE]  the licences of what the packages (default:
+                                            warioland3) are made of, from cargo metadata
     recomp convert [--games DIR] --system SYSTEM [--templates DIR | --template FILE] [-o FILE] ROM
                                             the game for SYSTEM from your dump: native code
                                             (Cranelift) into the shell template, as a zip,
@@ -106,6 +111,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         "seeds" => seeds(rest),
         "native" => native(rest),
         "template" => template(rest),
+        "licenses" => licenses_command(rest),
         "wasm" => wasm(rest),
         "convert" => convert(rest),
         "help" | "--help" | "-h" => {
@@ -581,9 +587,47 @@ fn template(args: &[String]) -> Result<ExitCode, String> {
         }
         None => None,
     };
-    let bytes = rc_convert::make_template(&system, &shell_name, &shell, appimage, &[])?;
+    // The licences of what the shell is made of go with it (run in the repository).
+    let licenses = licenses::text(&["warioland3"])?;
+    let bytes = rc_convert::make_template(
+        &system,
+        &shell_name,
+        &shell,
+        appimage,
+        &[],
+        licenses.as_bytes(),
+    )?;
     std::fs::write(&out, &bytes).map_err(|e| format!("{out}: {e}"))?;
     println!("{out}: template for {system}, {} KiB", bytes.len() / 1024);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn licenses_command(args: &[String]) -> Result<ExitCode, String> {
+    let (mut packages, mut out) = (Vec::new(), None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" => out = Some(option_value(&mut it, a)?.clone()),
+            s if s.starts_with('-') => return Err(format!("unknown option {s}")),
+            p => packages.push(p.to_string()),
+        }
+    }
+    if packages.is_empty() {
+        packages.push("warioland3".into());
+    }
+    let roots: Vec<&str> = packages.iter().map(String::as_str).collect();
+    let text = licenses::text(&roots)?;
+    match out {
+        Some(o) => {
+            std::fs::write(&o, &text).map_err(|e| format!("{o}: {e}"))?;
+            println!(
+                "{o}: the licences of {}, {} KiB",
+                roots.join(", "),
+                text.len() / 1024
+            );
+        }
+        None => print!("{text}"),
+    }
     Ok(ExitCode::SUCCESS)
 }
 

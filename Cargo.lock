@@ -604,6 +604,7 @@ dependencies = [
  "rc-gb",
  "rc-manifest",
  "rc-sm83",
+ "serde_json",
 ]
 
 [[package]]

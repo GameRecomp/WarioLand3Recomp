@@ -88,6 +88,7 @@ The converter (M7), as the release page offers it, from the dump and a shell tem
 ```sh
 CARGO_TARGET_DIR=target/template RC_NO_GENERATED=1 cargo build --release -p warioland3 --features sdl-static
 cargo run --release -p rc-cli -- template --system linux --shell target/template/release/warioland3 -o templates/template-linux.zip
+cargo run --release -p rc-cli -- licenses -o LICENSES.txt   # what template puts in every package
 cargo run --release -p rc-cli -- convert --system linux "orig/Wario Land 3 (World) (En,Ja).gbc"   # out/WarioLand3-linux.zip
 cargo run --release -p rc-cli -- seeds --trace traces/a.txt ...   # after new traces: the converter's seeds
 ```

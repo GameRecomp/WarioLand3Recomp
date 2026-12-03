@@ -76,15 +76,21 @@ pub struct AppImageParts<'a> {
 /// Where an AppImage template keeps the runtime (outside the AppDir).
 const APPIMAGE_RUNTIME: &str = "appimage/runtime";
 
-/// A template: the shell `shell_name` (its bytes) and the targets it runs. With `appimage`
-/// (Linux) the package becomes an AppImage; an Android shell is an APK already, an iOS shell a
-/// Mach-O program with its code section.
+/// The licences of what the shell is made of, in every template and so in every package
+/// (`recomp licenses`).
+pub const LICENSES_NAME: &str = "LICENSES.txt";
+
+/// A template: the shell `shell_name` (its bytes), the targets it runs and `licenses` (as
+/// [`LICENSES_NAME`] beside the program, in the app bundle, or in the APK's assets). With
+/// `appimage` (Linux) the package becomes an AppImage; an Android shell is an APK already, an
+/// iOS shell a Mach-O program with its code section.
 pub fn make_template(
     system: &str,
     shell_name: &str,
     shell: &[u8],
     appimage: Option<AppImageParts<'_>>,
     icons: &[(String, Vec<u8>)],
+    licenses: &[u8],
 ) -> Result<Vec<u8>, Error> {
     check_enabled(system)?;
     let targets = default_targets(system).ok_or_else(|| format!("unknown system {system:?}"))?;
@@ -101,7 +107,11 @@ pub fn make_template(
                 z.file(&e.name, e.mode, &e.data).map_err(io)?;
             }
         }
-        z.dir("assets/").map_err(io)?;
+        if !entries.iter().any(|e| e.name == "assets/") {
+            z.dir("assets/").map_err(io)?;
+        }
+        z.file(&format!("assets/{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         return finish_data(z, "assets/", targets);
     }
     let root = format!("{STEM}/");
@@ -124,6 +134,8 @@ pub fn make_template(
             .map_err(io)?;
         z.file(&format!("{root}{id}.svg"), 0o644, a.icon_svg)
             .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
     } else if system == "ios" {
         if macho::find_section(shell, macho::SEGMENT, macho::SECTION).is_none() {
             return Err("an iOS shell needs its code section (__TEXT,__rcode)".into());
@@ -142,6 +154,8 @@ pub fn make_template(
         for (name, png) in icons {
             z.file(&format!("{app}{name}"), 0o644, png).map_err(io)?;
         }
+        z.file(&format!("{app}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         return finish_data(z, &app, targets);
     } else if system == "macos" {
         let app = format!("{STEM}.app/");
@@ -157,10 +171,16 @@ pub fn make_template(
         z.dir(&macos).map_err(io)?;
         z.file(&format!("{macos}{shell_name}"), 0o755, shell)
             .map_err(io)?;
+        let resources = format!("{app}Contents/Resources/");
+        z.dir(&resources).map_err(io)?;
+        z.file(&format!("{resources}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
         return finish_data(z, &macos, targets);
     } else {
         z.dir(&root).map_err(io)?;
         z.file(&format!("{root}{shell_name}"), 0o755, shell)
+            .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
             .map_err(io)?;
     }
     finish_data(z, &root, targets)
@@ -483,13 +503,21 @@ mod tests {
         }
         for off in ["macos", "ios"] {
             assert!(!enabled(off), "{off}");
-            assert!(make_template(off, "x", b"", None, &[]).is_err());
+            assert!(make_template(off, "x", b"", None, &[], b"").is_err());
         }
     }
 
     #[test]
     fn a_zip_package_has_the_shell_the_code_and_the_dump() {
-        let tpl_bytes = make_template("linux", "warioland3", b"#!shell", None, &[]).unwrap();
+        let tpl_bytes = make_template(
+            "linux",
+            "warioland3",
+            b"#!shell",
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
         let tpl = template(&tpl_bytes).unwrap();
         assert_eq!(tpl.targets, vec![Target::X64SysV]);
         let pkg = package(&tpl, &[(Target::X64SysV, vec![1, 2, 3])], b"ROM").unwrap();
@@ -499,5 +527,11 @@ mod tests {
         assert!(names.contains(&"WarioLand3/data/code-x86_64-sysv.bin"));
         assert!(names.contains(&"WarioLand3/data/WarioLand3.gbc"));
         assert!(!names.contains(&"WarioLand3/data/targets"));
+        // The licences go with the program.
+        let licences = entries
+            .iter()
+            .find(|e| e.name == "WarioLand3/LICENSES.txt")
+            .expect("LICENSES.txt in the package");
+        assert_eq!(&licences.data[..], b"the licences");
     }
 }

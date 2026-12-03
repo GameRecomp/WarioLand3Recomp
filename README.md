@@ -89,4 +89,6 @@ How it works and how to build it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [MIT](LICENSE) applies to the code in this repository. The game is the property of its rights holders.
 
 `tiles = smooth` uses OmniScale, ported from [SameBoy](https://github.com/LIJI32/SameBoy): Copyright (c)
-2015-2026 Lior Halphon, under the Expat (MIT) licence, whose notice is in `platform/src/omniscale.rs`.
+2015-2026 Lior Halphon, under the Expat (MIT) licence, whose notice is in `platform/src/omniscale.rs` and
+`LICENSES/OmniScale.txt`. Every package carries `LICENSES.txt` (and the page links it): these licences and
+those of the crates and libraries the program is made of, SDL3 among them (`recomp licenses`).

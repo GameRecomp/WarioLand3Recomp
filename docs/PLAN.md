@@ -399,6 +399,10 @@ of a wider one; the game's state is never changed for the view, except by the op
       SDL. Built here (SDK 35, NDK 27) and converted: the APK with the dump and both code blobs, signed
       (v2), 25.6 MB in 9 s. **Untested on a device**; always fullscreen (SDL's sticky immersive mode), the back
       button the settings menu (trapped, so it no longer ends the app)
+- [x] Licences in every package: `recomp template` (run in the repository) adds `LICENSES.txt` beside the
+      program (the app bundle, the APK's assets): the project's MIT, OmniScale's Expat notice, and the
+      licence of every crate and library linked in, from `cargo metadata` (SDL3 through sdl3-src), each
+      text once; the page links its own (`tools/build-web`)
 - [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
 - [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
