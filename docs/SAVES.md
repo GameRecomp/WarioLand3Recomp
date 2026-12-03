@@ -7,13 +7,16 @@ following where it copies from (2026-12-03). The editor `wl3save` (`games/wariol
 writes all of it; its in-game test loads an edited save in the game and checks every value.
 
 ```sh
-cargo run --release -p warioland3-save -- show WarioLand3.sav --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
-cargo run --release -p warioland3-save -- set WarioLand3.sav coins=999 treasures=all --in-place
+cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3-save -- set WarioLand3.json coins=999 treasures=all --in-place
+cargo run --release -p warioland3-save -- convert emulator.sav WarioLand3.json   # and back: OUT.sav
 cargo run --release -p warioland3-save -- help
 ```
 
-The shell keeps the battery RAM as `WarioLand3.sav` in the user directory (docs/DEVELOPMENT.md); an
-emulator's `.sav` of 32 768 bytes is the same thing.
+The shell and the browser keep the save as `WarioLand3.json` ([below](#the-json-save)): the user directory
+(docs/DEVELOPMENT.md) or the browser's storage. Without it they read `WarioLand3.sav`, the raw 32 KiB an
+emulator or an older shell wrote, and save into the JSON from then on (the `.sav` is never written again).
+The editor reads both and writes either.
 
 ## Records
 
@@ -76,7 +79,65 @@ Game record only: 0xCA5B (the current level's chests, bits 4–7: grey, red, gre
 0xCA5C–0xCAC9 (Wario, the camera, the level's state), bank 1's 0xD000–0xD149 (the objects and the rest).
 The editor leaves them to raw edits.
 
+The game also writes 25 bytes at 0x0FE0–0x0FF8, outside every record and sum (one a level? seen after
+continuing a game in progress: 0x80 at levels 1 and 5, 0x02 at 16 and 24): **(open)**. The JSON save keeps
+them in `other`.
+
 **Which treasure is where.** Each level has four chests, grey, red, green and blue, and the game lists
 their treasures in a table of 25 × 4 numbers (the treasures are numbered 1–100 in another order than the
 levels). The editor reads that table from the player's cartridge (`--rom`) and names the chests by
 level and colour; without it, treasures go by number.
+
+## The JSON save
+
+`WarioLand3.json`, written by the shell and the browser (`wl3save::json`), read back into the battery RAM
+when the game starts. Everything the game reads has a place in it, so the game cannot tell it from the
+battery RAM it came from: the same memory after CONTINUE, the same next save (the in-game test checks
+both). Each record is kept once, as the game takes it (its first valid copy), and written into the copies
+it lists; the sums are made again on loading. Hand edits are checked: a wrong value stops the game with
+its name rather than being saved over.
+
+```json
+{
+  "format": "Wario Land 3 save",
+  "version": 1,
+  "progress": {
+    "copies": ["A", "B"],
+    "saves": 12,
+    "coins": 123,
+    "stage": 0,
+    "best_times": [null, "2:34", null, ...],
+    "treasure_count": 3,
+    "night": true, "night_switch_due": false, "map_night": true,
+    "event": 0,
+    "game_beaten": false,
+    "music_coins": [1],
+    "golf": [null, 40, null, null],
+    "english": true,
+    "treasures": [5, 21, 50],
+    "level": 1,
+    "raw": { "2:D00D": "ff1b" }
+  },
+  "game": { "copies": ["C", "D"], ..., "in_level": { ... } },
+  "other": { "0FE0": "8000000080..." },
+  "extra": {
+    "program": "warioland3 0.1.0",
+    "written": "2026-12-03T11:36:45Z",
+    "writes": 40,
+    "play_seconds": 5321
+  }
+}
+```
+
+| Key | Holds |
+|---|---|
+| `progress` | the progress record (`war3`), null before the first save |
+| `game` | the game in progress (`WAR3`), null without one; the same names, and `in_level` |
+| `copies` | the copies that hold the record: A, B (progress); A–D (game; continuing clears A and B) |
+| `saves` … `level` | the bytes of [the progress](#the-progress-byte-by-byte) by name; times as `"M:SS"`, none as null |
+| `in_level` | `chests_opened` (grey, red, green, blue), `state` (0xCA5C–0xCAC9: Wario, the camera, the level), `objects` (bank 1's 0xD000–0xD149), `area1` and `area2` (the level areas, in rows of 64 bytes), as hexadecimal |
+| `raw` | bytes no name holds, or holds otherwise (an odd bit), by the game's address (`CA47`, `2:D00D`, `1:D010`): hexadecimal from there on, written after the names |
+| `other` | bytes of the battery RAM outside the records, the sums and the level areas that are not 0xFF, by offset |
+| `extra` | what the original cannot keep, never seen by the game: the program, when it wrote (UTC), how often, how long the game ran (the window: the time it was open; the browser: the frames run). Keys of your own stay as they are |
+
+A file of a later `version` is refused.

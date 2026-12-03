@@ -222,13 +222,17 @@ whole. Interpolation needs the window and a fast display; it has not been tried 
 
 ## Saves
 
-`WarioLand3.sav` in the user directory is the cartridge's battery RAM. `wl3save` shows and edits it (the
-format: [SAVES.md](SAVES.md)):
+`WarioLand3.json` in the user directory is the save: every value the game keeps by name, and what the
+original cannot keep (`extra`: when, how often, how long). Without it the shell reads `WarioLand3.sav`, the
+raw battery RAM (an emulator's or an older shell's), and saves into the JSON from then on; a JSON it cannot
+read stops it with the reason, before anything is saved over it. `wl3save` shows and edits either and
+converts between them (the format: [SAVES.md](SAVES.md)):
 
 ```sh
-cargo run --release -p warioland3-save -- show WarioLand3.sav --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
-cargo run --release -p warioland3-save -- set WarioLand3.sav coins=999 chest.1.blue=on night=on --rom ROM -o new.sav
-cargo run --release -p warioland3-save -- diff before.sav after.sav   # what a save changed, by name
+cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3-save -- set WarioLand3.json coins=999 chest.1.blue=on night=on --rom ROM -o new.json
+cargo run --release -p warioland3-save -- diff before.json after.json  # what a save changed, by name
+cargo run --release -p warioland3-save -- convert WarioLand3.json emulator.sav  # for an emulator
 ```
 
 ## Testing

@@ -147,8 +147,8 @@ plain exports for `web/player.js`; the game's code is a second module, made on t
 `rc-emit-wasm` (`rc-web` in a worker) and linked through the player's function table. The page calls one frame
 at a time: the machine stops at the frame's end and lifted code unwinds to the dispatcher, the next call
 carries on at `pc` (no JSPI, no threads). The page puts the picture on a canvas, reads keyboard, gamepads and
-touch, and feeds an `AudioWorklet`. The dump, the code and the battery RAM stay in the browser's storage
-(OPFS). The wider views and the tile textures are the window's only, not the page's.
+touch, and feeds an `AudioWorklet`. The dump, the code and the save (`WarioLand3.json`, as the window's) stay in the browser's
+storage (OPFS). The wider views and the tile textures are the window's only, not the page's.
 
 ## Games (games/warioland3/)
 

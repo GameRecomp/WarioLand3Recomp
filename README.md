@@ -68,9 +68,11 @@ skipped waiting loops) gives the original's pictures frame for frame and needs n
 
 ## Saves
 
-`wl3save` (in this repository, `cargo run --release -p warioland3-save -- help`) shows and edits a save:
-coins, treasures, best times, golf, musical coins, day or night, every byte. The format:
-[docs/SAVES.md](docs/SAVES.md).
+The game saves into `WarioLand3.json` (in the user directory, or the browser's storage): readable, every
+value by name, with when and how long you played. A `.sav` from an emulator, named `WarioLand3.sav`, is read
+when there is no JSON yet. `wl3save` (in this repository, `cargo run --release -p warioland3-save -- help`)
+shows and edits a save: coins, treasures, best times, golf, musical coins, day or night, every byte; it also
+converts between the JSON and a `.sav`. The format: [docs/SAVES.md](docs/SAVES.md).
 
 ## For developers
 

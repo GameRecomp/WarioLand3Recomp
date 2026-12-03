@@ -118,8 +118,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       instruction), `halt` (and its bug), `stop` (speed switch), `ei` delay, `daa`; its cycle table checked
       against it
 - [x] `bus`: page tables, OAM, I/O, HRAM, the echo area, CGB WRAM banks (SVBK), VRAM banks (VBK)
-- [x] MBC5: ROM bank low/high, RAM bank and enable; battery RAM to `<user dir>/WarioLand3.sav` (32 KiB, the
-      raw format other programs read), written when the game disables RAM, a second after a write, and on exit
+- [x] MBC5: ROM bank low/high, RAM bank and enable; battery RAM saved when the game disables RAM, a second
+      after a write, and on exit (as `WarioLand3.json`; `WarioLand3.sav`, the raw 32 KiB, read when there is
+      no JSON)
 - [x] Clock and interrupts: machine cycles and dots, double speed, the next event's deadline, IE/IF/IME,
       `halt` skipping
 - [x] `rc-hw::ppu`: modes and timing (mode 3 length by scroll and objects), STAT and LYC interrupts,
@@ -214,6 +215,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       and checks them, the progress by name (coins, treasures by level and chest, best times, golf,
       musical coins, night, the game beaten, language, level), every byte raw; an edited save loads in the
       game with its values (the in-game test)
+- [x] The JSON save (`WarioLand3.json`, docs/SAVES.md), window and browser: every value by name, the game's
+      state as hexadecimal, `extra` for what the original cannot keep; the raw `.sav` still read, never
+      written; the game's memory after loading the same either way (the in-game test), the page's save in
+      Firefox (`tools/test-web.mjs`); `wl3save` reads both and converts
 - [ ] The other game modes by hand (music box, the ending; a whole playthrough)
 
 ### M5 – Performance
@@ -534,4 +539,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
+| 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. |
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |

@@ -76,7 +76,8 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 
 8. **Saves (docs/SAVES.md).** The battery RAM's records, copies and sums, and the progress byte by byte
    (2026-12-03). **(open)**: 0xCA47–0xCA5A, bank 2's 0xD00D, 0xD00E, 0xD010, bit 0 of 0xCA3D and the
-   flags of 0xCA3C (zero or constant in every save so far; a save from later in the game would show them).
+   flags of 0xCA3C (zero or constant in every save so far; a save from later in the game would show them);
+   25 bytes at 0x0FE0 outside every record, written by the time a game in progress is continued.
 
 ## The game on the interpreter
 
