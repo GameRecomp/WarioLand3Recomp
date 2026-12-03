@@ -89,6 +89,13 @@ const errors = () => js('return window.__errors || []');
 const watchErrors = () => js(`window.__errors = [];
   addEventListener('error', (e) => __errors.push(String(e.message)));
   addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason)));`);
+// The JSON save's progress, as the page stored it (null: none yet).
+const progress = () => jsAsync(`const done = arguments[0];
+  (async () => {
+    const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3', { create: true });
+    const f = await (await d.getFileHandle('WarioLand3.json')).getFile();
+    done(JSON.parse(await f.text()).progress);
+  })().catch(() => done(null));`);
 const stored = () => jsAsync(`const done = arguments[0];
   (async () => {
     const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3', { create: true });
@@ -133,8 +140,8 @@ try {
   }
   actions.push({ type: 'keyUp', value: '' });
   await wd('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'kb', actions }] });
-  const saved = await until(async () => (await stored())['WarioLand3.sav'], 10);
-  check(saved === 32768, 'the game saved into the browser\'s storage');
+  const saved = await until(progress, 10);
+  check(!!saved, `the game saved into the browser's storage (WarioLand3.json, ${saved && saved.saves} saves)`);
   await shot('web-play.png');
   const fps = await jsAsync(`const done = arguments[0]; let n = 0; const t0 = performance.now();
     (function f() { n++; if (performance.now() - t0 < 2000) requestAnimationFrame(f); else done(n / 2); })();`);
@@ -146,7 +153,7 @@ try {
   await go(`${base}/play.html`);
   await watchErrors();
   check(!!(await until(async () => (await colours()) > 4, 20)), 'after a reload the game runs again');
-  check((await stored())['WarioLand3.sav'] === 32768, 'the save is still there');
+  check(JSON.stringify(await progress()) === JSON.stringify(saved), 'the save is still there');
 
   // The settings: from the bar's button and F1; the game waits; the colours change; remembered.
   const pictureHash = () => js(`const d = document.getElementById('screen').getContext('2d')

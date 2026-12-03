@@ -39,8 +39,6 @@ rc-gb.workspace = true
 rc-manifest.workspace = true
 rc-runtime.workspace = true
 rc-platform.workspace = true
-
-[dev-dependencies]
 warioland3-save = { path = "../warioland3-save" }
 
 # The generated table declares the shards' functions in an unsafe extern block.

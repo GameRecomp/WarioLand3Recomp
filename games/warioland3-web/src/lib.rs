@@ -15,10 +15,12 @@
 use rc_platform::{Host, Input, Picture};
 use rc_runtime::{Battery, Machine};
 use std::sync::atomic::{AtomicBool, Ordering};
+use wl3save::json;
 
 /// Set when the machine saves (by the same rules as natively: the game closes cartridge RAM
 /// after writing it, or a second passed since the last write); the page asks with
-/// [`wl3_sram_dirty`] and keeps [`wl3_sram`] in its storage.
+/// [`wl3_sram_dirty`] and keeps [`wl3_save_json`] in its storage (`WarioLand3.json`, as the
+/// window's; docs/SAVES.md).
 static SAVED: AtomicBool = AtomicBool::new(false);
 
 /// The page's battery: the cartridge RAM stays in the machine, saving only tells the page.
@@ -36,6 +38,9 @@ use std::cell::RefCell;
 
 thread_local! {
     static MACHINE: RefCell<Option<Machine>> = const { RefCell::new(None) };
+    /// The save's `extra` (kept as found, with when, how often and how long) and the JSON last
+    /// made for the page, and the time played before this page.
+    static EXTRA: RefCell<(json::Extra, Vec<u8>, u64)> = RefCell::new(Default::default());
     static IO: RefCell<Io> = RefCell::new(Io::default());
 }
 
@@ -85,7 +90,9 @@ fn bytes<'a>(p: *const u8, len: usize) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(p, len) }
 }
 
-/// The machine with the dump inserted and the saved cartridge RAM (or none); 0 on success.
+/// The machine with the dump inserted and the save (the JSON save, or the raw cartridge RAM of
+/// an older one; none: empty); 0 on success, 1 for a dump that is none, 2 for a JSON save that
+/// cannot be read (the page then stops rather than save over it).
 #[no_mangle]
 pub extern "C" fn wl3_init(
     rom: *const u8,
@@ -103,8 +110,22 @@ pub extern "C" fn wl3_init(
         Box::new(WebHost),
         Box::new(PageBattery),
     );
-    if sram_len > 0 {
-        m.bus.load_sram(bytes(sram, sram_len));
+    let sram = bytes(sram, sram_len);
+    if json::is_json(sram) {
+        let Some((save, extra)) = std::str::from_utf8(sram)
+            .ok()
+            .and_then(|t| json::from_json(t).ok())
+        else {
+            return 2;
+        };
+        m.bus.load_sram(&save.bytes);
+        EXTRA.with(|e| {
+            let mut e = e.borrow_mut();
+            e.2 = extra.play_seconds;
+            e.0 = extra;
+        });
+    } else if !sram.is_empty() {
+        m.bus.load_sram(sram);
     }
     MACHINE.with(|cell| *cell.borrow_mut() = Some(m));
     0
@@ -194,7 +215,36 @@ pub extern "C" fn wl3_sram_len() -> usize {
     MACHINE.with(|cell| cell.borrow().as_ref().map_or(0, |m| m.bus.sram().len()))
 }
 
-/// Whether the machine saved since the last call: then the page keeps [`wl3_sram`].
+/// The cartridge RAM as the JSON save, written at `now` (seconds since 1970); its length is
+/// [`wl3_save_json_len`]. The time played counts the frames run (59.73 a second).
+#[no_mangle]
+pub extern "C" fn wl3_save_json(now: f64) -> *const u8 {
+    MACHINE.with(|cell| {
+        let cell = cell.borrow();
+        let Some(m) = cell.as_ref() else {
+            return std::ptr::null();
+        };
+        let Ok(save) = wl3save::Save::new(m.bus.sram().to_vec()) else {
+            return std::ptr::null();
+        };
+        EXTRA.with(|e| {
+            let (extra, out, before) = &mut *e.borrow_mut();
+            extra.play_seconds = *before + (m.frames as f64 * 70224.0 / 4_194_304.0) as u64;
+            extra.writes += 1;
+            extra.written = Some(json::utc(now as u64));
+            extra.program = Some(concat!("warioland3-web ", env!("CARGO_PKG_VERSION")).into());
+            *out = json::to_json(&save, extra).into_bytes();
+            out.as_ptr()
+        })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn wl3_save_json_len() -> usize {
+    EXTRA.with(|e| e.borrow().1.len())
+}
+
+/// Whether the machine saved since the last call: then the page keeps [`wl3_save_json`].
 #[no_mangle]
 pub extern "C" fn wl3_sram_dirty() -> u32 {
     u32::from(SAVED.swap(false, Ordering::Relaxed))

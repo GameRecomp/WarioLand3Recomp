@@ -33,7 +33,9 @@ if (!rom || !codeBytes) {
   message('No game stored in this browser: convert it on the converter page first.');
   throw new Error('nothing stored');
 }
-const save = await readFile('WarioLand3.sav');
+// The save: the JSON one (docs/SAVES.md), else the raw cartridge RAM an older page kept (read,
+// never written again).
+const save = (await readFile('WarioLand3.json')) || (await readFile('WarioLand3.sav'));
 
 const player = await WebAssembly.instantiateStreaming(fetch('warioland3_web.wasm'), {});
 const rt = player.instance.exports;
@@ -42,8 +44,9 @@ const copyIn = (bytes) => {
   new Uint8Array(rt.memory.buffer, p, bytes.length).set(bytes);
   return p;
 };
-if (rt.wl3_init(copyIn(rom), rom.length, save ? copyIn(save) : 0, save ? save.length : 0) !== 0) {
-  message('The dump could not be read.');
+const started = rt.wl3_init(copyIn(rom), rom.length, save ? copyIn(save) : 0, save ? save.length : 0);
+if (started !== 0) {
+  message(started === 2 ? 'The save (WarioLand3.json) could not be read.' : 'The dump could not be read.');
   throw new Error('init');
 }
 
@@ -260,8 +263,9 @@ function keep() {
     return;
   }
   saving = true;
-  const data = new Uint8Array(rt.memory.buffer, rt.wl3_sram(), rt.wl3_sram_len()).slice();
-  writeFile('WarioLand3.sav', data).finally(() => {
+  const p = rt.wl3_save_json(Date.now() / 1000);
+  const data = new Uint8Array(rt.memory.buffer, p, rt.wl3_save_json_len()).slice();
+  writeFile('WarioLand3.json', data).finally(() => {
     saving = false;
     if (again) {
       again = false;

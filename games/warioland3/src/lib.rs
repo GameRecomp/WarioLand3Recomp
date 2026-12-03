@@ -204,23 +204,86 @@ fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>
     Err("no cartridge image found: pass the path of your Wario Land 3 dump (.gbc)".into())
 }
 
-/// Cartridge RAM in `<user dir>/WarioLand3.sav`: 32 KiB, the raw format other programs read too.
-struct SaveFile(PathBuf);
+/// Cartridge RAM kept as `<user dir>/WarioLand3.json` (`wl3save::json`, docs/SAVES.md): every
+/// value the game keeps by name, and what the original cannot keep (when, how often, how long).
+/// Without it the raw 32 KiB of `WarioLand3.sav` are read, as other programs write them; that
+/// file is never written again.
+struct SaveFile {
+    json: PathBuf,
+    loaded: Option<Vec<u8>>,
+    extra: wl3save::json::Extra,
+    /// The time played before this run, and when it started.
+    play_before: u64,
+    started: std::time::Instant,
+}
+
+impl SaveFile {
+    fn open(dir: &Path) -> Result<SaveFile, String> {
+        let json = dir.join("WarioLand3.json");
+        let mut extra = wl3save::json::Extra::default();
+        let loaded = match std::fs::read_to_string(&json) {
+            Ok(text) => {
+                // A file the game cannot read stops it here, before a save could replace it.
+                let (save, e) = wl3save::json::from_json(&text).map_err(|e| {
+                    format!(
+                        "{}: {e} (mend it, or move it away to start again)",
+                        json.display()
+                    )
+                })?;
+                extra = e;
+                Some(save.bytes)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let sav = dir.join("WarioLand3.sav");
+                let bytes = std::fs::read(&sav).ok();
+                if bytes.is_some() {
+                    eprintln!(
+                        "warioland3: {} read; the game saves into {}",
+                        sav.display(),
+                        json.display()
+                    );
+                }
+                bytes
+            }
+            Err(e) => return Err(format!("{}: {e}", json.display())),
+        };
+        Ok(SaveFile {
+            json,
+            loaded,
+            play_before: extra.play_seconds,
+            extra,
+            started: std::time::Instant::now(),
+        })
+    }
+}
 
 impl rc_runtime::Battery for SaveFile {
     fn load(&mut self) -> Option<Vec<u8>> {
-        std::fs::read(&self.0).ok()
+        self.loaded.clone()
     }
 
     fn save(&mut self, data: &[u8]) {
-        if let Some(dir) = self.0.parent() {
+        let Ok(save) = wl3save::Save::new(data.to_vec()) else {
+            eprintln!(
+                "warioland3: {} bytes of cartridge RAM: not saved",
+                data.len()
+            );
+            return;
+        };
+        let e = &mut self.extra;
+        e.play_seconds = self.play_before + self.started.elapsed().as_secs();
+        e.writes += 1;
+        e.written = Some(wl3save::json::now_utc());
+        e.program = Some(concat!("warioland3 ", env!("CARGO_PKG_VERSION")).into());
+        let text = wl3save::json::to_json(&save, e);
+        if let Some(dir) = self.json.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         // Written beside and renamed, so a crash never leaves half a save.
-        let tmp = self.0.with_extension("sav.tmp");
-        let ok = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, &self.0));
+        let tmp = self.json.with_extension("json.tmp");
+        let ok = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.json));
         if let Err(e) = ok {
-            eprintln!("warioland3: {}: {e}", self.0.display());
+            eprintln!("warioland3: {}: {e}", self.json.display());
         }
     }
 }
@@ -316,7 +379,7 @@ fn run() -> Result<(), String> {
         if args.headless && std::env::var_os("RC_USER_DIR").is_none() {
             Box::new(rc_runtime::NoBattery)
         } else {
-            Box::new(SaveFile(rc_platform::user_dir().join("WarioLand3.sav")))
+            Box::new(SaveFile::open(&rc_platform::user_dir())?)
         };
     let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
     machine.bus.ppu.set_colors(colors);

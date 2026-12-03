@@ -16,6 +16,7 @@ crate-type = ["cdylib", "rlib"]
 rc-runtime.workspace = true
 rc-platform.workspace = true
 rc-gb.workspace = true
+warioland3-save = { path = "../warioland3-save" }
 
 # Exports for the page (no_mangle) and raw memory shared with it.
 [lints.rust]
