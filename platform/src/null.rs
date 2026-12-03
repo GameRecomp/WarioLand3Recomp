@@ -4,7 +4,8 @@
 //!
 //! - `RC_SCREENSHOT=file.png@N[,file.png@M...]`: the picture of frame N as PNG.
 //! - `RC_VIEW=WxH`: a view of W × H pixels around the picture, as `view` and `zoom` make it in
-//!   the window (docs/PLAN.md M6c); screenshots show it.
+//!   the window (docs/PLAN.md M6c); screenshots show it. `RC_VIEW=WxH@N`: from frame N on, the
+//!   screen's own size before, or `RC_VIEW_BEFORE=WxH` (a phone turned from portrait).
 //! - `RC_INPUT=N:buttons:frames,...`: from frame N hold `buttons` (any of `udlrabst`: up, down,
 //!   left, right, A, B, Select, Start) for `frames` frames; `RC_INPUT=@file` reads the list from a
 //!   file (as `RC_RECORD` writes it).
@@ -20,8 +21,10 @@ pub struct Null {
     pub last: Box<Picture>,
     shots: Vec<(u64, String)>,
     presses: Vec<(u64, u8, u64)>,
-    /// `RC_VIEW=WxH`: a wider view (screenshots then show it).
+    /// `RC_VIEW=WxH[@N]`: a wider view (screenshots then show it), from frame N.
     view: Option<(usize, usize)>,
+    view_from: u64,
+    view_before: (usize, usize),
 }
 
 fn parse_shots(s: &str) -> Vec<(u64, String)> {
@@ -84,9 +87,21 @@ impl Default for Null {
             limit: 0,
             last: Box::new([0; SCREEN_W * SCREEN_H]),
             view: std::env::var("RC_VIEW").ok().and_then(|v| {
+                let v = v.split('@').next().unwrap_or("");
                 let (w, h) = v.split_once('x')?;
                 Some((w.parse().ok()?, h.parse().ok()?))
             }),
+            view_from: std::env::var("RC_VIEW")
+                .ok()
+                .and_then(|v| v.split_once('@')?.1.parse().ok())
+                .unwrap_or(0),
+            view_before: std::env::var("RC_VIEW_BEFORE")
+                .ok()
+                .and_then(|v| {
+                    let (w, h) = v.split_once('x')?;
+                    Some((w.parse().ok()?, h.parse().ok()?))
+                })
+                .unwrap_or((SCREEN_W, SCREEN_H)),
             shots: std::env::var("RC_SCREENSHOT")
                 .map(|s| parse_shots(&s))
                 .unwrap_or_default(),
@@ -129,6 +144,9 @@ impl Host for Null {
         }
     }
     fn view(&self) -> Option<(usize, usize)> {
-        self.view
+        match self.view {
+            Some(_) if self.frames < self.view_from => Some(self.view_before),
+            v => v,
+        }
     }
 }

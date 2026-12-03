@@ -151,6 +151,7 @@ Studio debugger.
 | `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture (or the wider view) of frame N as PNG (keep them out of the repository) |
 | `RC_INPUT=N:buttons:frames,...`, `RC_INPUT=@file` | hold buttons (`udlrabst`) from frame N for some frames, headless and in the window |
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
+| `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |
 | `RC_WINDOW_SHOT=file.png@N` | the window: what it shows at frame N |
 | `RC_CODE=file` | run a native code blob (`recomp native`) instead of the lifted Rust |
 | `RC_PROFILE=1` | at exit, a frame's time split into PPU, APU, host and the rest |
