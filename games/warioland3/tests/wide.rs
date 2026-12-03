@@ -274,11 +274,8 @@ fn the_views_tile_layer_is_its_picture() {
 #[test]
 #[ignore]
 fn research_camera_range() {
-    struct Origins(
-        Rc<RefCell<Vec<(u64, Option<(i32, i32)>)>>>,
-        rc_platform::null::Null,
-        u64,
-    );
+    type Log = Rc<RefCell<Vec<(u64, Option<(i32, i32)>)>>>;
+    struct Origins(Log, rc_platform::null::Null, u64);
     impl Host for Origins {
         fn frame(
             &mut self,
