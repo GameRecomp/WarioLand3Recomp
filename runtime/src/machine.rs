@@ -23,7 +23,8 @@ pub trait Battery {
 /// where its levels are kept gives the screen's place in the world and the world's cells.
 pub trait Surroundings {
     /// The world pixel at the screen's top left, when the screen shows a part of the world the
-    /// game keeps a map of (else the view gets bars).
+    /// game keeps a map of (else the screen's own background is continued where it fits, and
+    /// the rest gets bars).
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)>;
     /// The tile number and CGB attributes of world cell (`cx`, `cy`), 8 × 8 pixels each.
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)>;
@@ -324,7 +325,8 @@ impl Ctx {
     }
 
     /// The wider view, when the host asks for one: the picture in the middle, the game's
-    /// surroundings around it (bars without them). Whether there is one to show.
+    /// surroundings around it (without them the screen's own background continued, or bars).
+    /// Whether there is one to show.
     fn draw_wide(&mut self) -> bool {
         let Some((w, h)) = self.host.view() else {
             return false;
@@ -342,8 +344,17 @@ impl Ctx {
         } else {
             None
         };
+        // A screen without the game's map (the title, menus): its own background continued.
+        let screen = match origin {
+            None if bus.ppu.on() => ScreenFill::of(bus),
+            _ => None,
+        };
+        let origin = origin.or(screen.as_ref().map(|s| s.origin));
         let surroundings = self.surroundings.as_deref();
-        let cell = |cx: i32, cy: i32| surroundings.and_then(|s| s.cell(bus, cx, cy));
+        let cell = |cx: i32, cy: i32| match &screen {
+            Some(s) => s.cell(bus, cx, cy),
+            None => surroundings.and_then(|s| s.cell(bus, cx, cy)),
+        };
         let sprites = match (origin, surroundings) {
             (Some(_), Some(s)) => s.sprites(bus),
             _ => Vec::new(),
@@ -368,6 +379,104 @@ impl Ctx {
         self.bus.save_due = false;
         self.since_save = 0;
     }
+}
+
+/// A screen the game keeps no map of (the title, menus) continued from its own background: to the
+/// sides the BG map itself, which wraps every 256 pixels (the title's hills run on there), above
+/// and below the cell the screen's top and bottom row show most (sky, ground), not those rows
+/// again (they hold text). A side whose map beyond the screen does not look like the screen
+/// (cells the same row on screen lacks: the temple's map holds other things there) gets bars.
+struct ScreenFill {
+    origin: (i32, i32),
+    map: usize,
+    /// The cell columns the screen shows, and whether each side continues.
+    left: i32,
+    right: i32,
+    left_fits: bool,
+    right_fits: bool,
+    /// The first and last cell rows the screen shows, and what continues beyond each.
+    top: i32,
+    bottom: i32,
+    above: (u8, u8),
+    below: (u8, u8),
+}
+
+/// How many map columns beyond the screen are looked at, and the share of their cells the same
+/// row on screen must show for the side to continue.
+const FIT_COLUMNS: i32 = 4;
+const FIT_SHARE: f32 = 0.8;
+
+impl ScreenFill {
+    fn of(bus: &Bus) -> Option<ScreenFill> {
+        let p = &bus.ppu;
+        if p.lcdc & 1 == 0 {
+            return None;
+        }
+        let map = if p.lcdc & 8 != 0 { 0x1c00 } else { 0x1800 };
+        let (scx, scy) = (i32::from(p.scx), i32::from(p.scy));
+        let top = scy.div_euclid(8);
+        let bottom = (scy + rc_hw::SCREEN_H as i32 - 1).div_euclid(8);
+        let vram = bus.vram_banks();
+        let left = scx.div_euclid(8);
+        let right = (scx + rc_hw::SCREEN_W as i32 - 1).div_euclid(8);
+        // Whether the map's columns `cols` look like a continuation: their cells are found in the
+        // same row on screen.
+        let fits = |cols: std::ops::RangeInclusive<i32>| {
+            let (mut found, mut all) = (0usize, 0usize);
+            for row in top..=bottom {
+                let on_screen: std::collections::HashSet<(u8, u8)> =
+                    (left..=right).map(|cx| ring(vram, map, cx, row)).collect();
+                for cx in cols.clone() {
+                    all += 1;
+                    found += usize::from(on_screen.contains(&ring(vram, map, cx, row)));
+                }
+            }
+            found as f32 >= FIT_SHARE * all as f32
+        };
+        let most = |row: i32| {
+            let mut counts: std::collections::HashMap<(u8, u8), usize> = Default::default();
+            for cx in left..=right {
+                *counts.entry(ring(vram, map, cx, row)).or_default() += 1;
+            }
+            // The most common; of equals, the smallest, so the choice never wavers.
+            counts
+                .into_iter()
+                .max_by_key(|&(c, n)| (n, std::cmp::Reverse(c)))
+                .map(|(c, _)| c)
+                .unwrap_or_default()
+        };
+        Some(ScreenFill {
+            origin: (scx, scy),
+            map,
+            left,
+            right,
+            left_fits: fits(left - FIT_COLUMNS..=left - 1),
+            right_fits: fits(right + 1..=right + FIT_COLUMNS),
+            top,
+            bottom,
+            above: most(top),
+            below: most(bottom),
+        })
+    }
+
+    fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
+        if (cx < self.left && !self.left_fits) || (cx > self.right && !self.right_fits) {
+            return None;
+        }
+        Some(if cy < self.top {
+            self.above
+        } else if cy > self.bottom {
+            self.below
+        } else {
+            ring(bus.vram_banks(), self.map, cx, cy)
+        })
+    }
+}
+
+/// The BG map's cell (tile, attributes) at a cell position, the map wrapping every 32 cells.
+fn ring(vram: &rc_hw::ppu::Vram, map: usize, cx: i32, cy: i32) -> (u8, u8) {
+    let at = map + (cy.rem_euclid(32) * 32 + cx.rem_euclid(32)) as usize;
+    (vram[at], vram[0x2000 + at])
 }
 
 /// At an instruction boundary whose deadline passed, the same for the interpreter and lifted

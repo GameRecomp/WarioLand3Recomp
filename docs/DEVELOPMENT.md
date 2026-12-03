@@ -234,7 +234,8 @@ The repository has a ready-made glyph table for the game's English text: copy
 In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
 `zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (on a display faster
 than 60 Hz with vsync: the scrolling drawn smoothly between frames, one frame later). The picture stays as it
-is in the middle; around it a level is drawn from its map, other screens get bars. With `tiles = smooth` or a pack
+is in the middle; around it a level is drawn from its map, other screens continue their own background where
+it fits (the title's hills and sky), else get bars. With `tiles = smooth` or a pack
 the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
 whole. With a wider view `wide_objects` (on) makes enemies and items as far beyond the screen as the

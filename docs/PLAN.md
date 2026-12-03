@@ -329,6 +329,11 @@ of a wider one; the game's state is never changed for the view, except by the op
       RAM through the block tables in WRAM; the world position checked against 25 cells of the screen
       each frame (found in every level frame of the recorded session); bars on screens without a level
 - [x] Settings `view = original | 16:9 | 21:9 | window` and `zoom = 100 | 75 | 50`
+- [x] Screens without a map (the title, menus, cutscenes) continued from their own background, part of
+      the wider view (no setting of its own, the maintainer's call): to the sides the BG map, which
+      wraps at 256 pixels (the title's hills run on), where its columns beside the screen show cells
+      the same row on screen has (80 % of four columns; the temple's map holds other things there: bars),
+      above and below the cell the screen's top and bottom row show most (sky, ground)
 - [x] The tile layer as wide as the view, so smoothing and packs reach the surroundings: `draw_wide`
       records one for the whole view (`Wide::tiles`: the screen's in the middle, the world's cells and
       the objects past the edge around it, none on bars), the window draws it over all of the view;

@@ -144,7 +144,8 @@ tiles = {tiles}
 pack = {pack}
 dump_tiles = {dump_tiles}
 # The view: original; 16:9; 21:9; window (the window's shape). Wider shows more of the level around
-# the picture, which stays as it is in the middle (bars where the game has no map, as in menus).
+# the picture, which stays as it is in the middle; the title and menus continue their own background
+# where it fits, else bars.
 view = {view}
 # 100; 75; 50: the view's scale, less shows more around the picture in every direction.
 zoom = {zoom}

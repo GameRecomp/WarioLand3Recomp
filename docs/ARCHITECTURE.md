@@ -96,7 +96,9 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
   The battery RAM is saved when the game disables cartridge RAM after writing it, a second after the last
   write, and at exit.
 - **Surroundings** (`machine::Surroundings`): a game module may say where the screen is in its world and give
-  the world's cells, for the wider view (M6c); Wario Land 3's is in `games/warioland3/src/wide.rs`.
+  the world's cells, for the wider view (M6c); Wario Land 3's is in `games/warioland3/src/wide.rs`. A screen
+  without such a map (the title, menus) is continued from its own background where that fits
+  (`machine::ScreenFill`: the BG map to the sides, the top and bottom rows' commonest cell above and below).
 
 ## Hardware (hw/, crate `rc-hw`)
 
