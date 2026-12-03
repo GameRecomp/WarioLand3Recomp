@@ -55,6 +55,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      temple, bonus games); how the game decides which objects live and are drawn (their table and the
      window around the camera); what changes the block map while playing (broken blocks).
 
+8. **Saves (docs/SAVES.md).** The battery RAM's records, copies and sums, and the progress byte by byte
+   (2026-12-03). **(open)**: 0xCA47–0xCA5A, bank 2's 0xD00D, 0xD00E, 0xD010, bit 0 of 0xCA3D and the
+   flags of 0xCA3C (zero or constant in every save so far; a save from later in the game would show them).
+
 ## The game on the interpreter
 
 - 2026-12-02: boots, shows the copyright screen and runs its intro (Wario in the forest) interpreted, with

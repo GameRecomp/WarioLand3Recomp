@@ -43,6 +43,12 @@ page in other browsers and the smoothed scrolling are untested so far. See [docs
    in `WarioLand3Recomp.cfg`, written with explanations on the first start
    ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Keys and settings").
 
+## Saves
+
+`wl3save` (in this repository, `cargo run --release -p warioland3-save -- help`) shows and edits a save:
+coins, treasures, best times, golf, musical coins, day or night, every byte. The format:
+[docs/SAVES.md](docs/SAVES.md).
+
 ## For developers
 
 How it works and how to build it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),

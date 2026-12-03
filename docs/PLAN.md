@@ -197,8 +197,14 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Sessions recorded (`RC_RECORD`, the buttons of every frame) and replayed headless (`RC_INPUT=@file`)
       identically; `tools/compare-runs` replays one on both and compares the frames
 - [ ] The same comparison over a whole playthrough's recording (by hand)
-- [ ] Saving and loading (battery RAM), all game modes (map, levels, music box, the day/night cycle, the
-      ending)
+- [x] Saving and loading (battery RAM): the save format found (docs/SAVES.md); "save" in the pause menu,
+      the save on the map, CONTINUE, the day/night switch on leaving a level, all by script and in a test
+      (`games/warioland3-save/tests/in_game.rs`)
+- [x] A save editor, `wl3save` (`games/warioland3-save`): every record and copy, the sums as the game makes
+      and checks them, the progress by name (coins, treasures by level and chest, best times, golf,
+      musical coins, night, the game beaten, language, level), every byte raw; an edited save loads in the
+      game with its values (the in-game test)
+- [ ] The other game modes by hand (music box, the ending; a whole playthrough)
 
 ### M5 – Performance
 

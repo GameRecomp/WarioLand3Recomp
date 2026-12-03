@@ -183,6 +183,17 @@ the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
 whole. Interpolation needs the window and a fast display; it has not been tried on one yet.
 
+## Saves
+
+`WarioLand3.sav` in the user directory is the cartridge's battery RAM. `wl3save` shows and edits it (the
+format: [SAVES.md](SAVES.md)):
+
+```sh
+cargo run --release -p warioland3-save -- show WarioLand3.sav --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3-save -- set WarioLand3.sav coins=999 chest.1.blue=on night=on --rom ROM -o new.sav
+cargo run --release -p warioland3-save -- diff before.sav after.sav   # what a save changed, by name
+```
+
 ## Testing
 
 - Unit tests per crate (`cargo test --workspace`), no game data needed.
@@ -193,6 +204,8 @@ whole. Interpolation needs the window and a fast display; it has not been tried 
   frame and the camera's interpolation against the frame before (`--no-default-features`;
   `RC_INPUT=@file RC_WIDE_FRAMES=N` with a run that plays a level, such as `tools/first-level-input`'s);
   and the view's tile layer against its pixels at the largest view (21:9, zoom 50 %).
+- `games/warioland3-save/tests/in_game.rs`: a scripted run saves from the pause menu, the editor changes
+  the save, a second run continues it; the game keeps every record and has the edited values.
 - Difftests of every instruction form against the interpreter (random states): lifted Rust and native code
   (`cargo test -p rc-difftest`), the WebAssembly module (`node tools/difftest-wasm.mjs`).
 - Frame-hash comparisons of whole runs against the interpreter: `tools/compare-runs` (a recorded session),
