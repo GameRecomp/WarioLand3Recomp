@@ -524,7 +524,7 @@ mod tests {
     fn a_part_is_that_part_of_the_whole() {
         let src: Vec<Px> = (0..144u32)
             .map(|i| {
-                let v = ((i * 2_654_435_761) >> 24) as u8 & 0xc0;
+                let v = (i.wrapping_mul(2_654_435_761) >> 24) as u8 & 0xc0;
                 [v, 255 - v, v / 2, 255]
             })
             .collect();
