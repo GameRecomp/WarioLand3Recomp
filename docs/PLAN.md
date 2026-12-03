@@ -292,8 +292,12 @@ of a wider one; the game's state is never changed for the view, except by the op
 - [x] Research, first level (docs/RESEARCH.md): the BG map a ring filled 2–3 columns ahead; the whole
       level's block map in cartridge RAM (256 blocks a row from SRAM 0x2000); block to tiles and attributes
       in WRAM (0xC600, bank 3's 0xD300); the world position from SCX/SCY and the block map; no HUD
-- [ ] Research still open: other levels and screens (map, temple, bonus games), the objects' table and
-      activation window, changes to the block map while playing
+- [x] All 25 levels use the first's layout: entered from the map with the level set by the save editor and
+      walked through, the place is found in 99.6–100 % of the frames (`tests/levels.rs`). It found a bug:
+      the map is level area 1 only (48 rows), the rest of the RAM a backup a pause-menu save leaves
+      there, which made the place ambiguous after any such save
+- [ ] Research still open: the map screen, the temple, bonus games (bars there now); the objects' table;
+      changes to the block map while playing
 - [x] The wider view (`rc_hw::wide`): the picture as it is in the middle, around it the world's cells
       from a game's `Surroundings` (tiles, palettes and colour correction the PPU's), objects that cross
       the screen's edge drawn on (not those wholly off screen: games park unused ones there), bars where

@@ -66,9 +66,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).
-   - **(open)**: whether every level and room uses this layout (other widths, the map screen, the
-     temple, bonus games); how the game decides which objects live and are drawn (their table and the
-     window around the camera); what changes the block map while playing (broken blocks).
+   - **Every level** uses this layout (2026-12-03, `tests/levels.rs`: all 25 entered and walked). The map
+     is level area 1 alone, cartridge RAM 0x2000–0x4FFF (48 rows of 256 blocks); 0x5000–0x7FFF holds the
+     backup copy a save from the pause menu makes, which must not be searched (it fits the screen too).
+   - **(open)**: the map screen, the temple, bonus games; the objects' table; what changes the block map
+     while playing (broken blocks).
 
 8. **Saves (docs/SAVES.md).** The battery RAM's records, copies and sums, and the progress byte by byte
    (2026-12-03). **(open)**: 0xCA47–0xCA5A, bank 2's 0xD00D, 0xD00E, 0xD010, bit 0 of 0xCA3D and the
