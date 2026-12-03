@@ -524,22 +524,29 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey) -> Texture {
             counts[usize::from(k.index(x, y))] += 1;
         }
     }
-    // The ink: the colour the tile's pixels use most besides colour 0; a tile without any takes
-    // the palette's colour farthest from colour 0.
+    // The background: the colour the tile uses most (a letter covers less than half its cell),
+    // colour 0 on objects (transparent there). The ink: the one used most besides it; a tile
+    // without any takes the palette's colour farthest from the background.
     let distance = |a: u32, b: u32| {
         (0..3)
             .map(|s| ((a >> (8 * s)) as u8).abs_diff((b >> (8 * s)) as u8) as u32)
             .sum::<u32>()
     };
-    let ink_index = if counts[1..].iter().any(|&n| n > 0) {
-        (1..4).max_by_key(|&i| counts[i]).unwrap_or(3)
+    let bg_index = if k.transparent {
+        0
     } else {
-        (1..4)
-            .max_by_key(|&i| distance(k.colors[i], k.colors[0]))
+        (0..4).max_by_key(|&i| (counts[i], 4 - i)).unwrap_or(0)
+    };
+    let others = (0..4).filter(|&i| i != bg_index);
+    let ink_index = if others.clone().any(|i| counts[i] > 0) {
+        others.max_by_key(|&i| counts[i]).unwrap_or(3)
+    } else {
+        others
+            .max_by_key(|&i| distance(k.colors[i], k.colors[bg_index]))
             .unwrap_or(3)
     };
     let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
-    let bg = rgb(k.colors[0]);
+    let bg = rgb(k.colors[bg_index]);
     let ink = rgb(k.colors[ink_index]);
     let bg_alpha = if k.transparent { 0u8 } else { 255 };
     let mut pixels = vec![[bg[0], bg[1], bg[2], bg_alpha]; SLOT * SLOT];
