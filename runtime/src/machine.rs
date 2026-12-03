@@ -314,6 +314,15 @@ impl Ctx {
         let surroundings = self.surroundings.as_deref();
         let cell = |cx: i32, cy: i32| surroundings.and_then(|s| s.cell(bus, cx, cy));
         bus.ppu.draw_wide(bus.vram_banks(), view, origin, &cell, 0);
+        // The objects, when the host wants them and the PPU recorded this whole frame for them
+        // (with the screen off there is nothing under them).
+        let want = self.host.wants_objects();
+        view.objects = if want && bus.ppu.on() {
+            rc_hw::objects::Objects::capture(&bus.ppu, bus.vram_banks())
+        } else {
+            None
+        };
+        self.bus.ppu.set_under(want);
         true
     }
 

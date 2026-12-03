@@ -17,6 +17,7 @@
 
 pub mod apu;
 pub mod color;
+pub mod objects;
 pub mod ppu;
 pub mod tiles;
 pub mod timer;

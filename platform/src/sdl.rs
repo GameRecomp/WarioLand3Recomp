@@ -33,6 +33,10 @@ pub struct Window {
     /// `interpolate`).
     refresh: f32,
     last_origin: Option<(i32, i32)>,
+    /// The objects of the frame before (OAM), to move each between frames, and a picture to
+    /// compose the moved objects into.
+    last_oam: Option<[u8; 160]>,
+    moved: Vec<u32>,
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
@@ -226,6 +230,8 @@ impl Window {
                 wide_size: (0, 0),
                 refresh,
                 last_origin: None,
+                last_oam: None,
+                moved: Vec::new(),
                 audio,
                 gamepads: Vec::new(),
                 fingers: BTreeMap::new(),
@@ -291,10 +297,15 @@ impl Window {
 
     /// The wider view into its texture.
     fn upload_wide(&mut self, w: &Wide) {
+        self.upload_pixels(w.width, w.height, &w.pixels);
+    }
+
+    /// `width × height` pixels into the wider view's texture (made again when the size changed).
+    fn upload_pixels(&mut self, width: usize, height: usize, pixels: &[u32]) {
         // SAFETY: the renderer is alive; the texture is made for, and filled with, exactly
-        // `w.width × w.height` XRGB8888 pixels.
+        // `width × height` XRGB8888 pixels.
         unsafe {
-            if self.wide_size != (w.width, w.height) || self.wide_texture.is_null() {
+            if self.wide_size != (width, height) || self.wide_texture.is_null() {
                 if !self.wide_texture.is_null() {
                     SDL_DestroyTexture(self.wide_texture);
                 }
@@ -302,22 +313,48 @@ impl Window {
                     self.renderer,
                     SDL_PIXELFORMAT_XRGB8888,
                     SDL_TEXTUREACCESS_STREAMING,
-                    w.width as i32,
-                    w.height as i32,
+                    width as i32,
+                    height as i32,
                 );
                 if self.wide_texture.is_null() {
                     return;
                 }
                 SDL_SetTextureScaleMode(self.wide_texture, SDL_SCALEMODE_NEAREST);
-                self.wide_size = (w.width, w.height);
+                self.wide_size = (width, height);
             }
             SDL_UpdateTexture(
                 self.wide_texture,
                 std::ptr::null(),
-                w.pixels.as_ptr().cast(),
-                (w.width * 4) as i32,
+                pixels.as_ptr().cast(),
+                (width * 4) as i32,
             );
         }
+    }
+
+    /// The wider view with each object moved back by the part of its step still to come at `t`.
+    fn upload_moved(
+        &mut self,
+        w: &Wide,
+        o: &rc_hw::objects::Objects,
+        steps: &[(i32, i32); 40],
+        t: f32,
+    ) {
+        let mut offsets = [(0, 0); 40];
+        for (off, &d) in offsets.iter_mut().zip(steps) {
+            let (x, y) = rc_hw::wide::step_offset(d, t);
+            *off = (x.round() as i32, y.round() as i32);
+        }
+        let mut picture = vec![0u32; SCREEN_W * SCREEN_H];
+        o.compose(&offsets, &mut picture);
+        self.moved.clear();
+        self.moved.extend_from_slice(&w.pixels);
+        for y in 0..SCREEN_H {
+            let at = (w.inner_y + y) * w.width + w.inner_x;
+            self.moved[at..at + SCREEN_W].copy_from_slice(&picture[y * SCREEN_W..][..SCREEN_W]);
+        }
+        let moved = std::mem::take(&mut self.moved);
+        self.upload_pixels(w.width, w.height, &moved);
+        self.moved = moved;
     }
 
     /// The margin the view has beyond what is shown, for moving it between frames.
@@ -1027,6 +1064,12 @@ impl Host for Window {
         }
     }
 
+    fn wants_objects(&self) -> bool {
+        // The plain picture only: drawn from tiles or blended, the window shows other pixels.
+        let set = &self.options.settings;
+        self.interpolating() && self.textures.is_none() && !set.frame_blend
+    }
+
     fn view(&self) -> Option<(usize, usize)> {
         let set = &self.options.settings;
         let original = set.view == "original" && set.zoom == 100;
@@ -1103,14 +1146,33 @@ impl Host for Window {
             None
         };
         self.last_origin = origin;
+        // Each object's step on the screen, the same way (the camera's part moves with the view).
+        let objects = wide.and_then(|w| w.objects.as_ref());
+        let obj_steps = match (
+            self.interpolating() && !fast_forward,
+            objects,
+            self.last_oam,
+        ) {
+            (true, Some(o), Some(last)) => {
+                let s = rc_hw::objects::object_steps(&last, &o.oam, self.margin() as i32);
+                s.iter().any(|&d| d != (0, 0)).then_some(s)
+            }
+            _ => None,
+        };
+        self.last_oam = objects.map(|o| o.oam);
         if let Some(w) = wide {
             self.upload_wide(w);
         }
         self.frames += 1;
+        let step = match (step, obj_steps) {
+            (None, Some(_)) => Some((0, 0)),
+            (s, _) => s,
+        };
         match step {
             Some(d) => {
                 // From where the camera was to where it is, over this frame's time, a picture
-                // each refresh (the present waits for it).
+                // each refresh (the present waits for it); the objects that moved on the screen
+                // each from where it was.
                 let start = Instant::now();
                 let period = FRAME_NANOS as f32 / 1e9;
                 let half_refresh = 0.5 / self.refresh;
@@ -1118,6 +1180,9 @@ impl Host for Window {
                 loop {
                     let t = start.elapsed().as_secs_f32() / period;
                     let offset = rc_hw::wide::step_offset(d, t);
+                    if let (Some(steps), Some(w), Some(o)) = (&obj_steps, wide, objects) {
+                        self.upload_moved(w, o, steps, t);
+                    }
                     self.render(tile_frame, wide, offset, touched, first);
                     first = false;
                     if start.elapsed().as_secs_f32() + half_refresh >= period {

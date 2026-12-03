@@ -97,6 +97,8 @@ pub struct Ppu {
     pub tiles: Option<Box<TileFrame>>,
     /// This line's objects as tile sources ([`tiles::pack`]), when the layer is on.
     obj_src: [u32; SCREEN_W],
+    /// The background under the objects, when asked for ([`crate::objects`]).
+    pub under: Option<Box<crate::objects::Under>>,
 }
 
 impl Default for Ppu {
@@ -142,6 +144,7 @@ impl Default for Ppu {
             picture: Box::new([0x00ff_ffff; SCREEN_W * SCREEN_H]),
             off_frame_at: DOTS_PER_FRAME as u64,
             tiles: None,
+            under: None,
             obj_src: [tiles::NONE; SCREEN_W],
         };
         p.refresh_colors();
@@ -189,6 +192,13 @@ impl Ppu {
     /// Records the tile layer from the next picture on (or stops).
     pub fn set_tile_layer(&mut self, on: bool) {
         self.tiles = on.then(Default::default);
+    }
+
+    /// Records the background under the objects from now on (or stops); kept when it already is.
+    pub fn set_under(&mut self, on: bool) {
+        if on != self.under.is_some() {
+            self.under = on.then(Default::default);
+        }
     }
 
     /// Picks raw or corrected colours.
@@ -666,6 +676,11 @@ impl Ppu {
             for (i, out) in row[x..end].iter_mut().enumerate() {
                 let color = usize::from((bits >> (14 - 2 * (tx + i))) as u8 & 3);
                 let mut rgb = self.bg_rgb[pal_base + color];
+                if let Some(u) = &mut self.under {
+                    let at = usize::from(ly) * SCREEN_W + x + i;
+                    u.rgb[at] = rgb;
+                    u.cover[at] = u8::from(color != 0) | (u8::from(bg_priority) << 1);
+                }
                 if self.obj_any {
                     let xx = x + i;
                     let oc = self.obj_color[xx];

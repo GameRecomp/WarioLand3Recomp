@@ -25,6 +25,11 @@ struct Stats {
     equal: u64,
     /// The view's middle differs from the picture: (frame, pixels).
     wrong_middle: Option<(u64, usize)>,
+    /// Frames with the objects, frames in which some moved on the screen, and the first frame
+    /// whose objects composed unmoved are not the picture.
+    with_objects: u64,
+    objects_moved: u64,
+    wrong_objects: Option<u64>,
 }
 
 /// A 16:9 view with the interpolation's margin, and the checks on every frame.
@@ -32,6 +37,7 @@ struct Checker {
     input: rc_platform::null::Null,
     stats: Rc<RefCell<Stats>>,
     last: Option<Wide>,
+    last_oam: Option<[u8; 160]>,
 }
 
 /// The pixel the window shows at (`x`, `y`) of the part shown, the view moved by `offset`.
@@ -65,6 +71,21 @@ impl Host for Checker {
             }
             if w.origin.is_some() {
                 s.with_origin += 1;
+            }
+            if let Some(o) = &w.objects {
+                s.with_objects += 1;
+                let mut out = vec![0u32; rc_runtime::hw::SCREEN_W * rc_runtime::hw::SCREEN_H];
+                o.compose(&[(0, 0); 40], &mut out);
+                if out[..] != picture[..] && s.wrong_objects.is_none() {
+                    s.wrong_objects = Some(s.frames);
+                }
+                if let Some(last) = &self.last_oam {
+                    let steps = rc_runtime::hw::objects::object_steps(last, &o.oam, MARGIN as i32);
+                    if steps.iter().any(|&d| d != (0, 0)) {
+                        s.objects_moved += 1;
+                    }
+                }
+                self.last_oam = Some(o.oam);
             }
             let last_origin = self.last.as_ref().and_then(|l| l.origin);
             if let Some(d) = camera_step(last_origin, w.origin, MARGIN as i32) {
@@ -101,6 +122,10 @@ impl Host for Checker {
         let (w, h) = Wide::size_for(16.0 / 9.0, 1.0);
         Some((w + 2 * MARGIN, h + 2 * MARGIN))
     }
+
+    fn wants_objects(&self) -> bool {
+        true
+    }
 }
 
 #[test]
@@ -123,6 +148,7 @@ fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
         input: rc_platform::null::Null::default(),
         stats: stats.clone(),
         last: None,
+        last_oam: None,
     };
     let mut m = Machine::new(&rom, 0x8000, Box::new(host), Box::new(NoBattery));
     m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
@@ -138,9 +164,17 @@ fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
         s.steps,
         agree * 100.0
     );
+    eprintln!(
+        "objects: {} frames, {} with some moved on the screen",
+        s.with_objects, s.objects_moved
+    );
     assert_eq!(
         s.wrong_middle, None,
         "(frame, pixels): the middle is not the picture"
+    );
+    assert_eq!(
+        s.wrong_objects, None,
+        "the objects composed unmoved are not the picture"
     );
     assert_eq!(s.with_view, s.frames);
     if std::env::var_os("RC_INPUT").is_none() {

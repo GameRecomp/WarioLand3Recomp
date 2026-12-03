@@ -95,6 +95,12 @@ pub trait Host {
         None
     }
 
+    /// Whether the wider view should carry the frame's objects and the background under them
+    /// (the window moves each object between frames).
+    fn wants_objects(&self) -> bool {
+        false
+    }
+
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
 }

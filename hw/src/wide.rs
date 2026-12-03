@@ -33,6 +33,9 @@ pub struct Wide {
     /// world's cells and the objects past the edge around it (so smoothing and packs reach the
     /// surroundings).
     pub tiles: Option<TileFrame>,
+    /// The frame's objects and the background under them, when the host asked for them (to
+    /// move each between frames, [`crate::objects`]).
+    pub objects: Option<crate::objects::Objects>,
 }
 
 impl Wide {
@@ -48,6 +51,7 @@ impl Wide {
             pixels: vec![0; width * height],
             origin: None,
             tiles: None,
+            objects: None,
         }
     }
 
