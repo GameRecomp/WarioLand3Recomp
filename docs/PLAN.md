@@ -297,7 +297,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       program, M PLUS Rounded 1c Bold (OFL), cut down to the table's characters (45 KB, built in); the
       glyph table built in, tiles turned on, characters a font lacks keep the game's tile. Each glyph
       fills the game's letter's ink box in its cell (stretched at most a third beyond its proportions),
-      so the text keeps the game's size and spacing; set by the font's em it looked far apart. The
+      so the text keeps the game's size and spacing; set by the font's em it looked far apart
+- [x] The map's level names (a proportional font, letters across tiles) from the outline font too: a
+      table of the font's pieces (`assets/packs/outline-font/lines.txt`, 61 shapes read from the 26
+      English names), lines found in two-colour areas and drawn again when every piece is known
+      (`rc_platform::text`, about 0.1–0.3 ms a frame); exact glyph bounds, so letters across two tiles
+      meet to the pixel; a wide letter in a narrow place stretched up to twice and set on the floor. The
       table's comma and full stop were mixed up: 168b71 is the comma (by its pixels), the shape listed as
       the comma is the language menu's "(" (taken out); the full stop's shape is **(open)**
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with

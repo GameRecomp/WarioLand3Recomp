@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: MIT
+# Wario Land 3's proportional text (the map's level names, drawn across tiles): the shape of a
+# piece of a line = its characters, for the outline font (docs/DEVELOPMENT.md, "Tiles as textures
+# and packs"). A piece is a run of columns with ink, cut to its own rows; letters the game sets
+# touching are one piece ("Th", "of"). The shape: FNV-1a 64 over its width, its height and each row
+# as two bytes (bit x for column x, low byte first). English only; a line with a piece not here
+# keeps the game's own letters.
+e332e21b1c634988 = 1
+3c2d81814e82e033 = 2
+9fc869b35d3457ac = 3
+77775e89d04ecc57 = 4
+98f90cf53841136d = 5
+f5bcd45e57925857 = 6
+3599145d970634ec = 7
+e38db47ce4c05ee3 = A
+e47ec947839a75e8 = B
+14bf5b2f1ee0520e = C
+3a8165f810201fc6 = D
+195c708f3f57c2e7 = E
+fdeea832a0d66b98 = E
+fdb17c32a0a272b6 = F
+478122746d481295 = Fe
+613e1c40ec8d1ada = Fo
+b6a87a6b5d11921f = Fr
+2326f1c46bec6e92 = G
+ae29da6878435ed8 = H
+b9866847f9a3c420 = I
+3db850c7f0525e87 = N
+4414b3d36d29d3ee = O
+3853d2f2ff38b986 = P
+27c6738b599aa845 = Pe
+7fccbeae0dfa1d66 = R
+e84f98a527d24dd9 = S
+7d8ade5d76523b2d = S
+167f528e3b9afb5e = Te
+3711164df7bf07ae = Th
+08869373398c3032 = Ti
+e0d08e58e4508c41 = To
+3fa48536051bc691 = Tu
+f9309b0447fa8765 = V
+a0d3a19873b599ea = W
+f7a68b547ab31fea = W
+a9909c8ebbde020d = a
+3ee29b54b32e0a65 = at
+1bde1a3df0216194 = av
+546fcdc49bdfb277 = b
+7747a901cb64dacf = c
+5dab91f94c1c9bb6 = d
+397e926a5207d791 = e
+8b15cb252c1db8f0 = f
+a74025b00419ea1a = g
+544039c49bb74639 = h
+4c14c71955a58d89 = i
+daf3b77548a3b5b7 = k
+85c50c7e941db5ae = l
+a243b1c636b4d8e4 = m
+50eef4c273bc98d9 = n
+9abe4f22045c57ff = o
+0ad34a5d7f99e7f5 = of
+3569beb6b61240e0 = o’s
+53eb1b7f615ef335 = p
+ca7dc79a5192c142 = r
+faab9ba3392c8ac1 = s
+c4896b93f66ed666 = t
+177400965fb8bde8 = u
+7f2505ffcc74b12f = v
+9c0f71f1b009c06d = w
+dd3c1f1877005935 = y

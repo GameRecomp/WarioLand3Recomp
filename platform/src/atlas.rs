@@ -14,6 +14,12 @@ pub const MAX_SIZE: usize = 4096;
 /// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
 type TextureId = (TileKey, u64);
 
+/// Where a quad's texture comes from: its tile (with its patch when smoothed), or a line of text.
+enum Source {
+    Tile(Option<Vec<tiles::Px>>),
+    Text(crate::text::TileText),
+}
+
 /// A frame's drawing: the textures to upload first (slot, [`Atlas::slot`] a side, RGBA), then the
 /// quads (in the frame's pixels) and the slot each samples.
 pub struct Prepared {
@@ -119,42 +125,67 @@ impl Atlas {
         // Smoothing: whole tiles with their surroundings in their layer, so no seams.
         let smooth = textures.mode() == tiles::Mode::Smooth;
         self.frames += 1;
-        let mut wanted: Vec<(Quad, TextureId, Option<Vec<tiles::Px>>)> = Vec::new();
-        for layer in [&frame.bg, &frame.obj] {
+        // Proportional text drawn again from the outline font: its tiles by their place.
+        let lines = textures.text_lines(frame);
+        let mut wanted: Vec<(Quad, TextureId, Source)> = Vec::new();
+        for (n, layer) in [&frame.bg, &frame.obj].into_iter().enumerate() {
             let pixels = smooth.then(|| tiles::layer_pixels(frame, layer));
             for q in tiles::quads(layer, frame.width) {
                 let key = frame.tiles[usize::from(q.tile)];
+                let text = (n == 0 && q.u0 < q.u1 && q.v0 < q.v1)
+                    .then(|| {
+                        let at = (
+                            i32::from(q.x) - q.u0 as i32,
+                            i32::from(q.y) - q.v0 as i32,
+                            q.tile,
+                        );
+                        lines.get(&at)
+                    })
+                    .flatten();
+                if let Some(t) = text {
+                    wanted.push((q, (key, t.hash()), Source::Text(t.clone())));
+                    continue;
+                }
                 let patch = pixels
                     .as_deref()
                     .and_then(|p| tiles::patch(&q, p, frame.width));
                 let id = (key, patch.as_deref().map_or(0, tiles::patch_hash));
-                wanted.push((q, id, patch));
+                wanted.push((q, id, Source::Tile(patch)));
             }
         }
         // The slots this frame keeps, then the textures it lacks, made together.
         let mut missing: Vec<(TileKey, Option<Vec<tiles::Px>>)> = Vec::new();
-        let mut missing_ids = std::collections::HashSet::new();
-        for (_, id, patch) in &mut wanted {
+        let mut missing_ids = Vec::new();
+        let mut missing_text: Vec<(TextureId, tiles::Texture)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for (_, id, source) in &mut wanted {
             match self.slots.get(id) {
                 Some(&s) => self.slot_used[s as usize] = self.frames,
                 None => {
-                    if missing_ids.insert(*id) {
-                        missing.push((id.0, patch.take()));
+                    if seen.insert(*id) {
+                        match source {
+                            Source::Tile(patch) => {
+                                missing.push((id.0, patch.take()));
+                                missing_ids.push(*id);
+                            }
+                            Source::Text(t) => missing_text.push((*id, textures.make_text(t))),
+                        }
                     }
                 }
             }
         }
         let mut uploads = Vec::new();
-        if !missing.is_empty() {
-            let made = textures.make_many(&missing);
-            for ((key, patch), t) in missing.iter().zip(made) {
-                let id = (*key, patch.as_deref().map_or(0, tiles::patch_hash));
-                let s = self.free_slot();
-                self.slots.insert(id, s);
-                self.slot_ids[s as usize] = Some(id);
-                self.slot_used[s as usize] = self.frames;
-                uploads.push((s, t));
-            }
+        let made = if missing.is_empty() {
+            Vec::new()
+        } else {
+            textures.make_many(&missing)
+        };
+        for (id, t) in missing_ids.into_iter().zip(made).chain(missing_text) {
+            let s = self.free_slot();
+            self.slots.insert(id, s);
+            self.slot_ids[s as usize] = Some(id);
+            self.slot_used[s as usize] = self.frames;
+            uploads.push((s, t));
         }
         let quads = wanted
             .iter()

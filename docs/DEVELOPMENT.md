@@ -214,7 +214,12 @@ OmniScale to the size they are shown at (on a 4K display 15 times; the browser a
 - `<shape>.png`: replaces the tile in every colour; `<shape>_<colours>.png` only in those colours. Square,
   a multiple of 8 a side (drawn at 32), with alpha for objects.
 - `font.ttf` and `glyphs.txt` with `<shape> = <character>` lines (`space` for a blank): text tiles drawn
-  as glyphs of the font, in the tile's colours.
+  as glyphs of the font, in the tile's colours, each fitted into the place of the game's letter.
+- `lines.txt` with `<shape> = <characters>` lines: proportional text drawn across tiles (the map's level
+  names). The background is searched for areas in two colours; their ink is cut into lines (rows with
+  ink) and pieces (columns with ink, letters set touching being one piece: `Th`), and a line whose every
+  piece is in the table is drawn again from the font, each piece in its place (`platform/src/text.rs`;
+  the shape's hash is described in the built-in `assets/packs/outline-font/lines.txt`).
 
 `dump_tiles = true` writes every tile the game shows to `dump/<shape>_<colours>.png` (8 x 8), named as a
 pack wants them: copy the ones to replace into the pack, enlarge and edit them. Dumped tiles and packs made

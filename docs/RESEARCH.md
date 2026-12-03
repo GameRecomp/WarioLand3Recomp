@@ -53,6 +53,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
      one whose blocks give the tiles on screen.
    - Levels have no HUD on screen (the window is off, WY = 144).
+   - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
+     tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
+     the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often
+     touching ("Th", "of"). **(open)**: where the Japanese names lie.
    - **The scene state** (2026-12-03): WRAM 0xC09C counts the steps of the running scene (0–3 as one
      begins, the title 4–7, the language menu 17–18, the map 8–11 and 24–33); it is 19 exactly while the
      story after "New Game" plays, from the forest to the end of the temple's talk (frames 2461–8932 of

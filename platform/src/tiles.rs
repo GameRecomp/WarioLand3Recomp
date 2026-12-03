@@ -314,6 +314,8 @@ pub struct Textures {
     mode: Mode,
     pack: Option<Pack>,
     glyphs: HashMap<String, char>,
+    /// Proportional text's pieces (`lines.txt`).
+    lines: crate::text::LineTable,
     font: Option<ab_glyph::FontVec>,
     dump: Option<PathBuf>,
     dumped: std::collections::HashSet<String>,
@@ -338,10 +340,14 @@ impl Textures {
     /// As [`Textures::new`], the pack's files from anywhere.
     pub fn with_pack(mode: Mode, pack: Option<Pack>, dump: Option<&Path>) -> Textures {
         let mut glyphs = HashMap::new();
+        let mut lines = crate::text::LineTable::default();
         let mut font = None;
         if let Some(p) = &pack {
             if let Some(text) = p.read("glyphs.txt").and_then(|b| String::from_utf8(b).ok()) {
                 glyphs = parse_glyphs(&text);
+            }
+            if let Some(text) = p.read("lines.txt").and_then(|b| String::from_utf8(b).ok()) {
+                lines = crate::text::LineTable::parse(&text);
             }
             if let Some(bytes) = p.read("font.ttf") {
                 font = ab_glyph::FontVec::try_from_vec(bytes).ok();
@@ -352,6 +358,9 @@ impl Textures {
         if font.is_some() && glyphs.is_empty() {
             glyphs = parse_glyphs(GAME_GLYPHS);
         }
+        if font.is_some() && lines.is_empty() {
+            lines = crate::text::LineTable::parse(crate::text::GAME_LINES);
+        }
         if let Some(d) = dump {
             let _ = std::fs::create_dir_all(d);
         }
@@ -359,6 +368,7 @@ impl Textures {
             mode,
             pack,
             glyphs,
+            lines,
             font,
             dump: dump.map(Path::to_path_buf),
             dumped: Default::default(),
@@ -407,7 +417,44 @@ impl Textures {
         if self.glyphs.is_empty() {
             self.glyphs = parse_glyphs(GAME_GLYPHS);
         }
+        if self.lines.is_empty() {
+            self.lines = crate::text::LineTable::parse(crate::text::GAME_LINES);
+        }
         Ok(())
+    }
+
+    /// The frame's tiles that show proportional text drawn again from the outline font (none
+    /// without a font).
+    pub fn text_lines(
+        &self,
+        frame: &TileFrame,
+    ) -> HashMap<crate::text::Place, crate::text::TileText> {
+        match &self.font {
+            Some(_) => crate::text::find(frame, &self.lines),
+            None => HashMap::new(),
+        }
+    }
+
+    /// A tile of a line of proportional text: its background, the pieces drawn from the font.
+    pub fn make_text(&self, text: &crate::text::TileText) -> Texture {
+        let slot = self.slot();
+        let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
+        let bg = rgb(text.background);
+        let mut pixels = vec![[bg[0], bg[1], bg[2], 255]; slot * slot];
+        if let Some(font) = &self.font {
+            let f = slot as f32 / 8.0;
+            for (s, b) in &text.pieces {
+                draw_fitted(
+                    font,
+                    s,
+                    [b[0] * f, b[1] * f, b[2] * f, b[3] * f],
+                    rgb(text.ink),
+                    &mut pixels,
+                    slot,
+                );
+            }
+        }
+        Texture { size: slot, pixels }
     }
 
     /// The tile's texture, [`Textures::slot`] a side.
@@ -595,7 +642,6 @@ fn load_png(bytes: &[u8], name: &str, slot: usize) -> Option<Texture> {
 /// A character of the outline font in the tile's colours: its background colour 0 (or
 /// transparent, for objects), the ink the colour the tile uses most.
 fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Texture {
-    use ab_glyph::Font;
     let mut counts = [0usize; 4];
     for y in 0..8 {
         for x in 0..8 {
@@ -645,41 +691,96 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Textur
     }
     let f = slot as f32 / 8.0;
     let target = [x0 as f32 * f, y0 as f32 * f, x1 as f32 * f, y1 as f32 * f];
-    let (tw, th) = (target[2] - target[0], target[3] - target[1]);
-    // The glyph's ink at a large size, for its proportions.
+    draw_fitted(font, &ch.to_string(), target, ink, &mut pixels, slot);
+    Texture { size: slot, pixels }
+}
+
+/// How far a glyph may be stretched beyond its proportions to fill the game's letter's place:
+/// the map's font has narrow letters (a W of 5 × 10 pixels), and a W kept in proportion there
+/// is a small one.
+const STRETCH: f32 = 2.0;
+
+/// `text` set from `font` in one line: each glyph and its pen's place, and the ink's exact bounds
+/// (x0, y0, x1, y1) from the pen's start on the baseline.
+fn layout(
+    font: &ab_glyph::FontVec,
+    text: &str,
+    scale: ab_glyph::PxScale,
+) -> (Vec<(ab_glyph::GlyphId, f32)>, Option<[f32; 4]>) {
+    use ab_glyph::{Font, ScaleFont};
+    let scaled = font.as_scaled(scale);
+    let (hs, vs) = (scaled.h_scale_factor(), scaled.v_scale_factor());
+    let mut pen = 0.0;
+    let mut glyphs = Vec::new();
+    let mut bounds: Option<[f32; 4]> = None;
+    for ch in text.chars() {
+        let id = font.glyph_id(ch);
+        if let Some(o) = font.outline(id) {
+            // (ab_glyph's unscaled bounds: min.y the top, y growing upward.)
+            let b = [
+                pen + o.bounds.min.x * hs,
+                -o.bounds.min.y * vs,
+                pen + o.bounds.max.x * hs,
+                -o.bounds.max.y * vs,
+            ];
+            let (y0, y1) = (b[1].min(b[3]), b[1].max(b[3]));
+            bounds = Some(match bounds {
+                None => [b[0], y0, b[2], y1],
+                Some(u) => [u[0].min(b[0]), u[1].min(y0), u[2].max(b[2]), u[3].max(y1)],
+            });
+        }
+        glyphs.push((id, pen));
+        pen += scaled.h_advance(id);
+    }
+    (glyphs, bounds)
+}
+
+/// Draws `text` from `font` in `ink` fitted into `target` (x0, y0, x1, y1 in the texture's pixels,
+/// which may reach beyond it): the ink fills the box, stretched either way by at most
+/// [`STRETCH`] beyond the fit that keeps its proportions (a dash, a dot keep theirs). Exact bounds, so a
+/// piece drawn into two neighbouring tiles meets itself to the pixel.
+fn draw_fitted(
+    font: &ab_glyph::FontVec,
+    text: &str,
+    target: [f32; 4],
+    ink: [u8; 3],
+    pixels: &mut [[u8; 4]],
+    slot: usize,
+) {
+    use ab_glyph::Font;
     const REFERENCE: f32 = 1000.0;
-    let id = font.glyph_id(ch);
-    let Some(r) =
-        font.outline_glyph(id.with_scale_and_position(REFERENCE, ab_glyph::point(0.0, 0.0)))
-    else {
-        return Texture { size: slot, pixels };
+    let (_, Some(r)) = layout(font, text, ab_glyph::PxScale::from(REFERENCE)) else {
+        return;
     };
-    let rb = r.px_bounds();
-    let (rw, rh) = (
-        rb.width().max(1.0) / REFERENCE,
-        rb.height().max(1.0) / REFERENCE,
-    );
-    // Fitted into the letter's box, either way stretched by at most a third beyond the fit that
-    // keeps the glyph's proportions (a dash, a dot keep theirs).
+    let (tw, th) = (target[2] - target[0], target[3] - target[1]);
+    let rw = (r[2] - r[0]).max(1.0) / REFERENCE;
+    let rh = (r[3] - r[1]).max(1.0) / REFERENCE;
     let (fx, fy) = (tw / rw, th / rh);
     let even = fx.min(fy);
     let scale = ab_glyph::PxScale {
-        x: fx.min(even * 4.0 / 3.0),
-        y: fy.min(even * 4.0 / 3.0),
+        x: fx.min(even * STRETCH),
+        y: fy.min(even * STRETCH),
     };
-    let mut g = id.with_scale_and_position(scale, ab_glyph::point(0.0, 0.0));
-    if let Some(o) = font.outline_glyph(g.clone()) {
-        let b = o.px_bounds();
-        g.position = ab_glyph::point(
-            (target[0] + target[2]) / 2.0 - (b.min.x + b.max.x) / 2.0,
-            (target[1] + target[3]) / 2.0 - (b.min.y + b.max.y) / 2.0,
-        );
-    }
-    if let Some(outlined) = font.outline_glyph(g) {
-        let b = outlined.px_bounds();
+    let (glyphs, Some(b)) = layout(font, text, scale) else {
+        return;
+    };
+    let ox = (target[0] + target[2]) / 2.0 - (b[0] + b[2]) / 2.0;
+    // A glyph lower than its box (a wide letter in a narrow one): on the box's floor, where the
+    // line's letters stand, not floating in its middle.
+    let oy = if scale.y < fy * 0.99 {
+        target[3] - b[3]
+    } else {
+        (target[1] + target[3]) / 2.0 - (b[1] + b[3]) / 2.0
+    };
+    for (id, pen) in glyphs {
+        let g = id.with_scale_and_position(scale, ab_glyph::point(ox + pen, oy));
+        let Some(outlined) = font.outline_glyph(g) else {
+            continue;
+        };
+        let pb = outlined.px_bounds();
         outlined.draw(|x, y, cov| {
-            let px = x as i32 + b.min.x as i32;
-            let py = y as i32 + b.min.y as i32;
+            let px = x as i32 + pb.min.x as i32;
+            let py = y as i32 + pb.min.y as i32;
             if px < 0 || py < 0 || px >= slot as i32 || py >= slot as i32 {
                 return;
             }
@@ -691,7 +792,6 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Textur
             p[3] = p[3].max((a * 255.0) as u8);
         });
     }
-    Texture { size: slot, pixels }
 }
 
 #[cfg(test)]

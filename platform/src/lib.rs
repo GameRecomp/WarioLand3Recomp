@@ -19,6 +19,7 @@ pub mod null;
 pub mod omniscale;
 pub mod png;
 pub mod settings;
+pub mod text;
 pub mod tiles;
 pub mod touch;
 
