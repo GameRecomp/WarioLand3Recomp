@@ -469,10 +469,13 @@ function draw(t) {
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     const p = rt.wl3_uploads();
     const size = 4 + SLOT * SLOT * 4;
+    // Slots a row, whole ones as the atlas counts them (Atlas::slot_origin): a slot of 40 or 48
+    // pixels (factor 5 or 6) does not divide the atlas's side.
+    const row = Math.floor(ATLAS / SLOT);
     for (let i = 0; i < uploads; i++) {
       const slot = new DataView(rt.memory.buffer, p + i * size, 4).getUint32(0, true);
-      const sx = (slot % (ATLAS / SLOT)) * SLOT;
-      const sy = Math.floor(slot / (ATLAS / SLOT)) * SLOT;
+      const sx = (slot % row) * SLOT;
+      const sy = Math.floor(slot / row) * SLOT;
       gl.texSubImage2D(gl.TEXTURE_2D, 0, sx, sy, SLOT, SLOT, gl.RGBA, gl.UNSIGNED_BYTE,
         new Uint8Array(rt.memory.buffer, p + i * size + 4, SLOT * SLOT * 4));
     }
