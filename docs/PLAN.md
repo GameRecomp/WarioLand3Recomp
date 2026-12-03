@@ -137,8 +137,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] mooneye-test-suite (fetched by `tools/test-roms`): 60 of the 67 for a CGB pass; the 7 open ones pinned
       in the test with their reasons (5 are DMG compatibility mode, which the machine never enters)
 - [x] The game boots and runs its intro interpreted, in the SDL3 window with sound
-- [x] Through the intro, the temple and the map into the first level ("Out of the Woods") by scripted
-      input: walking, jumping, scrolling, enemies; the game saves ("Save Complete")
+- [x] Through the intro, the temple and the map into the first level by scripted input: walking,
+      jumping, scrolling, enemies; the game saves (and says so)
 - [ ] Played by hand; a saved game loaded
 - [x] Scripted runs: `RC_INPUT` (buttons at frames), `RC_FRAMES`, `RC_SCREENSHOT` (PNG)
 - [x] A frame hash log (`RC_FRAMEHASH`); two runs with the same input give the same hashes

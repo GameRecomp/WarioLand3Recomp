@@ -60,7 +60,7 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
   the next event.
 
 - The title screen takes A (not Start); the language is chosen there. In the temple, Left opens the map
-  and B returns; the map's first level is "Out of the Woods".
+  and B returns; the first level is the first place on the map.
 - A trace through the intro, the temple, the map and the start of the first level (12 600 frames) executed
   18 719 distinct instructions and found 501 function entries.
 
