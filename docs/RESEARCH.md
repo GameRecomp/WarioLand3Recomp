@@ -48,6 +48,9 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
      one whose blocks give the tiles on screen.
    - Levels have no HUD on screen (the window is off, WY = 144).
+   - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
+     row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
+     level (`tools/first-level-input`).
    - **(open)**: whether every level and room uses this layout (other widths, the map screen, the
      temple, bonus games); how the game decides which objects live and are drawn (their table and the
      window around the camera); what changes the block map while playing (broken blocks).
@@ -71,7 +74,7 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
   frames): 126 KB of code (48 KB executed), 2 664 entries, 126 tables, no dynamic sites, no problems. Two
   tables had been read too far into code the new trace reached; the discovery now ends a table where code
   turns out to start and makes the map again.
-- The **attract demo** (no input: after the title screen waits, the game plays levels by itself) ran
+- The **attract demo** (no input: after the title screen waits, the game plays scenes by itself, inside a framed screen) ran
   code neither trace had reached: 4 867 places interpreted in 30 000 frames. Its trace adds 217 seeds; the
   map grows to 142 KB of code (71 384 instructions, 3 014 entries, 138 tables), still no dynamic sites and
   no problems, and the demo then runs without interpreted ROM code.

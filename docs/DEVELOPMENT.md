@@ -187,6 +187,9 @@ whole. Interpolation needs the window and a fast display; it has not been tried 
 - Tests that need the dump or the test ROMs are `#[ignore]`d and read them from `orig/`:
   `cargo test --workspace -- --ignored`. `runtime/tests/tiles.rs` composes every frame from the tile layer
   and compares it with the picture (`RC_INPUT=@file RC_TILE_FRAMES=N` for a recorded session).
+- `games/warioland3/tests/wide.rs`: the wider view over a run, its middle against the picture in every
+  frame and the camera's interpolation against the frame before (`--no-default-features`;
+  `RC_INPUT=@file RC_WIDE_FRAMES=N` with a run that plays a level, such as `tools/first-level-input`'s).
 - Difftests of every instruction form against the interpreter (random states): lifted Rust and native code
   (`cargo test -p rc-difftest`), the WebAssembly module (`node tools/difftest-wasm.mjs`).
 - Frame-hash comparisons of whole runs against the interpreter: `tools/compare-runs` (a recorded session),

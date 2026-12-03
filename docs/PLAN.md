@@ -191,7 +191,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 - [ ] A playthrough lifted, misses logged (`RC_TRACE=misses`) and seeded until there are none in ROM code
 - [x] Frame-hash comparison lifted against interpreted over long scripted runs: identical so far
-- [x] The attract demo (no input: the game plays levels by itself) traced and seeded: 217 new entries,
+- [x] The attract demo (no input: the game plays scenes by itself, inside a framed screen) traced and seeded: 217 new entries,
       the code map from 63 265 to 71 384 instructions; 30 000 frames of it without interpreted ROM code,
       the same frames from the interpreter, lifted Rust, Cranelift's code and the WebAssembly module
 - [x] Sessions recorded (`RC_RECORD`, the buttons of every frame) and replayed headless (`RC_INPUT=@file`)
@@ -293,8 +293,11 @@ of a wider one; the game's state is never changed for the view, except by the op
       objects moving on screen still step at 60 Hz
 - [x] The middle of the view is the picture itself (copied, a unit test in `rc_hw::wide`); headless
       captures (`RC_VIEW`) of the first level checked by eye at 16:9 and zoom 50 %
-- [ ] Tests over the recorded session: the middle equals the plain picture in every frame with the view
-      on; interpolation at t = 1 equals the frame itself
+- [x] Tests over a whole run (`games/warioland3/tests/wide.rs`, a 16:9 view with the margin): the middle
+      equals the plain picture in every frame; the camera's step and the offset are shared with the
+      window (`rc_hw::wide::camera_step`, `step_offset`), at t = 1 the frame itself, at t = 0 the frame
+      before (99 % of the pixels shown alike over `tools/first-level-input`: 19 000 frames, 5 450 in the
+      level, 1 257 steps; the rest is what moved)
 
 ### M7 – Converter and native platforms
 

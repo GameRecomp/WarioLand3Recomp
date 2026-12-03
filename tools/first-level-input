@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+#
+# Prints an RC_INPUT script that plays from power-on into the first level and walks it right,
+# left and right again, jumping (about 19 000 frames). For tests that need a level on screen:
+#   tools/first-level-input > traces/first-level.txt
+#   RC_INPUT=@traces/first-level.txt RC_WIDE_FRAMES=19000 cargo test --release -p warioland3 \
+#     --no-default-features --test wide -- --ignored --nocapture
+set -euo pipefail
+s=""
+# The title, the story and the temple's text: A until it is done.
+for f in $(seq 3000 60 11700); do s="$s,$f:a:5"; done
+# Out of the temple onto the map, left to the first level, in.
+s="${s#,},11800:t:5,12100:b:5,12400:d:120,12700:l:120,13000:r:120,13300:l:10,13500:a:5"
+# Through the level.
+s="$s,14000:r:2500,16600:l:800,17500:r:1500"
+for f in $(seq 14050 100 18900); do s="$s,$f:a:25"; done
+echo "$s"

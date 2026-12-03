@@ -10,7 +10,7 @@ use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-mod wide;
+pub mod wide;
 
 const MANIFEST: &str = include_str!("../game.toml");
 
