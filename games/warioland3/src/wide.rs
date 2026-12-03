@@ -293,9 +293,22 @@ fn matches(bus: &Bus, wx: i32, wy: i32, rows: &[i32]) -> usize {
 const SCENE_STATE: u16 = 0xc09c;
 const STORY: u8 = 19;
 
+/// The frame textures of screens without a map (their tiles' shapes, `TileKey::shape_hash`): the
+/// orange checks around the map and the level names, the green ones around the attract demo's
+/// lesson. The tiles at the picture's edge carry its border line, so the texture comes from these.
+const FRAME_TEXTURES: [u64; 3] = [
+    0x4c8c_2d06_23b7_90d5,
+    0xd519_a355_a976_1bad,
+    0x8463_251c_d857_f4dd,
+];
+
 impl Surroundings for Levels {
     fn original_only(&self, bus: &Bus) -> bool {
         bus.peek(SCENE_STATE) == STORY
+    }
+
+    fn frame_texture(&self, shape: u64) -> bool {
+        FRAME_TEXTURES.contains(&shape)
     }
 
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {

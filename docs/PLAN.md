@@ -369,6 +369,11 @@ of a wider one; the game's state is never changed for the view, except by the op
 - [x] The story after "New Game" (the forest, the cave, the music box, the temple's talk) stays 4:3 between
       bars, as the maintainer asked (continued it looked wrong): the game module says so
       (`Surroundings::original_only`, the scene state at 0xC09C being 19)
+- [x] Frames run on: the map's orange checks and the green ones around the attract demo's lesson fill
+      the whole view (any width, and above and below when zoomed out) instead of bars. The game module
+      names the texture's tiles by shape (`Surroundings::frame_texture`; the tiles at the picture's
+      edge carry its border line); beyond the screen each cell takes the nearest texture cell of the
+      same row and column parity (a two-tile check runs on), else of the same row parity
 - [x] A blank screen (off while the game starts or between scenes, or one colour) without a map fills the
       whole view in its colour: no white 4:3 box between black bars before the intro
 - [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where

@@ -53,6 +53,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
      one whose blocks give the tiles on screen.
    - Levels have no HUD on screen (the window is off, WY = 144).
+   - **Frame textures** (2026-12-03): the map's frame is the orange check 4c8c2d0623b790d5, flipped
+     both ways every other row; the tiles at the map picture's edge (63ee98...) carry its dark border.
+     The attract demo's lesson sits in green checks of two tiles (d519a355..., 8463251c...)
+     alternating by row and column; its edge tiles differ left and right. (Shapes as
+     `TileKey::shape_hash`.)
    - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often

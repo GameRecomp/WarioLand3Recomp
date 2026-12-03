@@ -33,6 +33,12 @@ pub trait Surroundings {
     fn original_only(&self, _bus: &Bus) -> bool {
         false
     }
+    /// Whether a tile (by its shape: FNV-1a 64 of its 16 bytes, as `TileKey::shape_hash`) is a
+    /// screen's frame texture (the map's checks around the picture): where a screen without a
+    /// map does not continue, the texture does, instead of bars.
+    fn frame_texture(&self, _shape: u64) -> bool {
+        false
+    }
     /// The game's objects to draw beyond the screen (those OAM cannot place there), front first;
     /// asked after `origin`.
     fn sprites(&self, _bus: &Bus) -> Vec<rc_hw::wide::Sprite> {
@@ -360,7 +366,14 @@ impl Ctx {
             .as_ref()
             .is_some_and(|s| s.original_only(bus));
         let screen = match origin {
-            None if bus.ppu.on() && !blank && !original => ScreenFill::of(bus),
+            None if bus.ppu.on() && !blank && !original => {
+                let texture = |shape: u64| {
+                    self.surroundings
+                        .as_ref()
+                        .is_some_and(|s| s.frame_texture(shape))
+                };
+                ScreenFill::of(bus, &texture)
+            }
             _ => None,
         };
         let origin = origin.or(screen.as_ref().map(|s| s.origin));
@@ -416,6 +429,9 @@ struct ScreenFill {
     bottom: i32,
     above: (u8, u8),
     below: (u8, u8),
+    /// The screen's cells of a frame texture (the game module names its tiles), by place: what
+    /// continues where the map does not, and above and below.
+    texture: Vec<((i32, i32), (u8, u8))>,
 }
 
 /// How many map columns beyond the screen are looked at, and the share of their cells the same
@@ -424,7 +440,7 @@ const FIT_COLUMNS: i32 = 4;
 const FIT_SHARE: f32 = 0.8;
 
 impl ScreenFill {
-    fn of(bus: &Bus) -> Option<ScreenFill> {
+    fn of(bus: &Bus, frame_texture: &dyn Fn(u64) -> bool) -> Option<ScreenFill> {
         // (LCDC's bit 0 does not turn the background off on the CGB: it only gives up its
         // priority over objects.)
         let p = &bus.ppu;
@@ -479,7 +495,18 @@ impl ScreenFill {
                 .map(|(c, _)| c)
                 .unwrap_or_default()
         };
+        // The frame texture's cells on screen.
+        let mut texture = Vec::new();
+        for cy in top..=bottom {
+            for cx in left..=right {
+                let c = ring(vram, map, cx, cy);
+                if frame_texture(cell_shape(vram, p.lcdc, c)) {
+                    texture.push(((cx, cy), c));
+                }
+            }
+        }
         Some(ScreenFill {
+            texture,
             origin: (scx, scy),
             map,
             left,
@@ -493,9 +520,31 @@ impl ScreenFill {
         })
     }
 
+    /// The frame texture at (cx, cy) beyond the screen: the nearest texture cell on screen in a
+    /// row and column of the same parity (a texture of two cells either way, as the tutorial's
+    /// checks, runs on), else in a row of the same parity (one whose columns are alike, as the
+    /// map's); none without a texture.
+    fn texture_at(&self, cx: i32, cy: i32) -> Option<(u8, u8)> {
+        let (nx, ny) = (
+            cx.clamp(self.left, self.right),
+            cy.clamp(self.top, self.bottom),
+        );
+        let nearest = |same_column: bool| {
+            self.texture
+                .iter()
+                .filter(|((x, y), _)| {
+                    (y - cy).rem_euclid(2) == 0 && (!same_column || (x - cx).rem_euclid(2) == 0)
+                })
+                .min_by_key(|((x, y), _)| ((y - ny).abs(), (x - nx).abs(), *y, *x))
+                .map(|&(_, c)| c)
+        };
+        nearest(true).or_else(|| nearest(false))
+    }
+
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
-        if (cx < self.left && !self.left_fits) || (cx > self.right && !self.right_fits) {
-            return None;
+        let outside = (cx < self.left && !self.left_fits) || (cx > self.right && !self.right_fits);
+        if outside || ((cy < self.top || cy > self.bottom) && !self.texture.is_empty()) {
+            return self.texture_at(cx, cy);
         }
         Some(if cy < self.top {
             self.above
@@ -508,6 +557,22 @@ impl ScreenFill {
 }
 
 /// The BG map's cell (tile, attributes) at a cell position, the map wrapping every 32 cells.
+/// A BG map cell's tile shape: FNV-1a 64 of its 16 bytes (as `TileKey::shape_hash`), from the tile
+/// data LCDC selects and the VRAM bank its attributes name.
+fn cell_shape(vram: &rc_hw::ppu::Vram, lcdc: u8, (tile, attr): (u8, u8)) -> u64 {
+    let base = if lcdc & 0x10 != 0 {
+        usize::from(tile) * 16
+    } else {
+        (0x1000 + i32::from(tile as i8) * 16) as usize
+    };
+    let at = base + if attr & 8 != 0 { 0x2000 } else { 0 };
+    vram[at..at + 16]
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+        })
+}
+
 fn ring(vram: &rc_hw::ppu::Vram, map: usize, cx: i32, cy: i32) -> (u8, u8) {
     let at = map + (cy.rem_euclid(32) * 32 + cx.rem_euclid(32)) as usize;
     (vram[at], vram[0x2000 + at])
@@ -533,4 +598,47 @@ pub fn service(c: &mut Cpu, x: &mut Ctx) -> bool {
         c.deadline = 0;
     }
     entered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fill(texture: Vec<((i32, i32), (u8, u8))>) -> ScreenFill {
+        ScreenFill {
+            origin: (0, 0),
+            map: 0x1800,
+            left: 0,
+            right: 19,
+            left_fits: false,
+            right_fits: false,
+            top: 0,
+            bottom: 17,
+            above: (0, 0),
+            below: (0, 0),
+            texture,
+        }
+    }
+
+    #[test]
+    fn a_frame_texture_runs_on_beside_the_screen_by_parity() {
+        // Checks of two tiles either way at the bottom left: beside the screen they alternate on
+        // in both directions, in every row.
+        let f = fill(vec![
+            ((0, 12), (1, 0)),
+            ((1, 12), (2, 0)),
+            ((0, 13), (2, 0)),
+            ((1, 13), (1, 0)),
+        ]);
+        assert_eq!(f.texture_at(-1, 12), Some((2, 0)));
+        assert_eq!(f.texture_at(-2, 12), Some((1, 0)));
+        assert_eq!(f.texture_at(-1, 3), Some((1, 0)));
+        assert_eq!(f.texture_at(25, 2), Some((2, 0)));
+        assert_eq!(f.texture_at(-3, -1), Some((1, 0)), "above the screen too");
+        // A texture whose columns are alike (one column on screen): every column takes it.
+        let f = fill(vec![((0, 15), (7, 0)), ((0, 16), (7, 0x60))]);
+        assert_eq!(f.texture_at(-1, 3), Some((7, 0)));
+        assert_eq!(f.texture_at(-2, 4), Some((7, 0x60)));
+        assert_eq!(fill(Vec::new()).texture_at(-1, 3), None, "no texture: bars");
+    }
 }
