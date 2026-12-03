@@ -390,6 +390,14 @@ impl Textures {
         self.mode
     }
 
+    /// The game's text from the outline font that comes with the program, unless the pack
+    /// brought one of its own.
+    pub fn use_outline_font(&mut self) {
+        if self.font.is_none() {
+            let _ = self.set_font(OUTLINE_FONT.to_vec());
+        }
+    }
+
     /// The game's text drawn from this outline font (TrueType or OpenType), whatever the pack
     /// says; the glyph table is the pack's if it has one, else the one built in for the game's
     /// font. Characters the font lacks keep the game's tile.
@@ -489,6 +497,10 @@ impl Textures {
 /// The glyph table for Wario Land 3's own text font (which tile shape is which character: English
 /// letters, digits, signs, kana), for an outline font without a table of its own.
 const GAME_GLYPHS: &str = include_str!("../../assets/packs/outline-font/glyphs.txt");
+
+/// The outline font that comes with the program: M PLUS Rounded 1c Bold (SIL Open Font License,
+/// LICENSES/MPLUSRounded1c.txt), cut down to the characters of the game's text.
+const OUTLINE_FONT: &[u8] = include_bytes!("../../assets/fonts/MPLUSRounded1c-Bold.ttf");
 
 /// A glyph table: `<shape> = <character>` lines (`space` for a blank, `#` comments).
 fn parse_glyphs(text: &str) -> HashMap<String, char> {
@@ -705,6 +717,22 @@ mod tests {
             }
         }
         (f, picture)
+    }
+
+    #[test]
+    fn the_outline_font_has_every_character_of_the_game_text() {
+        use ab_glyph::Font;
+        let font = ab_glyph::FontVec::try_from_vec(OUTLINE_FONT.to_vec()).unwrap();
+        let glyphs = parse_glyphs(GAME_GLYPHS);
+        assert!(glyphs.len() > 200);
+        let missing: String = glyphs
+            .values()
+            .filter(|&&c| c != ' ' && font.glyph_id(c).0 == 0)
+            .collect();
+        assert!(missing.is_empty(), "missing: {missing}");
+        let mut t = Textures::new(Mode::Plain, None, None);
+        t.use_outline_font();
+        assert!(t.font.is_some() && !t.glyphs.is_empty());
     }
 
     #[test]

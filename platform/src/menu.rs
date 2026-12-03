@@ -39,6 +39,7 @@ pub enum Item {
     Gamepad,
     Touch,
     Tiles,
+    Font,
     Pack,
     View,
     Zoom,
@@ -49,7 +50,7 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 18] = [
+pub const ITEMS: [Item; 19] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -60,6 +61,7 @@ pub const ITEMS: [Item; 18] = [
     Item::Gamepad,
     Item::Touch,
     Item::Tiles,
+    Item::Font,
     Item::Pack,
     Item::View,
     Item::Zoom,
@@ -130,6 +132,7 @@ impl Item {
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
             Item::Tiles => "TILES",
+            Item::Font => "ROUND FONT",
             Item::Pack => "PACK",
             Item::View => "VIEW",
             Item::Zoom => "ZOOM",
@@ -162,6 +165,7 @@ impl Item {
                 Touch::Off => "OFF".into(),
             },
             Item::Tiles => s.tiles.to_uppercase(),
+            Item::Font => b(s.font),
             Item::Pack if s.pack.is_empty() => "NONE".into(),
             Item::Pack => s.pack.to_uppercase(),
             Item::View => s.view.to_uppercase(),
@@ -214,6 +218,10 @@ impl Item {
             }
             Item::Tiles => {
                 s.tiles = cycle_str(&["off", "plain", "smooth"], &s.tiles, step);
+                Effect::Restart
+            }
+            Item::Font => {
+                s.font = !s.font;
                 Effect::Restart
             }
             Item::View => {

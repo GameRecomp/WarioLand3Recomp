@@ -293,8 +293,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       letters, digits, signs; made from a VRAM sheet, `research_font_sheet`), with any outline font as
       `font.ttf`; checked on a window capture. The glyph's colours: the background is the tile's most used
       colour (this font draws its letters in colour 0)
-- [x] Setting `font` (a TTF/OTF in `fonts/` or a path): the game's text from an outline font without a pack;
-      the glyph table built in, tiles turned on, characters the font lacks keep the game's tile. The
+- [x] Setting `font` (on/off, menu ROUND FONT): the game's text from the outline font that comes with the
+      program, M PLUS Rounded 1c Bold (OFL), cut down to the table's characters (45 KB, built in); the
+      glyph table built in, tiles turned on, characters a font lacks keep the game's tile. The
       table's comma and full stop were mixed up: 168b71 is the comma (by its pixels), the shape listed as
       the comma is the language menu's "(" (taken out); the full stop's shape is **(open)**
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with
@@ -438,7 +439,7 @@ of a wider one; the game's state is never changed for the view, except by the op
       (v2), 25.6 MB in 9 s. **Untested on a device**; always fullscreen (SDL's sticky immersive mode), the back
       button the settings menu (trapped, so it no longer ends the app)
 - [x] Licences in every package: `recomp template` (run in the repository) adds `LICENSES.txt` beside the
-      program (the app bundle, the APK's assets): the project's MIT, OmniScale's Expat notice, and the
+      program (the app bundle, the APK's assets): the project's MIT, OmniScale's Expat notice, the font's OFL, and the
       licence of every crate and library linked in, from `cargo metadata` (SDL3 through sdl3-src), each
       text once; the page links its own (`tools/build-web`)
 - [x] Android's launcher icon: an adaptive icon in android/res (the SVG's shapes as vector drawables, the
@@ -618,5 +619,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. Version 2 (2026-12-03): every byte by name, the level too (Wario, the camera, each object slot, the map by rows of blocks); bytes whose meaning is open in named `open` places by address, not in `raw`; version 1 is not read (not needed, the maintainer). |
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |
+| 2026-12-03 | **A font that comes with the program** (the maintainer's call: the font shipped, the setting only on or off): M PLUS Rounded 1c Bold, under the SIL Open Font License (shipping, subsetting and embedding allowed, no reserved name), rounded like the game's look and with Latin and kana in one font; the bold weight is closest to the game's heavy pixel letters. Cut down to the characters of the glyph table, so it adds 45 KB to the program and the browser module instead of 3.5 MB. A pack's `font.ttf` still takes its place. |
 | 2026-12-03 | **OmniScale for smoothing** (the maintainer's call: the 4× scaler looked pixelated on 4K): SameBoy's OmniScale, ported to Rust (Expat licence, its notice in the source and the README; xBRZ stays out, GPL-3). It draws any factor, so textures are made at the size the picture is shown at and the GPU enlarges nothing; the cost (about 0.85 ms a frame at 4K, more on a new screen) is the CPU's, on threads. Our own changes: the decisions once per quarter of a texel, transparency as a difference and premultiplied blends for objects, the picture's edge repeated. |
 | 2026-12-03 | **Wide enemies with the wider view, not a setting** (the maintainer's call): making objects as far beyond the screen as the view reaches comes with `view`/`zoom`; the `wide_objects` setting and its menu line are gone (an old file's line is read and ignored). The change to the game stays apart in the code only, by a constant (`rc_platform::WIDE_OBJECTS`) that nothing in the game can change. |

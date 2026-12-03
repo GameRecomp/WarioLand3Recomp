@@ -12,6 +12,7 @@ use std::path::Path;
 
 const PROJECT: &str = include_str!("../../../../LICENSE");
 const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
+const FONT: &str = include_str!("../../../../LICENSES/MPLUSRounded1c.txt");
 
 /// The licences text for the workspace packages `roots` (and what they depend on).
 pub fn text(roots: &[&str]) -> Result<String, String> {
@@ -141,16 +142,19 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     s.push_str(
         "WarioLand3Recomp: the licences of what this program is made of\n\
          ==============================================================\n\n\
-         The program is WarioLand3Recomp's (MIT, part 1), with code ported from SameBoy (part 2)\n\
-         and the Rust crates and libraries listed in part 3 (SDL3 among them, as sdl3-src). The\n\
-         game itself is not part of it: it comes from your own cartridge dump.\n\n",
+         The program is WarioLand3Recomp's (MIT, part 1), with code ported from SameBoy (part 2),\n\
+         the font M PLUS Rounded 1c (part 3) and the Rust crates and libraries listed in part 4\n\
+         (SDL3 among them, as sdl3-src). The game itself is not part of it: it comes from your own\n\
+         cartridge dump.\n\n",
     );
     s.push_str("1. WarioLand3Recomp\n-------------------\n\n");
     s.push_str(PROJECT.trim_end());
     s.push_str("\n\n2. OmniScale (SameBoy)\n----------------------\n\n");
     s.push_str(OMNISCALE.trim_end());
+    s.push_str("\n\n3. M PLUS Rounded 1c\n--------------------\n\n");
+    s.push_str(FONT.trim_end());
     s.push_str(&format!(
-        "\n\n3. Crates and libraries ({})\n----------------------------\n\n",
+        "\n\n4. Crates and libraries ({})\n----------------------------\n\n",
         crates.len()
     ));
     for (name, licence) in &crates {
@@ -158,7 +162,7 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     }
     for (i, (text, users)) in texts.values().enumerate() {
         s.push_str(&format!(
-            "\n3.{} Used by: {}\n{}\n\n{}\n",
+            "\n4.{} Used by: {}\n{}\n\n{}\n",
             i + 1,
             users.iter().cloned().collect::<Vec<_>>().join(", "),
             "-".repeat(60),

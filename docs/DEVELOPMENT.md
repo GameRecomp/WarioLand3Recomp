@@ -229,10 +229,17 @@ The repository has a ready-made glyph table for the game's English text: copy
 `assets/packs/outline-font/` to `packs/outline-font/` in the user directory, add a font of your choice as
 `font.ttf` there, and set `tiles = plain` (or `smooth`) and `pack = outline-font`.
 
-Simpler, without a pack: `font = NotoSans-Regular.ttf` (a file in `fonts/` in the user directory) or a
-whole path. The glyph table above is built into the program (a pack's own `glyphs.txt` still wins, and a
-pack with only `font.ttf` uses the built-in one: the browser's way), tiles are turned on (plain) if they are
-off, and characters the font lacks (kana in a Latin font) keep the game's tile.
+Simpler, without a pack: `font = on` (menu: ROUND FONT) draws the text from the font that comes with the
+program, `assets/fonts/MPLUSRounded1c-Bold.ttf` (OFL, `LICENSES/MPLUSRounded1c.txt`), built into it. The
+glyph table above is built in too (a pack's own `glyphs.txt` still wins; a pack's `font.ttf` takes the
+place of the built-in font, and a pack with only `font.ttf` uses the built-in table), tiles are turned on
+(plain) if they are off, and characters a font lacks (kana in a Latin font) keep the game's tile.
+
+The shipped font is cut down to the characters of the glyph table (about 45 KB instead of 3.5 MB); after a
+change to the table, cut it again from the original (github.com/google/fonts, `ofl/mplusrounded1c`) with
+fontTools: `pyftsubset MPLUSRounded1c-Bold.ttf --text-file=chars.txt --layout-features='' --no-hinting
+--desubroutinize --name-IDs='*'`, `chars.txt` holding every character of the table and `" ."`. The test
+`the_outline_font_has_every_character_of_the_game_text` tells when it is needed.
 
 ## Wider views (M6c)
 

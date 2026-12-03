@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 16] = [
+const ITEMS: [Item; 17] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -27,6 +27,7 @@ const ITEMS: [Item; 16] = [
     Item::Gamepad,
     Item::Touch,
     Item::Tiles,
+    Item::Font,
     Item::Pack,
     Item::View,
     Item::Zoom,
@@ -106,13 +107,17 @@ impl Shell {
 
     /// The textures as the settings ask (none without tiles), the atlas forgotten.
     fn remake_textures(&mut self) {
-        // (The page takes a font from a pack: font.ttf, the game's glyph table built in.)
         let mode = self.settings.tile_mode();
+        let font = self.settings.font;
         self.atlas.clear();
         self.textures = (mode != Mode::Off).then(|| {
             let pack = (!self.settings.pack.is_empty() && !self.pack_files.is_empty())
                 .then(|| Pack::Files(self.pack_files.clone()));
-            Textures::with_pack(mode, pack, None)
+            let mut t = Textures::with_pack(mode, pack, None);
+            if font {
+                t.use_outline_font();
+            }
+            t
         });
     }
 }
@@ -351,7 +356,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
     SHELL.with(|s| {
         let s = &mut *s.borrow_mut();
         let pack_before = s.settings.pack.clone();
-        let tiles_before = s.settings.tiles.clone();
+        let tiles_before = (s.settings.tiles.clone(), s.settings.font);
         match cmd {
             0 => {
                 s.menu = match s.menu.take() {
@@ -397,7 +402,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
         if changed && s.settings.pack != pack_before {
             out |= 8;
         }
-        if changed && s.settings.tiles != tiles_before {
+        if changed && (s.settings.tiles.clone(), s.settings.font) != tiles_before {
             s.remake_textures();
         }
         if s.menu.is_some() {

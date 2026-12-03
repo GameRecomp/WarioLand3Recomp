@@ -364,21 +364,10 @@ fn run() -> Result<(), String> {
             }
             ok
         });
-    // An outline font for the text (`font`): its file read once here.
-    let font = settings
-        .font_path(&user)
-        .and_then(|p| match std::fs::read(&p) {
-            Ok(bytes) => Some(bytes),
-            Err(e) => {
-                eprintln!("warioland3: font {}: {e}", p.display());
-                None
-            }
-        });
     let tile_layer = settings.tile_mode() != rc_platform::tiles::Mode::Off && !args.headless;
     let options = Options {
         settings,
         pack_dir,
-        font,
         dump_dir: Some(user.join("dump")),
         // The menu saves there (headless runs never write the file).
         settings_dir: (!args.headless).then(|| user.clone()),

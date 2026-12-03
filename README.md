@@ -56,7 +56,7 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `colors = lcd` | colours closer to the Color Game Boy's screen | raw (the game's own) |
 | `frame_blend` | each picture blended with the one before | off |
 | `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | off |
-| `font` | the game's text drawn from an outline font (TTF or OTF: a file in `fonts/`, or a path) instead of its pixel font; characters the font lacks keep the game's | off |
+| `font` (menu: ROUND FONT) | the game's text drawn from the outline font that comes with the program (M PLUS Rounded 1c) instead of its pixel font; turns tiles on | off |
 | `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture; with it, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | original, 100 |
 | `interpolate` | on displays above 60 Hz the camera and objects drawn between the game's frames | off |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
@@ -90,5 +90,7 @@ How it works and how to build it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 
 `tiles = smooth` uses OmniScale, ported from [SameBoy](https://github.com/LIJI32/SameBoy): Copyright (c)
 2015-2026 Lior Halphon, under the Expat (MIT) licence, whose notice is in `platform/src/omniscale.rs` and
-`LICENSES/OmniScale.txt`. Every package carries `LICENSES.txt` (and the page links it): these licences and
+`LICENSES/OmniScale.txt`. The outline font is M PLUS Rounded 1c Bold (Copyright 2016 The Rounded M+
+Project Authors, SIL Open Font License 1.1, `LICENSES/MPLUSRounded1c.txt`), cut down to the characters of
+the game's text. Every package carries `LICENSES.txt` (and the page links it): these licences and
 those of the crates and libraries the program is made of, SDL3 among them (`recomp licenses`).

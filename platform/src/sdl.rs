@@ -217,10 +217,8 @@ impl Window {
                         None
                     },
                 );
-                if let Some(bytes) = &options.font {
-                    if let Err(e) = t.set_font(bytes.clone()) {
-                        eprintln!("warioland3: {e}");
-                    }
+                if set.font {
+                    t.use_outline_font();
                 }
                 t
             });
