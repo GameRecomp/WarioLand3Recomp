@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: MIT
 # The converter page and the browser player on GitHub Pages: web/, the two WebAssembly modules and
-# the shell templates of the latest release (the page converts with them for the native systems).
+# the shell templates of every system offered, built from this commit (templates.yml; the page
+# converts with them for the native systems).
 name: pages
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +22,11 @@ env:
   RC_NO_GENERATED: "1"
 
 jobs:
+  templates:
+    uses: ./.github/workflows/templates.yml
+
   build:
+    needs: templates
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,15 +36,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: web
-      - name: The latest release's templates
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: template-*
+          merge-multiple: true
+          path: build/templates
+      - name: Every system platforms.json offers has its template
         run: |
-          mkdir -p build/templates
-          if gh release download --repo "${{ github.repository }}" \
-               --pattern 'WarioLand3Recomp-converter-linux.zip' --dir build 2>/dev/null; then
-            unzip -q -j build/WarioLand3Recomp-converter-linux.zip 'templates/*' -d build/templates
-          fi
+          ls build/templates
+          missing=""
+          for s in $(jq -r 'to_entries[] | select(.value == true) | .key' platforms.json); do
+            [ "$s" = web ] || [ -f "build/templates/template-$s.zip" ] || missing="$missing $s"
+          done
+          [ -z "$missing" ] || { echo "no template for:$missing"; exit 1; }
       - run: tools/build-web build/site build/templates
       - uses: actions/upload-pages-artifact@v3
         with:

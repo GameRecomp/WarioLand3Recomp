@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: MIT
+# The shell templates of every system offered, one runner per machine (called by pages.yml and
+# release.yml): the shells built without lifted code, SDL3 linked statically, each packed by
+# `recomp template` into template-SYSTEM.zip (artifact template-SYSTEM), and the converter of each
+# desktop system (artifact converter-SYSTEM). macOS and iOS are switched off (platforms.json,
+# docs/PLAN.md decision log): their jobs stay, off, for switching them on again.
+name: templates
+on:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+  RC_NO_GENERATED: "1"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: android
+      - run: tools/build-android build/WarioLand3-shell.apk
+      - run: cargo build --profile dist -p rc-cli
+      - run: |
+          mkdir -p build/templates
+          target/dist/recomp template --system android --shell build/WarioLand3-shell.apk \
+            -o build/templates/template-android.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-android
+          path: build/templates
+
+  ios:
+    # Switched off (platforms.json): remove this line to build it (and add it to platforms.json).
+    if: false
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ios
+      - run: cargo build --profile dist -p warioland3 --features sdl-static --target aarch64-apple-ios
+      - run: cargo build --profile dist -p rc-cli
+      - run: |
+          mkdir -p build/templates
+          target/dist/recomp template --system ios \
+            --shell target/aarch64-apple-ios/dist/warioland3 -o build/templates/template-ios.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-ios
+          path: build/templates
+
+  shells:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux on the oldest Ubuntu runners: the programs need the glibc they were built against
+          # or newer.
+          - { os: ubuntu-22.04, system: linux, exe: "" }
+          - { os: ubuntu-22.04-arm, system: linux-arm64, exe: "" }
+          - { os: windows-latest, system: windows, exe: ".exe" }
+          - { os: windows-11-arm, system: windows-arm64, exe: ".exe" }
+          # Switched off (platforms.json): - { os: macos-latest, system: macos, exe: "" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: dist-${{ matrix.system }}
+      - name: Headers SDL3 builds in (Linux)
+        if: runner.os == 'Linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y cmake libx11-dev libxext-dev libxrandr-dev
+          libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev
+          libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev
+          libdbus-1-dev
+      - run: cargo build --profile dist -p warioland3 --features sdl-static
+      - run: cargo build --profile dist -p rc-cli
+      - name: Universal shell (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          cargo build --profile dist -p warioland3 --features sdl-static --target x86_64-apple-darwin
+          lipo -create -output target/dist/warioland3-universal \
+            target/dist/warioland3 target/x86_64-apple-darwin/dist/warioland3
+          mv target/dist/warioland3-universal target/dist/warioland3
+          codesign --force --sign - target/dist/warioland3
+      - name: Template
+        shell: bash
+        run: |
+          mkdir -p build/templates build/converter
+          appimage=()
+          if [ "${{ runner.os }}" = Linux ]; then
+            curl -fsSL -o target/appimage-runtime \
+              "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-$(uname -m)"
+            appimage=(--appimage-runtime target/appimage-runtime --icon tools/icons/warioland3.svg)
+          fi
+          target/dist/recomp${{ matrix.exe }} template --system ${{ matrix.system }} \
+            --shell target/dist/warioland3${{ matrix.exe }} "${appimage[@]}" \
+            -o build/templates/template-${{ matrix.system }}.zip
+          cp target/dist/recomp${{ matrix.exe }} build/converter/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-${{ matrix.system }}
+          path: build/templates
+      - uses: actions/upload-artifact@v4
+        with:
+          name: converter-${{ matrix.system }}
+          path: build/converter
