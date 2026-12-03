@@ -77,11 +77,11 @@ for bank 2, in the game record at 0x0004 + (address − 0xCA00), 0x00CE + … an
 
 Game record only: 0xCA5B (the current level's chests, bits 4–7: grey, red, green, blue opened),
 0xCA5C–0xCAC9 (Wario, the camera, the level's state), bank 1's 0xD000–0xD149 (the objects and the rest).
-The editor leaves them to raw edits.
+The editor leaves them to raw edits; the JSON save names them (below).
 
 The game also writes 25 bytes at 0x0FE0–0x0FF8, outside every record and sum (one a level? seen after
 continuing a game in progress: 0x80 at levels 1 and 5, 0x02 at 16 and 24): **(open)**. The JSON save keeps
-them in `other`.
+them in `open_0fe0`.
 
 **Which treasure is where.** Each level has four chests, grey, red, green and blue, and the game lists
 their treasures in a table of 25 × 4 numbers (the treasures are numbered 1–100 in another order than the
@@ -100,7 +100,7 @@ its name rather than being saved over.
 ```json
 {
   "format": "Wario Land 3 save",
-  "version": 1,
+  "version": 2,
   "progress": {
     "copies": ["A", "B"],
     "saves": 12,
@@ -116,10 +116,31 @@ its name rather than being saved over.
     "english": true,
     "treasures": [5, 21, 50],
     "level": 1,
-    "raw": { "2:D00D": "ff1b" }
+    "open_ca47": [0, 0, 0, ...],
+    "open_d00d": 255, "open_d00e": 27, "open_d010": 0
   },
-  "game": { "copies": ["C", "D"], ..., "in_level": { ... } },
-  "other": { "0FE0": "8000000080..." },
+  "game": {
+    "copies": ["C", "D"], ...,
+    "in_level": {
+      "chests_opened": ["red"],
+      "wario": { "y": 752, "x": 56 },
+      "camera": { "y": 616, "x": 0 },
+      "objects": [
+        {
+          "in_use": true, "drawn": false, "hidden": false, "front": true, "flags_other": 0,
+          "y": 720, "x": 187, "bank": 0, "oam_y": 120, "oam_x": 195,
+          "frame": 2, "frame_table": 16507, "code": 16489,
+          "open": { "01": [14, 204], "08": [2, 242, 0, 246, 6], "12": [210, 65, ...] }
+        },
+        null, ...
+      ],
+      "running": { ... },
+      "open": { "CA5C": [0, 0, 112, 88, 88], "CA65": [...], "1:D120": [...] },
+      "map": ["0a0a0b...", ...],
+      "map_backup": [...]
+    }
+  },
+  "open_0fe0": [128, 0, 0, 0, 128, ...],
   "extra": {
     "program": "warioland3 0.1.0",
     "written": "2026-12-03T11:36:45Z",
@@ -135,9 +156,11 @@ its name rather than being saved over.
 | `game` | the game in progress (`WAR3`), null without one; the same names, and `in_level` |
 | `copies` | the copies that hold the record: A, B (progress); A–D (game; continuing clears A and B) |
 | `saves` … `level` | the bytes of [the progress](#the-progress-byte-by-byte) by name; times as `"M:SS"`, none as null |
-| `in_level` | `chests_opened` (grey, red, green, blue), `state` (0xCA5C–0xCAC9: Wario, the camera, the level), `objects` (bank 1's 0xD000–0xD149), `area1` and `area2` (the level areas, in rows of 64 bytes), as hexadecimal |
-| `raw` | bytes no name holds, or holds otherwise (an odd bit), by the game's address (`CA47`, `2:D00D`, `1:D010`): hexadecimal from there on, written after the names |
-| `other` | bytes of the battery RAM outside the records, the sums and the level areas that are not 0xFF, by offset |
+| `open_ca47`, `open_d00d`, `open_d00e`, `open_d010` | the progress bytes whose meaning is open (0xCA47–0xCA5A, bank 2's 0xD00D, 0xD00E, 0xD010), as numbers |
+| `in_level` | the level of the game in progress: `chests_opened` (grey, red, green, blue); `wario` and `camera` (world pixels: 0xCA61–0xCA64, 0xCAC4–0xCAC7); `objects`, the eight slots of the object table (bank 1's 0xD000–0xD0FF, null where all zero) and `running`, the copy of the slot that ran last (0xD100–0xD11F), each by name as [docs/RESEARCH.md](RESEARCH.md) ("The object table") gives it, its open bytes in its own `open` by offset; `open`, the level's other bytes by address (the rest of 0xCA5C–0xCAC9, bank 1's 0xD120–0xD149); `map` (the level's map, level area 1: a row of 256 blocks a line, hexadecimal) and `map_backup` (level area 2, the copy a save from the pause menu leaves) |
+| `raw` | values no name can hold (a digit where the game keeps none, a bit it never sets), by the game's address (`CA04`, `2:D000`, `1:D010`): hexadecimal from there on, written after the names. Empty in every save of the game so far |
+| `open_0fe0` | 0x0FE0–0x0FF8, written by the game outside every record (open), when not all 0xFF |
+| `other` | other bytes of the battery RAM outside the records, the sums and the level areas that are not 0xFF, by offset |
 | `extra` | what the original cannot keep, never seen by the game: the program, when it wrote (UTC), how often, how long the game ran (the window: the time it was open; the browser: the frames run). Keys of your own stay as they are |
 
-A file of a later `version` is refused.
+A file of another `version` is refused (version 1, with the level as hexadecimal, is not read).
