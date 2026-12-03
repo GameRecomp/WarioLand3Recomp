@@ -15,10 +15,11 @@ lifted to Rust, native code (Cranelift, the converter's) and WebAssembly (the br
 interpreter's frames over the recorded session, and difftests hold every instruction form to it. The SDL3
 shell has sound, gamepads, touch, saves, and the tiles as textures (packs, seamless smoothing, outline
 font), widescreen and zoom-out around the unchanged picture (levels drawn from their map), and an
-interpolation of the camera's motion for fast displays (untested on one). `recomp convert` and the converter
+interpolation of the camera's and the objects' motion for fast displays (untested on one). `recomp convert` and the converter
 page (`web/`, `rc-web`) make packages for every system; the page plays in the browser (tested in Firefox
-with `tools/test-web.mjs`). Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9), the
-rest of M6c (objects interpolated, the tile layer as wide as the view, the opt-in wider object window).
+with `tools/test-web.mjs`). A settings menu (F1), a save editor (`wl3save`, docs/SAVES.md) and a CMake/VS Code
+front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9), the Japanese glyphs,
+the opt-in wider object window (put off, decision log).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"

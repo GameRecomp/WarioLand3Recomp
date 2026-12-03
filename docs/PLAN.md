@@ -321,8 +321,13 @@ of a wider one; the game's state is never changed for the view, except by the op
       the frame's time, a picture each refresh, one frame behind (screens without a map, jumps and fast
       forward as they are); the game runs at its own 59.73 Hz. **Untested on a display faster than 60 Hz**
       (none here); the window says at start whether it interpolates
-- [ ] Objects interpolated too (by OAM slot, only where the step is small and the tile the same): now
-      objects moving on screen still step at 60 Hz
+- [x] Objects interpolated too (by OAM slot, only where the step is small and the tile the same): the
+      PPU records the background under the objects when asked (`rc_hw::objects`), the window composes
+      the middle again each refresh with every object between its last and its new place. Composed
+      unmoved it is the picture in every frame of the first-level run and the attract demo
+      (`runtime/tests/objects.rs`, `tests/wide.rs`); objects moved on the screen in 3 990 of the run's
+      frames. Plain picture only (not with tiles as textures or frame blending); **untested on a fast
+      display**, as the camera's
 - [x] The middle of the view is the picture itself (copied, a unit test in `rc_hw::wide`); headless
       captures (`RC_VIEW`) of the first level checked by eye at 16:9 and zoom 50 %
 - [x] Tests over a whole run (`games/warioland3/tests/wide.rs`, a 16:9 view with the margin): the middle
