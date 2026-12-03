@@ -7,16 +7,16 @@ github.com/GameRecomp); TechnoMageRecomp is the template for the workspace, the 
 conventions. Start here, then read `docs/PLAN.md` (milestones, performance, decision log),
 `docs/ARCHITECTURE.md`, `docs/RESEARCH.md` and `docs/TARGETS.md`.
 
-## State (2026-12-02)
+## State (2026-12-03)
 
-M0 done, M1 nearly: the interpreter with the whole CGB plays into the first level (scripted input),
-saves, gives identical frame hashes run after run; Blargg's CPU and timing ROMs and `cgb-acid2` pass
-(`tools/test-roms`). `RC_TRACE=code` writes run traces to `traces/`. M2 in progress: `recomp discover`
-builds the code map from traces and bank summaries (no problems, no dynamic sites with the first trace);
-what remains is traces of a whole playthrough. M3 done: `recomp lift` writes Rust into `generated/`, the
-shell includes it, and the lifted program gives the same frame hashes as the interpreter; difftests in
-`runtime/difftest`. Next: M4 (a playthrough), M5 (performance). The maintainer
-also wants the tiles as textures (M6b: packs, scaler, outline font).
+M0, M3, M6b done; the rest far along (docs/PLAN.md). The interpreter with the whole CGB passes Blargg's
+CPU and timing ROMs, `cgb-acid2` and 60 of mooneye's 67 CGB tests (`tools/test-roms`). The game's code is
+lifted to Rust, native code (Cranelift, the converter's) and WebAssembly (the browser's); each gives the
+interpreter's frames over the recorded session, and difftests hold every instruction form to it. The SDL3
+shell has sound, gamepads, touch, saves, and the tiles as textures (packs, seamless smoothing, outline
+font). `recomp convert` and the converter page (`web/`, `rc-web`) make packages for every system; the page
+plays in the browser (tested in Firefox with `tools/test-web.mjs`). Open: a playthrough by hand with traces
+(M4), device and CI runs (M7, M9), the wider views (M6c: widescreen, zoom-out, frame interpolation).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"

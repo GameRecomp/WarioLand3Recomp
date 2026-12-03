@@ -34,6 +34,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 5. **Other dumps (open).** Do re-releases carry the same ROM?
 6. **Save states (open).** Is there a point each frame where the host stack is empty (the dispatcher's loop),
    so that the whole state lies in `Cpu`, guest memory and the hardware?
+7. **Wider views (open, docs/PLAN.md M6c).** Where the game keeps the level's tile map (and its metatile
+   tables), how many columns and rows of the 32 × 32 BG map it has filled around the screen at any time,
+   how it decides which objects are active and drawn (the window around the camera), and how the HUD is
+   placed (window layer or objects).
 
 ## The game on the interpreter
 

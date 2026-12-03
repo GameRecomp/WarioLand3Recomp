@@ -77,6 +77,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
+| M6c | Wider views | ⬜ | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -244,8 +245,45 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       glyphs (ab_glyph, Rust), in the tile's colours
 - [ ] A glyph table for the game's own font (which tile is which letter, English and Japanese) as a
       ready-made pack, made from dumped tiles by hand
-- [ ] Seams: the scaler sees each tile alone, so smoothed edges stop at tile borders (a scaler over the
-      composed picture's tile neighbours would close them) **(open)**
+- [x] Seams: whole tiles are smoothed with four texels of their surroundings in their layer (exactly the
+      whole picture smoothed at once, a test holds it), cached by tile and surroundings; only the rows
+      the middle needs, a flat patch at once, many at once on threads; the atlas gives up only slots the
+      last two frames did not draw. About 0.6 ms a frame on average over the recorded session, at
+      most 15–20 ms on a frame where the whole screen is new (`runtime/tests/tiles.rs`, `smoothing_cost`)
+
+### M6c – Wider views
+
+As [sml2-rs](https://github.com/patricksmill/sml2-rs) does for Super Mario Land 2 (widescreen 16:9 / 21:9 /
+window, camera zoom, "motion smoothing"), with what a recompilation on emulated hardware allows. The view,
+the output scale and the interpolation are separate settings; everything is off by default, and with it off
+the picture is the original's, pixel for pixel. The original 160 × 144 picture stays as it is in the middle
+of a wider one; the game's state is never changed for the view, except by the opt-in below.
+
+- [ ] Research **(open, docs/RESEARCH.md)**: where the game keeps the level's tile map (WRAM, decompressed
+      per level?) and its scroll position; which columns and rows it has written to the 32 × 32 BG map
+      beyond the screen; how it decides which objects are active and drawn (the window around the camera);
+      the HUD (window layer) and its place on screen; screens that are not scrolling levels (map, menus,
+      cutscenes, the temple)
+- [ ] A wider PPU view in `rc-hw` (behind a flag, so the plain picture and the tests stay as they are): BG
+      and window drawn for `x` beyond 0..160 (and `y` beyond 0..144 for zoom-out), from the BG map as far as
+      the game has filled it, the objects at their real positions outside the screen; the tile layer
+      wider too, so packs and smoothing work there
+- [ ] Game-specific (`games/warioland3/`): the surroundings from the level's tile map in WRAM where the BG
+      map does not hold them, through the game's own metatile tables; the HUD kept at the original picture's
+      edge or moved to the wide picture's; levels' edges, room transitions and non-level screens framed
+      (the original picture with bars or a border, no wrapped garbage)
+- [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
+      enemies at the sides are alive when seen; a patch of the game's activation bounds, off by default
+- [ ] Settings: `view = original | 16:9 | 21:9 | window`, `zoom = 100 | 75 | 50` (percent of the
+      original's scale: more level around it), `interpolate = off | on`; the output scale (`scale`,
+      `integer_scale`) unchanged
+- [ ] Frame interpolation: on displays above 60 Hz, pictures between two frames drawn one frame behind,
+      from the tile layer of both: the BG's scroll per line and each object (by OAM slot) moved part of
+      the way, only where the step is small and the same tile (no blends across a cut, a teleport, a
+      scroll wrap or a palette change); read-only, the game runs at its own 59.73 Hz
+- [ ] Tests: with the view off, frames equal the plain picture; with it on, the middle 160 × 144 equals
+      the plain picture in every frame of the recorded session; interpolation at t = 0 and 1 equals the
+      frames themselves
 
 ### M7 – Converter and native platforms
 
@@ -394,6 +432,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 5. Which other dumps exist (Nintendo Switch Online, 3DS Virtual Console) and do they differ?
 6. Save states: lifted code keeps guest state on the host stack between calls, so a state can be saved only
    where the host stack is empty (the dispatcher's loop); is there such a point once a frame?
+7. Wider views (M6c): where is the level's tile map, how far has the game filled the BG map around the
+   screen, and how does it decide which objects live and are drawn?
 
 ## Decision log
 
@@ -415,3 +455,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **No IR yet**: `rc-emit-rust` writes the decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which `rustc` inlines; the same operations as the interpreter's, held to them by the difftests. `rc-ir` comes with the second back end (Cranelift, M7) or the block-level optimisations (flag liveness, M5), whichever is first. |
 | 2026-12-02 | **Leaving through the dispatcher**: a lifted function makes a host call only for a guest `call` to lifted code, and checks the guest returned to the continuation; jumps into other functions, `jp hl`, banked targets of bank-0 code and every surprise set `pc` and return, up to the dispatcher, which enters the code at `pc` (every block start is in the table) or interprets. The host stack never holds a frame the guest abandoned, and interrupt handlers run nested inside the service. |
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |
+| 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from the BG map and, game-specifically, the level's map in WRAM; the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
