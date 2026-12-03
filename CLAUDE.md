@@ -18,7 +18,7 @@ font), widescreen and zoom-out around the unchanged picture (levels drawn from t
 interpolation of the camera's and the objects' motion for fast displays (untested on one). `recomp convert` and the converter
 page (`web/`, `rc-web`) make packages for every system; the page plays in the browser (tested in Firefox
 with `tools/test-web.mjs`). A settings menu (F1), a save editor (`wl3save`, docs/SAVES.md) and a CMake/VS Code
-front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9), the Japanese glyphs,
+front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9),
 the opt-in wider object window (put off, decision log).
 
 ```sh

@@ -270,11 +270,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       `dump_tiles` writes every new tile for making them; checked end to end
 - [x] Outline font: `font.ttf` and `glyphs.txt` (`<shape> = <character>`) in a pack draw text tiles as
       glyphs (ab_glyph, Rust), in the tile's colours
-- [x] A glyph table for the game's own font, English: `assets/packs/outline-font/glyphs.txt` (73 shapes:
+- [x] A glyph table for the game's own font, English: `assets/packs/outline-font/glyphs.txt` (72 shapes:
       letters, digits, signs; made from a VRAM sheet, `research_font_sheet`), with any outline font as
       `font.ttf`; checked on a window capture. The glyph's colours: the background is the tile's most used
       colour (this font draws its letters in colour 0)
-- [ ] The Japanese part of the table (kana, kanji)
+- [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with
+      a CJK font, the language set with the save editor). Kanji are left out: the game loads them per
+      text, so no sheet holds them all
 - [x] Seams: whole tiles are smoothed with four texels of their surroundings in their layer (exactly the
       whole picture smoothed at once, a test holds it), cached by tile and surroundings; only the rows
       the middle needs, a flat patch at once, many at once on threads; the atlas gives up only slots the
