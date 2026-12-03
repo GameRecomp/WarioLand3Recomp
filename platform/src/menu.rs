@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: MIT
+//! The settings menu drawn over the game (F1, or Back and Start on a gamepad): the settings of
+//! `WarioLand3Recomp.cfg` with their values, changed with the d-pad and saved to the file. No SDL
+//! here: the window feeds it buttons and shows the picture it draws.
+//!
+//! The letters are a 5 × 7 pixel font of our own, capitals, digits and a few signs.
+
+use crate::settings::{PadLayout, Settings, Touch};
+
+/// The menu's picture: the Game Boy's size, so it scales with the game's picture.
+pub const W: usize = 160;
+pub const H: usize = 144;
+
+/// What a change asks of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// Nothing beyond the new value (the window reads it every frame).
+    Live,
+    /// The window's size or full screen: the window applies it.
+    Window,
+    /// Takes effect at the next start (the renderer, the PPU's colours or tile layer).
+    Restart,
+}
+
+/// A line of the menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Scale,
+    Fullscreen,
+    IntegerScale,
+    Vsync,
+    Colors,
+    FrameBlend,
+    Volume,
+    Gamepad,
+    Touch,
+    Tiles,
+    View,
+    Zoom,
+    Interpolate,
+    Save,
+    Close,
+}
+
+pub const ITEMS: [Item; 15] = [
+    Item::Scale,
+    Item::Fullscreen,
+    Item::IntegerScale,
+    Item::Vsync,
+    Item::Colors,
+    Item::FrameBlend,
+    Item::Volume,
+    Item::Gamepad,
+    Item::Touch,
+    Item::Tiles,
+    Item::View,
+    Item::Zoom,
+    Item::Interpolate,
+    Item::Save,
+    Item::Close,
+];
+
+/// A press the menu reacts to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Up,
+    Down,
+    Left,
+    Right,
+    Confirm,
+    Back,
+}
+
+/// What the window does after a press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Stay,
+    Changed(Effect),
+    /// Close, after saving the settings when asked.
+    Close {
+        save: bool,
+    },
+}
+
+/// The menu's state: the line chosen, the settings as changed so far.
+#[derive(Debug, Clone)]
+pub struct Menu {
+    pub at: usize,
+    pub settings: Settings,
+    /// A change waits for the next start.
+    pub restart: bool,
+}
+
+fn cycle<T: PartialEq + Copy>(list: &[T], now: T, step: i32) -> T {
+    let i = list.iter().position(|&x| x == now).unwrap_or(0) as i32;
+    list[(i + step).rem_euclid(list.len() as i32) as usize]
+}
+
+fn cycle_str(list: &[&str], now: &str, step: i32) -> String {
+    let i = list.iter().position(|&x| x == now).unwrap_or(0) as i32;
+    list[(i + step).rem_euclid(list.len() as i32) as usize].to_string()
+}
+
+impl Item {
+    pub fn label(self) -> &'static str {
+        match self {
+            Item::Scale => "WINDOW SIZE",
+            Item::Fullscreen => "FULL SCREEN",
+            Item::IntegerScale => "WHOLE PIXELS",
+            Item::Vsync => "VSYNC",
+            Item::Colors => "COLOURS",
+            Item::FrameBlend => "FRAME BLEND",
+            Item::Volume => "VOLUME",
+            Item::Gamepad => "PAD A/B",
+            Item::Touch => "TOUCH PAD",
+            Item::Tiles => "TILES",
+            Item::View => "VIEW",
+            Item::Zoom => "ZOOM",
+            Item::Interpolate => "SMOOTH SCROLL",
+            Item::Save => "SAVE AND CLOSE",
+            Item::Close => "CLOSE",
+        }
+    }
+
+    /// The value as shown.
+    pub fn value(self, s: &Settings) -> String {
+        let b = |v: bool| if v { "ON" } else { "OFF" }.to_string();
+        match self {
+            Item::Scale => format!("{}X", s.scale),
+            Item::Fullscreen => b(s.fullscreen),
+            Item::IntegerScale => b(s.integer_scale),
+            Item::Vsync => b(s.vsync),
+            Item::Colors => s.colors.to_uppercase(),
+            Item::FrameBlend => b(s.frame_blend),
+            Item::Volume => format!("{}%", s.volume),
+            Item::Gamepad => match s.gamepad {
+                PadLayout::Positional => "POSITION".into(),
+                PadLayout::Labels => "LABELS".into(),
+            },
+            Item::Touch => match s.touch {
+                Touch::Auto => "AUTO".into(),
+                Touch::On => "ON".into(),
+                Touch::Off => "OFF".into(),
+            },
+            Item::Tiles => s.tiles.to_uppercase(),
+            Item::View => s.view.to_uppercase(),
+            Item::Zoom => format!("{}%", s.zoom),
+            Item::Interpolate => b(s.interpolate),
+            Item::Save | Item::Close => String::new(),
+        }
+    }
+
+    /// Changes the value one step (`step` ±1); what it asks of the window.
+    pub fn change(self, s: &mut Settings, step: i32) -> Option<Effect> {
+        Some(match self {
+            Item::Scale => {
+                s.scale = (s.scale as i32 + step).clamp(1, 8) as u32;
+                Effect::Window
+            }
+            Item::Fullscreen => {
+                s.fullscreen = !s.fullscreen;
+                Effect::Window
+            }
+            Item::IntegerScale => {
+                s.integer_scale = !s.integer_scale;
+                Effect::Live
+            }
+            Item::Vsync => {
+                s.vsync = !s.vsync;
+                Effect::Restart
+            }
+            Item::Colors => {
+                s.colors = cycle_str(&["raw", "lcd"], &s.colors, step);
+                Effect::Restart
+            }
+            Item::FrameBlend => {
+                s.frame_blend = !s.frame_blend;
+                Effect::Live
+            }
+            Item::Volume => {
+                s.volume = (s.volume as i32 + 10 * step).clamp(0, 100) as u32;
+                Effect::Live
+            }
+            Item::Gamepad => {
+                s.gamepad = cycle(&[PadLayout::Positional, PadLayout::Labels], s.gamepad, step);
+                Effect::Live
+            }
+            Item::Touch => {
+                s.touch = cycle(&[Touch::Auto, Touch::On, Touch::Off], s.touch, step);
+                Effect::Live
+            }
+            Item::Tiles => {
+                s.tiles = cycle_str(&["off", "plain", "smooth"], &s.tiles, step);
+                Effect::Restart
+            }
+            Item::View => {
+                s.view = cycle_str(&["original", "16:9", "21:9", "window"], &s.view, step);
+                Effect::Live
+            }
+            Item::Zoom => {
+                s.zoom = cycle(&[100, 75, 50], s.zoom, step);
+                Effect::Live
+            }
+            Item::Interpolate => {
+                s.interpolate = !s.interpolate;
+                Effect::Live
+            }
+            Item::Save | Item::Close => return None,
+        })
+    }
+}
+
+impl Menu {
+    pub fn new(settings: Settings) -> Menu {
+        Menu {
+            at: 0,
+            settings,
+            restart: false,
+        }
+    }
+
+    pub fn press(&mut self, p: Press) -> Outcome {
+        let item = ITEMS[self.at];
+        let changed = |m: &mut Menu, step: i32| match item.change(&mut m.settings, step) {
+            Some(e) => {
+                m.restart |= e == Effect::Restart;
+                Outcome::Changed(e)
+            }
+            None => Outcome::Stay,
+        };
+        match p {
+            Press::Up => {
+                self.at = (self.at + ITEMS.len() - 1) % ITEMS.len();
+                Outcome::Stay
+            }
+            Press::Down => {
+                self.at = (self.at + 1) % ITEMS.len();
+                Outcome::Stay
+            }
+            Press::Left => changed(self, -1),
+            Press::Right => changed(self, 1),
+            Press::Confirm => match item {
+                Item::Save => Outcome::Close { save: true },
+                Item::Close => Outcome::Close { save: false },
+                _ => changed(self, 1),
+            },
+            Press::Back => Outcome::Close { save: false },
+        }
+    }
+
+    /// The menu as RGBA pixels (`W` × `H`): a dark panel, the lines, the chosen one marked.
+    pub fn draw(&self) -> Vec<[u8; 4]> {
+        let mut px = vec![[0, 0, 0, 0]; W * H];
+        for p in px.iter_mut() {
+            *p = [16, 16, 32, 216];
+        }
+        let white = [240, 240, 240, 255];
+        let grey = [150, 150, 170, 255];
+        let gold = [255, 210, 60, 255];
+        text(&mut px, 4, 3, "SETTINGS", gold);
+        for (i, item) in ITEMS.iter().enumerate() {
+            let y = 14 + i * 8;
+            let chosen = i == self.at;
+            if chosen {
+                for yy in y.saturating_sub(1)..(y + 8).min(H) {
+                    for xx in 1..W - 1 {
+                        px[yy * W + xx] = [60, 60, 110, 240];
+                    }
+                }
+                text(&mut px, 2, y, ">", gold);
+            }
+            let colour = if chosen { white } else { grey };
+            text(&mut px, 8, y, item.label(), colour);
+            let v = item.value(&self.settings);
+            let x = W.saturating_sub(4 + 6 * v.len());
+            text(&mut px, x, y, &v, colour);
+        }
+        if self.restart {
+            text(&mut px, 4, H - 8, "* AT THE NEXT START", gold);
+        }
+        px
+    }
+}
+
+/// Writes `s` at (`x`, `y`): 6 pixels a letter.
+pub fn text(px: &mut [[u8; 4]], x: usize, y: usize, s: &str, colour: [u8; 4]) {
+    for (i, ch) in s.chars().enumerate() {
+        let rows = glyph(ch);
+        for (r, bits) in rows.iter().enumerate() {
+            for c in 0..5 {
+                if bits & (0x10 >> c) != 0 {
+                    let (xx, yy) = (x + i * 6 + c, y + r);
+                    if xx < W && yy < H {
+                        px[yy * W + xx] = colour;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A letter's seven rows, five bits each (bit 4 the left column). Lower case is drawn as capitals;
+/// letters the font lacks are blank.
+pub fn glyph(ch: char) -> [u8; 7] {
+    match ch.to_ascii_uppercase() {
+        'A' => [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+        'B' => [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+        'C' => [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+        'D' => [0x1e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1e],
+        'E' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+        'F' => [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+        'G' => [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f],
+        'H' => [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+        'I' => [0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e],
+        'J' => [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0c],
+        'K' => [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+        'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+        'M' => [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11],
+        'N' => [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11],
+        'O' => [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'P' => [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+        'Q' => [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d],
+        'R' => [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+        'S' => [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+        'T' => [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        'U' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+        'V' => [0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04],
+        'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0a],
+        'X' => [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+        'Y' => [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
+        'Z' => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
+        '0' => [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e],
+        '1' => [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+        '2' => [0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f],
+        '3' => [0x1f, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0e],
+        '4' => [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02],
+        '5' => [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+        '6' => [0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e],
+        '7' => [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+        '8' => [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e],
+        '9' => [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c],
+        ':' => [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00],
+        '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
+        ',' => [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08],
+        '-' => [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00],
+        '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
+        '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
+        '*' => [0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00],
+        '>' => [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08],
+        '<' => [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02],
+        '(' => [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+        ')' => [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+        '+' => [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
+        '?' => [0x0e, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04],
+        '!' => [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04],
+        _ => [0; 7],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_and_changing() {
+        let mut m = Menu::new(Settings::default());
+        assert_eq!(m.press(Press::Up), Outcome::Stay);
+        assert_eq!(ITEMS[m.at], Item::Close, "wraps to the last line");
+        m.at = ITEMS.iter().position(|&i| i == Item::Volume).unwrap();
+        assert_eq!(m.press(Press::Left), Outcome::Changed(Effect::Live));
+        assert_eq!(m.settings.volume, 90);
+        m.at = ITEMS.iter().position(|&i| i == Item::View).unwrap();
+        m.press(Press::Right);
+        assert_eq!(m.settings.view, "16:9");
+        m.press(Press::Left);
+        m.press(Press::Left);
+        assert_eq!(m.settings.view, "window", "wraps");
+        assert!(!m.restart);
+        m.at = ITEMS.iter().position(|&i| i == Item::Tiles).unwrap();
+        assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Restart));
+        assert_eq!(m.settings.tiles, "plain");
+        assert!(m.restart);
+        m.at = ITEMS.iter().position(|&i| i == Item::Save).unwrap();
+        assert_eq!(m.press(Press::Confirm), Outcome::Close { save: true });
+        assert_eq!(m.press(Press::Back), Outcome::Close { save: false });
+    }
+
+    #[test]
+    fn every_value_round_trips_through_the_file() {
+        let mut m = Menu::new(Settings::default());
+        for (i, item) in ITEMS.iter().enumerate() {
+            m.at = i;
+            for _ in 0..3 {
+                item.change(&mut m.settings, 1);
+            }
+        }
+        let (back, warnings) = Settings::parse(&m.settings.to_text());
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.to_text(), m.settings.to_text());
+    }
+
+    #[test]
+    fn every_label_and_value_has_its_letters() {
+        let s = Settings::default();
+        for item in ITEMS {
+            for ch in item.label().chars().chain(item.value(&s).chars()) {
+                assert!(ch == ' ' || glyph(ch) != [0; 7], "{ch:?} in {item:?}");
+            }
+        }
+        let px = Menu::new(s).draw();
+        assert!(px.contains(&[240, 240, 240, 255]), "text drawn");
+    }
+}

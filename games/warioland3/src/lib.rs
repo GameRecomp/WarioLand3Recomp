@@ -306,6 +306,8 @@ fn run() -> Result<(), String> {
         settings,
         pack_dir,
         dump_dir: Some(user.join("dump")),
+        // The menu saves there (headless runs never write the file).
+        settings_dir: (!args.headless).then(|| user.clone()),
         ..Options::default()
     };
     let host = rc_platform::open(&options, args.headless)?;
