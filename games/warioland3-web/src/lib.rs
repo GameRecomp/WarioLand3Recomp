@@ -199,3 +199,18 @@ pub extern "C" fn wl3_sram_len() -> usize {
 pub extern "C" fn wl3_sram_dirty() -> u32 {
     u32::from(SAVED.swap(false, Ordering::Relaxed))
 }
+
+/// The colours: 0 as the game stores them, 1 closer to the Color Game Boy's screen (the
+/// settings' `colors = raw | lcd`).
+#[no_mangle]
+pub extern "C" fn wl3_set_colors(lcd: u32) {
+    MACHINE.with(|cell| {
+        if let Some(m) = cell.borrow_mut().as_mut() {
+            m.bus.ppu.set_colors(if lcd != 0 {
+                rc_runtime::hw::color::Colors::Lcd
+            } else {
+                rc_runtime::hw::color::Colors::Raw
+            });
+        }
+    });
+}

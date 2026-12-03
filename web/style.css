@@ -23,3 +23,9 @@ body.play { background: #000; overflow: hidden; height: 100vh; display: flex; al
 #bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.6; }
 #bar button { padding: 6px 10px; font-size: 14px; }
 #message { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #ccc; font-size: 14px; pointer-events: none; }
+#settings { background: var(--panel); color: var(--text); border: 0; border-radius: 12px; padding: 16px 20px; max-width: 440px; }
+#settings::backdrop { background: #0008; }
+#settings h2 { margin: 0 0 4px; font-size: 1.1rem; }
+#settings label { display: block; margin: 10px 0; }
+#settings select, #settings input[type=range] { display: block; width: 100%; margin-top: 4px; font: inherit; }
+#settings .buttons { text-align: right; margin-top: 12px; }

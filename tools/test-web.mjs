@@ -147,6 +147,32 @@ try {
   await watchErrors();
   check(!!(await until(async () => (await colours()) > 4, 20)), 'after a reload the game runs again');
   check((await stored())['WarioLand3.sav'] === 32768, 'the save is still there');
+
+  // The settings: from the bar's button and F1; the game waits; the colours change; remembered.
+  const pictureHash = () => js(`const d = document.getElementById('screen').getContext('2d')
+    .getImageData(0, 0, 160, 144).data; let h = 0; for (let i = 0; i < d.length; i++) h = (h * 31 + d[i]) | 0;
+    return h;`);
+  await js("document.getElementById('settings-open').click()");
+  check(await js("return document.getElementById('settings').open"), 'the settings open from the bar');
+  const still = await pictureHash();
+  await new Promise((r) => setTimeout(r, 600));
+  check((await pictureHash()) === still, 'the game waits while they are open');
+  const rawColours = await js(`const d = document.getElementById('screen').getContext('2d')
+    .getImageData(0, 0, 160, 144).data; return [d[0], d[1], d[2]].join(',');`);
+  await js(`const s = document.querySelector('#settings select[name=colors]'); s.value = 'lcd';
+    s.dispatchEvent(new Event('input', { bubbles: true }));`);
+  await shot('web-settings.png');
+  await wd('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'kb', actions: [
+    { type: 'keyDown', value: '\uE031' }, { type: 'keyUp', value: '\uE031' }] }] });
+  check(!(await js("return document.getElementById('settings').open")), 'F1 closes them');
+  const lcd = await until(async () => (await js(`const d = document.getElementById('screen').getContext('2d')
+    .getImageData(0, 0, 160, 144).data; return [d[0], d[1], d[2]].join(',');`)) !== rawColours, 10);
+  check(!!lcd, 'the LCD colours change the picture');
+  await go(`${base}/play.html`);
+  await until(async () => (await colours()) > 4, 20);
+  const kept = await js(`return JSON.parse(localStorage.getItem('warioland3.settings') || '{}').colors`);
+  check(kept === 'lcd', `the settings are remembered (${kept})`);
+  await js("localStorage.removeItem('warioland3.settings')");
   await go(`${base}/index.html`);
   const again = await until(() => js("return [...document.querySelectorAll('#systems button')].some((b) => b.textContent.startsWith('Continue'))"), 10);
   check(!!again, 'the converter page offers the stored game');

@@ -69,17 +69,66 @@ rt.wl3_register(copyIn(entries), entries.length / 8, base);
 // Input.
 let keys = 0;
 let fast = false;
-// Fast forward is not the original's: a switch, remembered by the browser (on unless turned off).
-let fastAllowed = localStorage.getItem('warioland3.fast_forward') !== 'off';
+// Settings, remembered by the browser: the original unless chosen otherwise (as the window's
+// WarioLand3Recomp.cfg; fast forward is on, as it leaves the game as it is).
+const DEFAULTS = {
+  colors: 'raw', frame_blend: false, integer_scale: false, volume: 100, touch: 'auto', fast_forward: true,
+};
+const settings = { ...DEFAULTS };
+try {
+  Object.assign(settings, JSON.parse(localStorage.getItem('warioland3.settings') || '{}'));
+} catch (_) { /* the defaults */ }
+// The bar's earlier fast-forward switch.
+if (localStorage.getItem('warioland3.fast_forward') === 'off') settings.fast_forward = false;
+const saveSettings = () => localStorage.setItem('warioland3.settings', JSON.stringify(settings));
 const ffButton = document.getElementById('ff');
-const showFast = () => { ffButton.textContent = `Fast forward: ${fastAllowed ? 'on' : 'off'}`; };
-showFast();
-ffButton.addEventListener('click', () => {
-  fastAllowed = !fastAllowed;
-  localStorage.setItem('warioland3.fast_forward', fastAllowed ? 'on' : 'off');
-  showFast();
+const dialog = document.getElementById('settings');
+const form = dialog.querySelector('form');
+function applySettings() {
+  ffButton.textContent = `Fast forward: ${settings.fast_forward ? 'on' : 'off'}`;
+  if (rt.wl3_set_colors) rt.wl3_set_colors(settings.colors === 'lcd' ? 1 : 0);
+  fitScreen();
+}
+function showSettings() {
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') el.checked = !!settings[el.name]; else el.value = String(settings[el.name]);
+  }
+}
+form.addEventListener('input', () => {
+  for (const el of form.elements) {
+    if (!el.name) continue;
+    if (el.type === 'checkbox') settings[el.name] = el.checked;
+    else if (el.type === 'range') settings[el.name] = Number(el.value);
+    else settings[el.name] = el.value;
+  }
+  saveSettings();
+  applySettings();
 });
+function toggleSettings() {
+  if (dialog.open) { dialog.close(); return; }
+  showSettings();
+  keys = 0;
+  dialog.showModal();
+}
+document.getElementById('settings-open').onclick = toggleSettings;
+ffButton.addEventListener('click', () => {
+  settings.fast_forward = !settings.fast_forward;
+  saveSettings();
+  applySettings();
+});
+// Whole pixels: the picture in the largest whole multiple that fits.
+function fitScreen() {
+  const el = document.getElementById('screen');
+  if (!settings.integer_scale) { el.style.width = ''; return; }
+  const k = Math.max(1, Math.floor(Math.min(innerWidth / 160, innerHeight / 144)));
+  el.style.width = `${160 * k}px`;
+}
+addEventListener('resize', fitScreen);
+
 addEventListener('keydown', (e) => {
+  if (e.code === 'F1') { toggleSettings(); e.preventDefault(); return; }
+  if (dialog.open) return;
   if (KEYS[e.code]) { keys |= BITS[KEYS[e.code]]; e.preventDefault(); }
   if (e.code === 'Tab') { fast = true; e.preventDefault(); }
   if (e.code === 'F11') { toggleFull(); e.preventDefault(); }
@@ -147,13 +196,14 @@ function press(x, y) {
   }
   return 0;
 }
-const touchButtons = () => [...fingers.values()].reduce((b, [x, y]) => b | press(x, y), 0);
+const touchButtons = () => (settings.touch === 'off'
+  ? 0 : [...fingers.values()].reduce((b, [x, y]) => b | press(x, y), 0));
 function onTouch(e) {
   touchSeen = true;
   const k = devicePixelRatio;
   fingers.clear();
   for (const t of e.touches) fingers.set(t.identifier, [t.clientX * k, t.clientY * k]);
-  e.preventDefault();
+  if (!dialog.open) e.preventDefault();
 }
 for (const ev of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
   addEventListener(ev, onTouch, { passive: false });
@@ -164,7 +214,7 @@ function drawTouch(pressed) {
   overlay.style.width = `${innerWidth}px`;
   overlay.style.height = `${innerHeight}px`;
   octx.clearRect(0, 0, overlay.width, overlay.height);
-  if (!touchSeen) return;
+  if (settings.touch === 'off' || (settings.touch === 'auto' && !touchSeen)) return;
   for (const c of layout()) {
     const on = c.pad ? pressed & 15 : pressed & c.bit;
     octx.fillStyle = `rgba(255,255,255,${on ? 0.45 : 0.22})`;
@@ -196,6 +246,9 @@ document.getElementById('back').onclick = () => { location.href = 'index.html'; 
 // The loop.
 const screen = document.getElementById('screen').getContext('2d');
 const image = screen.createImageData(160, 144);
+const previous = new Uint8Array(160 * 144 * 4);
+const blended = new Uint8Array(160 * 144 * 4);
+applySettings();
 let last = performance.now();
 let owed = 0;
 // Saving: one write at a time; a save asked for meanwhile follows it.
@@ -222,7 +275,13 @@ function frame(now) {
   if (owed > 250) owed = FRAME_MS; // the tab was away: carry on, not catch up
   const pad = gamepads();
   const pressed = keys | pad | touchButtons();
-  if (!fastAllowed) fast = false;
+  if (!settings.fast_forward) fast = false;
+  if (dialog.open) {
+    // The game waits while the settings are open.
+    owed = 0;
+    requestAnimationFrame(frame);
+    return;
+  }
   let runs = fast ? 8 : 0;
   while (!fast && owed >= FRAME_MS && runs < 3) {
     owed -= FRAME_MS;
@@ -236,7 +295,8 @@ function frame(now) {
         const p = rt.wl3_audio();
         const s = new Int16Array(rt.memory.buffer, p, n);
         const f = new Float32Array(n);
-        for (let j = 0; j < n; j++) f[j] = s[j] / 32768;
+        const v = settings.volume / 100 / 32768;
+        for (let j = 0; j < n; j++) f[j] = s[j] * v;
         sound.port.postMessage(f, [f.buffer]);
       }
     }
@@ -244,7 +304,19 @@ function frame(now) {
   }
   if (runs > 0) {
     const pic = rt.wl3_picture();
-    image.data.set(new Uint8Array(rt.memory.buffer, pic, 160 * 144 * 4));
+    const now = new Uint8Array(rt.memory.buffer, pic, 160 * 144 * 4);
+    if (settings.frame_blend) {
+      // Each picture with the one before, half and half (as the window's frame_blend).
+      for (let j = 0; j < now.length; j++) {
+        const x = now[j];
+        blended[j] = (x + previous[j]) >> 1;
+        previous[j] = x;
+      }
+      image.data.set(blended);
+    } else {
+      previous.set(now);
+      image.data.set(now);
+    }
     screen.putImageData(image, 0, 0);
     if (rt.wl3_sram_dirty()) keep();
   }

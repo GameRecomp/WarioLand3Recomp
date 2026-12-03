@@ -15,9 +15,27 @@
     <button id="sound" class="secondary">Sound</button>
     <button id="full" class="secondary">Full screen</button>
     <button id="ff" class="secondary">Fast forward: on</button>
+    <button id="settings-open" class="secondary">Settings</button>
     <button id="back" class="secondary">Converter</button>
   </div>
-  <div id="message">Arrows · X: A · Z: B · Enter: Start · Backspace: Select · Tab: fast forward</div>
+  <dialog id="settings">
+    <form method="dialog">
+      <h2>Settings</h2>
+      <p class="note">Everything but the original is off unless chosen. The game waits while this is open.</p>
+      <label>Colours
+        <select name="colors"><option value="raw">As the game stores them</option>
+          <option value="lcd">Closer to the Color Game Boy's screen</option></select></label>
+      <label><input type="checkbox" name="frame_blend"> Blend each picture with the one before</label>
+      <label><input type="checkbox" name="integer_scale"> Whole pixels only (the sharpest, with bars)</label>
+      <label>Volume <input type="range" name="volume" min="0" max="100" step="10"></label>
+      <label>On-screen pad
+        <select name="touch"><option value="auto">When the screen is touched</option>
+          <option value="on">Always</option><option value="off">Never</option></select></label>
+      <label><input type="checkbox" name="fast_forward"> Fast forward (Tab, a gamepad's right trigger)</label>
+      <div class="buttons"><button value="close">Close</button></div>
+    </form>
+  </dialog>
+  <div id="message">Arrows · X: A · Z: B · Enter: Start · Backspace: Select · Tab: fast forward · F1: settings</div>
   <script type="module" src="player.js"></script>
 </body>
 </html>
