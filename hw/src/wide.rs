@@ -6,9 +6,11 @@
 //! Where the background comes from is the game's business: a [`Cell`] function gives the tile
 //! and CGB attributes of any 8 × 8 cell of the world, as the game's own level map holds it, and
 //! the view's origin says where in that world the screen is. The tiles' pixels and colours are
-//! the PPU's own (VRAM, the palettes as they are at the end of the frame). Objects are drawn
+//! the PPU's own (VRAM, the palettes as they are at the end of the frame). OAM's objects are drawn
 //! beyond the edge only when they also show on the screen: games park the objects they do not
-//! use off screen, where a wider view would otherwise find them.
+//! use off screen, where a wider view would otherwise find them. Objects wholly beyond the
+//! screen come from the game module, which reads them from the game's own object table
+//! ([`Sprite`]).
 
 use crate::ppu::{Ppu, Vram};
 use crate::tiles::{self, TileFrame, TileKey};
@@ -16,6 +18,18 @@ use crate::{SCREEN_H, SCREEN_W};
 
 /// A cell of the world: (tile number, CGB attributes), or none where nothing is known.
 pub type Cell<'a> = &'a dyn Fn(i32, i32) -> Option<(u8, u8)>;
+
+/// An object the game would draw beyond the screen, in screen pixels (its top left; OAM's
+/// position less 16 and 8) with OAM's tile and attributes. OAM's 8-bit positions cannot place
+/// objects far beyond the screen, so a game module that knows the game's own object table gives
+/// them ([`Ppu::draw_wide`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sprite {
+    pub x: i32,
+    pub y: i32,
+    pub tile: u8,
+    pub attr: u8,
+}
 
 /// The wider picture: `width × height` pixels (`0x00RRGGBB`), the screen at
 /// (`inner_x`, `inner_y`).
@@ -120,13 +134,15 @@ fn tile_row(vram: &Vram, base: usize, attr: u8, row: usize) -> [u8; 8] {
 impl Ppu {
     /// Draws `view`: the picture in its middle; around it, with the screen's top left at world
     /// pixel `origin`, the cells `cell` gives (`border` where it gives none, or everywhere without
-    /// an origin), and the objects that cross the screen's edge.
+    /// an origin), the game's `sprites` (front first) and over them the objects in OAM that
+    /// cross the screen's edge.
     pub fn draw_wide(
         &self,
         vram: &Vram,
         view: &mut Wide,
         origin: Option<(i32, i32)>,
         cell: Cell<'_>,
+        sprites: &[Sprite],
         border: u32,
     ) {
         view.origin = origin;
@@ -217,19 +233,8 @@ impl Ppu {
             finish(view, layer);
             return;
         }
-        // Objects across the screen's edge; lower OAM index in front, so drawn last.
         let height = if self.lcdc & 4 != 0 { 16 } else { 8 };
-        for i in (0..40).rev() {
-            let o = &self.oam[i * 4..i * 4 + 4];
-            let (sy, sx) = (i32::from(o[0]) - 16, i32::from(o[1]) - 8);
-            let on_screen =
-                sx < SCREEN_W as i32 && sx + 8 > 0 && sy < SCREEN_H as i32 && sy + height > 0;
-            let past_edge =
-                sx < 0 || sx + 8 > SCREEN_W as i32 || sy < 0 || sy + height > SCREEN_H as i32;
-            if !on_screen || !past_edge {
-                continue;
-            }
-            let (tile, attr) = (o[2], o[3]);
+        let mut draw = |sx: i32, sy: i32, tile: u8, attr: u8| {
             let tile = if height == 16 { tile & 0xfe } else { tile };
             for r in 0..height {
                 let y = view.inner_y as i32 + sy + r;
@@ -265,6 +270,22 @@ impl Ppu {
                     }
                 }
             }
+        };
+        // The game's objects beyond the screen, front first, so drawn last; behind OAM's.
+        for s in sprites.iter().rev() {
+            draw(s.x, s.y, s.tile, s.attr);
+        }
+        // Objects across the screen's edge; lower OAM index in front, so drawn last.
+        for i in (0..40).rev() {
+            let o = &self.oam[i * 4..i * 4 + 4];
+            let (sy, sx) = (i32::from(o[0]) - 16, i32::from(o[1]) - 8);
+            let on_screen =
+                sx < SCREEN_W as i32 && sx + 8 > 0 && sy < SCREEN_H as i32 && sy + height > 0;
+            let past_edge =
+                sx < 0 || sx + 8 > SCREEN_W as i32 || sy < 0 || sy + height > SCREEN_H as i32;
+            if on_screen && past_edge {
+                draw(sx, sy, o[2], o[3]);
+            }
         }
         finish(view, layer);
     }
@@ -283,7 +304,7 @@ mod tests {
         let vram = [0u8; 0x4000];
         let mut view = Wide::new(200, 160);
         let cell = |_: i32, _: i32| Some((0u8, 0u8));
-        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, 0xdead);
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, &[], 0xdead);
         let (bg, _) = ppu.colors_now();
         for y in 0..view.height {
             let x = 0;
@@ -343,7 +364,7 @@ mod tests {
         vram[16..32].fill(0xff);
         let mut view = Wide::new(256, 160);
         let cell = |cx: i32, _cy: i32| (cx < 0).then_some((1u8, 0u8));
-        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, 0xdead);
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, &[], 0xdead);
         let (bg, _) = ppu.colors_now();
         for y in 0..view.height {
             for x in 0..view.width {
@@ -358,6 +379,56 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_games_sprites_are_drawn_beyond_the_screen_not_on_it() {
+        let mut ppu = Ppu::default();
+        // BG and objects on, 8 × 8 objects; object palette 1's colour 1 red.
+        ppu.lcdc = 0x83;
+        ppu.ocps = 0x80 | (8 + 2);
+        ppu.write_ocpd(0x1f);
+        ppu.write_ocpd(0x00);
+        let mut vram = [0u8; 0x4000];
+        // Tile 2: every pixel colour 1.
+        vram[32..48].copy_from_slice(&[0xff, 0x00].repeat(8));
+        let mut view = Wide::new(256, 144);
+        let cell = |_: i32, _: i32| Some((0u8, 0u8));
+        // One far left of the screen (OAM could not place it), one half on the screen.
+        let sprites = [
+            Sprite {
+                x: -40,
+                y: 20,
+                tile: 2,
+                attr: 1,
+            },
+            Sprite {
+                x: 156,
+                y: 50,
+                tile: 2,
+                attr: 1,
+            },
+        ];
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, &sprites, 0xdead);
+        let (bg, obj) = ppu.colors_now();
+        assert_ne!(obj[4 + 1], bg[0]);
+        let at = |x: i32, y: i32| {
+            view.pixels[(y as usize) * view.width + (x + view.inner_x as i32) as usize]
+        };
+        for y in 20..28 {
+            for x in -40..-32 {
+                assert_eq!(at(x, y), obj[4 + 1], "({x}, {y})");
+            }
+        }
+        for y in 50..58 {
+            assert_eq!(at(160, y), obj[4 + 1], "beyond the edge");
+            assert_eq!(
+                at(158, y),
+                ppu.picture[y as usize * SCREEN_W + 158],
+                "the screen as it is"
+            );
+        }
+        assert_ne!(at(-41, 20), obj[4 + 1]);
     }
 
     #[test]
@@ -384,7 +455,7 @@ mod tests {
         let mut view = Wide::new(200, 160);
         // World cells left of x = 0 hold tile 1 flipped vertically; the rest has none.
         let cell = |cx: i32, _cy: i32| (cx < 0).then_some((1u8, 0x40u8));
-        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, 0xdead);
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, &[], 0xdead);
         let layer = view.tiles.as_ref().expect("a layer");
         assert_eq!((layer.width, layer.height), (200, 160));
         assert_eq!(layer.tiles[0], key, "the screen's tiles keep their numbers");

@@ -191,6 +191,12 @@ impl Bus {
         unsafe { std::slice::from_raw_parts(self.ptr(self.wram_off), 0x8000) }
     }
 
+    /// The cartridge's ROM, every bank (for game modules that read the game's tables).
+    pub fn rom(&self) -> &[u8] {
+        // SAFETY: the ROM is the first `rom_len` bytes of the allocation.
+        unsafe { std::slice::from_raw_parts(self.ptr(0), self.rom_len) }
+    }
+
     /// The battery-backed cartridge RAM.
     pub fn sram(&self) -> &[u8] {
         // SAFETY: as `vram`.

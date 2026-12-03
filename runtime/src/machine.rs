@@ -27,6 +27,11 @@ pub trait Surroundings {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)>;
     /// The tile number and CGB attributes of world cell (`cx`, `cy`), 8 × 8 pixels each.
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)>;
+    /// The game's objects to draw beyond the screen (those OAM cannot place there), front first;
+    /// asked after `origin`.
+    fn sprites(&self, _bus: &Bus) -> Vec<rc_hw::wide::Sprite> {
+        Vec::new()
+    }
 }
 
 /// No saving (tests, benchmarks).
@@ -313,7 +318,12 @@ impl Ctx {
         };
         let surroundings = self.surroundings.as_deref();
         let cell = |cx: i32, cy: i32| surroundings.and_then(|s| s.cell(bus, cx, cy));
-        bus.ppu.draw_wide(bus.vram_banks(), view, origin, &cell, 0);
+        let sprites = match (origin, surroundings) {
+            (Some(_), Some(s)) => s.sprites(bus),
+            _ => Vec::new(),
+        };
+        bus.ppu
+            .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, 0);
         // The objects, when the host wants them and the PPU recorded this whole frame for them
         // (with the screen off there is nothing under them).
         let want = self.host.wants_objects();

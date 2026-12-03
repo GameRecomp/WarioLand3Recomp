@@ -5,11 +5,14 @@
 //!
 //! A run plays into the first level and saves; the save editor drops the game in progress and
 //! sets the level; each level is entered from the map and walked through to the right. In every
-//! level the screen's place in the level map must be found in most frames.
+//! level the screen's place in the level map must be found in most frames, and every object
+//! sprite read from the game's object table that lies on the screen must be in OAM as the
+//! game put it there.
 
 use rc_platform::{button, Host, Input, Picture};
+use rc_runtime::bus::Bus;
 use rc_runtime::hw::wide::Wide;
-use rc_runtime::{Battery, Machine};
+use rc_runtime::{Battery, Machine, Surroundings};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wl3save::Save;
@@ -83,10 +86,50 @@ impl Battery for Kept {
     }
 }
 
+/// The levels' surroundings, and the objects' sprites on the screen checked against OAM:
+/// (sprites, found in OAM).
+struct Checked(warioland3::wide::Levels, Rc<RefCell<(u64, u64)>>);
+
+impl Surroundings for Checked {
+    fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
+        let o = self.0.origin(bus);
+        let oam = &bus.ppu.oam;
+        let mut c = self.1.borrow_mut();
+        for s in self.0.drawn_by_the_game() {
+            // Wholly on the screen (8 × 16 objects).
+            if !(0..=144 - 16).contains(&s.y) || !(0..=160 - 8).contains(&s.x) {
+                continue;
+            }
+            c.0 += 1;
+            if oam.chunks(4).any(|e| {
+                (i32::from(e[0]) - 16, i32::from(e[1]) - 8, e[2], e[3])
+                    == (s.y, s.x, s.tile, s.attr)
+            }) {
+                c.1 += 1;
+            }
+        }
+        o
+    }
+
+    fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
+        self.0.cell(bus, cx, cy)
+    }
+}
+
 fn run(rom: &[u8], sram: Option<Vec<u8>>, script: Script, frames: u64) -> Option<Vec<u8>> {
+    run_checked(rom, sram, script, frames, Default::default())
+}
+
+fn run_checked(
+    rom: &[u8],
+    sram: Option<Vec<u8>>,
+    script: Script,
+    frames: u64,
+    sprites: Rc<RefCell<(u64, u64)>>,
+) -> Option<Vec<u8>> {
     let kept = Rc::new(RefCell::new(sram));
     let mut m = Machine::new(rom, 0x8000, Box::new(script), Box::new(Kept(kept.clone())));
-    m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
+    m.surroundings = Some(Box::new(Checked(Default::default(), sprites)));
     m.run_interpreted_for(frames);
     m.save();
     let out = kept.borrow().clone();
@@ -134,6 +177,7 @@ fn every_level_has_its_place_found() {
     base.drop_game();
     let shots = std::env::var("RC_LEVEL_SHOTS").ok();
     let mut weak = Vec::new();
+    let mut wrong_objects = Vec::new();
     let only: Option<usize> = std::env::var("RC_LEVEL").ok().and_then(|n| n.parse().ok());
     for level in (1..=wl3save::LEVELS).filter(|l| only.is_none_or(|o| o == *l)) {
         let mut s = base.clone();
@@ -150,7 +194,8 @@ fn every_level_has_its_place_found() {
         ]);
         p.extend((6050..9000).step_by(90).map(|f| (f, button::A, 25)));
         let counts = Rc::new(RefCell::new((0, 0)));
-        run(
+        let sprites = Rc::new(RefCell::new((0, 0)));
+        run_checked(
             &rom,
             Some(s.bytes),
             Script {
@@ -163,19 +208,29 @@ fn every_level_has_its_place_found() {
                     .map(|d| (8000, format!("{d}/level{level:02}.png"))),
             },
             9000,
+            sprites.clone(),
         );
         let (all, found) = *counts.borrow();
         let share = found as f64 / all.max(1) as f64;
+        let (drawn, in_oam) = *sprites.borrow();
         eprintln!(
-            "level {level:2}: the place found in {:5.1} % of {all} frames",
+            "level {level:2}: the place found in {:5.1} % of {all} frames; \
+             {in_oam} of {drawn} object sprites on the screen in OAM",
             share * 100.0
         );
         if share < 0.8 {
             weak.push(level);
         }
+        if in_oam != drawn {
+            wrong_objects.push(level);
+        }
     }
     assert!(
         weak.is_empty(),
         "levels where the place is not found: {weak:?}"
+    );
+    assert!(
+        wrong_objects.is_empty(),
+        "levels whose objects are not drawn as the game draws them: {wrong_objects:?}"
     );
 }
