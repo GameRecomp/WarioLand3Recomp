@@ -69,6 +69,16 @@ rt.wl3_register(copyIn(entries), entries.length / 8, base);
 // Input.
 let keys = 0;
 let fast = false;
+// Fast forward is not the original's: a switch, remembered by the browser (on unless turned off).
+let fastAllowed = localStorage.getItem('warioland3.fast_forward') !== 'off';
+const ffButton = document.getElementById('ff');
+const showFast = () => { ffButton.textContent = `Fast forward: ${fastAllowed ? 'on' : 'off'}`; };
+showFast();
+ffButton.addEventListener('click', () => {
+  fastAllowed = !fastAllowed;
+  localStorage.setItem('warioland3.fast_forward', fastAllowed ? 'on' : 'off');
+  showFast();
+});
 addEventListener('keydown', (e) => {
   if (KEYS[e.code]) { keys |= BITS[KEYS[e.code]]; e.preventDefault(); }
   if (e.code === 'Tab') { fast = true; e.preventDefault(); }
@@ -212,6 +222,7 @@ function frame(now) {
   if (owed > 250) owed = FRAME_MS; // the tab was away: carry on, not catch up
   const pad = gamepads();
   const pressed = keys | pad | touchButtons();
+  if (!fastAllowed) fast = false;
   let runs = fast ? 8 : 0;
   while (!fast && owed >= FRAME_MS && runs < 3) {
     owed -= FRAME_MS;

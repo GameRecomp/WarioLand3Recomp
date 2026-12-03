@@ -38,11 +38,12 @@ pub enum Item {
     View,
     Zoom,
     Interpolate,
+    FastForward,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 15] = [
+pub const ITEMS: [Item; 16] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -56,6 +57,7 @@ pub const ITEMS: [Item; 15] = [
     Item::View,
     Item::Zoom,
     Item::Interpolate,
+    Item::FastForward,
     Item::Save,
     Item::Close,
 ];
@@ -117,6 +119,7 @@ impl Item {
             Item::View => "VIEW",
             Item::Zoom => "ZOOM",
             Item::Interpolate => "SMOOTH SCROLL",
+            Item::FastForward => "FAST FORWARD",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
         }
@@ -146,6 +149,7 @@ impl Item {
             Item::View => s.view.to_uppercase(),
             Item::Zoom => format!("{}%", s.zoom),
             Item::Interpolate => b(s.interpolate),
+            Item::FastForward => b(s.fast_forward),
             Item::Save | Item::Close => String::new(),
         }
     }
@@ -205,6 +209,10 @@ impl Item {
                 s.interpolate = !s.interpolate;
                 Effect::Live
             }
+            Item::FastForward => {
+                s.fast_forward = !s.fast_forward;
+                Effect::Live
+            }
             Item::Save | Item::Close => return None,
         })
     }
@@ -257,9 +265,9 @@ impl Menu {
         let white = [240, 240, 240, 255];
         let grey = [150, 150, 170, 255];
         let gold = [255, 210, 60, 255];
-        text(&mut px, 4, 3, "SETTINGS", gold);
+        text(&mut px, 4, 2, "SETTINGS", gold);
         for (i, item) in ITEMS.iter().enumerate() {
-            let y = 14 + i * 8;
+            let y = 12 + i * 8;
             let chosen = i == self.at;
             if chosen {
                 for yy in y.saturating_sub(1)..(y + 8).min(H) {
@@ -276,7 +284,8 @@ impl Menu {
             text(&mut px, x, y, &v, colour);
         }
         if self.restart {
-            text(&mut px, 4, H - 8, "* AT THE NEXT START", gold);
+            // Over the title's line, right of it.
+            text(&mut px, W - 4 - 6 * 13, 2, "*: NEXT START", gold);
         }
         px
     }

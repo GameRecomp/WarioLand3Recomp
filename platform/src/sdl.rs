@@ -667,7 +667,8 @@ impl Window {
                 } else if ty == SDL_EVENT_KEY_DOWN && !ev.key.repeat {
                     let alt = (ev.key.r#mod & SDL_KMOD_ALT) != 0;
                     let sc = ev.key.scancode;
-                    if sc == SDL_SCANCODE_F1 {
+                    if sc == SDL_SCANCODE_F1 && (self.options.settings.menu || self.menu.is_some())
+                    {
                         self.toggle_menu();
                     } else if self.menu.is_some() {
                         let p = match sc {
@@ -696,7 +697,7 @@ impl Window {
                         |x: SDL_GamepadButton| !pad.is_null() && SDL_GetGamepadButton(pad, x);
                     let combo = (b == SDL_GAMEPAD_BUTTON_START && held(SDL_GAMEPAD_BUTTON_BACK))
                         || (b == SDL_GAMEPAD_BUTTON_BACK && held(SDL_GAMEPAD_BUTTON_START));
-                    if combo {
+                    if combo && (self.options.settings.menu || self.menu.is_some()) {
                         self.toggle_menu();
                     } else if self.menu.is_some() {
                         let (a, back) = match self.options.settings.gamepad {
@@ -1136,7 +1137,8 @@ impl Host for Window {
             .shot
             .as_ref()
             .is_some_and(|(n, _)| self.frames + 4 < *n);
-        let fast_forward = key_fast || pad_fast || to_shot;
+        let fast_forward =
+            ((key_fast || pad_fast) && self.options.settings.fast_forward) || to_shot;
         // The camera's step since the last frame, when it is one to draw smoothly (small: not a
         // jump to another room).
         let origin = wide.and_then(|w| w.origin);

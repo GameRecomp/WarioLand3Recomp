@@ -52,6 +52,10 @@ pub struct Settings {
     /// On displays faster than 60 Hz (with vsync), pictures between two frames: the camera's
     /// motion through a level drawn smoothly, one frame behind.
     pub interpolate: bool,
+    /// Fast forward (the key below, a gamepad's right trigger): not the original's.
+    pub fast_forward: bool,
+    /// The settings menu over the game (F1, or Back and Start on a gamepad).
+    pub menu: bool,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -86,6 +90,8 @@ impl Default for Settings {
             view: "original".into(),
             zoom: 100,
             interpolate: false,
+            fast_forward: true,
+            menu: true,
             keys: [
                 "Up",
                 "Down",
@@ -137,6 +143,10 @@ zoom = {zoom}
 # On a display faster than 60 Hz (vsync on): the scrolling through levels drawn smoothly between
 # the game's frames, one frame later; the game itself runs as ever.
 interpolate = {interpolate}
+# Fast forward while its key (key_fast_forward) or a gamepad's right trigger is held.
+fast_forward = {fast_forward}
+# The settings menu over the game: F1, or Back and Start together on a gamepad.
+menu = {menu}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -226,6 +236,8 @@ impl Settings {
                         .then(|| v.to_string()),
                 ),
                 "interpolate" => set(&mut s.interpolate, flag(v)),
+                "fast_forward" => set(&mut s.fast_forward, flag(v)),
+                "menu" => set(&mut s.menu, flag(v)),
                 "zoom" => set(
                     &mut s.zoom,
                     v.parse().ok().filter(|z| [100, 75, 50].contains(z)),
@@ -257,6 +269,8 @@ impl Settings {
             .replace("{view}", &self.view)
             .replace("{zoom}", &self.zoom.to_string())
             .replace("{interpolate}", b(self.interpolate))
+            .replace("{fast_forward}", b(self.fast_forward))
+            .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{volume}", &self.volume.to_string())
             .replace(
