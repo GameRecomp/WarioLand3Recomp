@@ -885,18 +885,10 @@ impl Host for Window {
         // The camera's step since the last frame, when it is one to draw smoothly (small: not a
         // jump to another room).
         let origin = wide.and_then(|w| w.origin);
-        let step = match (
-            self.interpolating() && !fast_forward,
-            origin,
-            self.last_origin,
-        ) {
-            (true, Some(o), Some(p)) => {
-                let d = (o.0 - p.0, o.1 - p.1);
-                let m = self.margin() as i32;
-                (d != (0, 0) && d.0.abs() <= m && d.1.abs() <= m)
-                    .then_some((d.0 as f32, d.1 as f32))
-            }
-            _ => None,
+        let step = if self.interpolating() && !fast_forward {
+            rc_hw::wide::camera_step(self.last_origin, origin, self.margin() as i32)
+        } else {
+            None
         };
         self.last_origin = origin;
         if let Some(w) = wide {
@@ -912,8 +904,8 @@ impl Host for Window {
                 let half_refresh = 0.5 / self.refresh;
                 let mut first = true;
                 loop {
-                    let t = (start.elapsed().as_secs_f32() / period).min(1.0);
-                    let offset = (-(1.0 - t) * d.0, -(1.0 - t) * d.1);
+                    let t = start.elapsed().as_secs_f32() / period;
+                    let offset = rc_hw::wide::step_offset(d, t);
                     self.render(tile_frame, wide, offset, touched, first);
                     first = false;
                     if start.elapsed().as_secs_f32() + half_refresh >= period {

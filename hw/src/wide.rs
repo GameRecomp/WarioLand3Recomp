@@ -60,6 +60,26 @@ impl Wide {
     }
 }
 
+/// The camera's step from `last` to `now` (world pixels), when it is one to draw smoothly between
+/// two frames: it moved, by at most `margin` each way (a larger one is a jump to another room).
+pub fn camera_step(
+    last: Option<(i32, i32)>,
+    now: Option<(i32, i32)>,
+    margin: i32,
+) -> Option<(i32, i32)> {
+    let (o, p) = (now?, last?);
+    let d = (o.0 - p.0, o.1 - p.1);
+    (d != (0, 0) && d.0.abs() <= margin && d.1.abs() <= margin).then_some(d)
+}
+
+/// Where the view is drawn at `t` (0: when the frame begins, 1: its end) of a frame whose camera
+/// stepped by `step`: moved back by the part of the step still to come, so `t = 1` is the frame as
+/// it is and `t = 0` where the camera was in the frame before.
+pub fn step_offset(step: (i32, i32), t: f32) -> (f32, f32) {
+    let rest = 1.0 - t.clamp(0.0, 1.0);
+    (-rest * step.0 as f32, -rest * step.1 as f32)
+}
+
 /// A tile's row of colour indices, `vram` with both banks.
 fn tile_row(vram: &Vram, base: usize, attr: u8, row: usize) -> [u8; 8] {
     let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
@@ -172,6 +192,30 @@ impl Ppu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_steps() {
+        assert_eq!(
+            camera_step(Some((10, 20)), Some((12, 19)), 8),
+            Some((2, -1))
+        );
+        assert_eq!(
+            camera_step(Some((10, 20)), Some((10, 20)), 8),
+            None,
+            "still"
+        );
+        assert_eq!(
+            camera_step(Some((10, 20)), Some((19, 20)), 8),
+            None,
+            "a jump"
+        );
+        assert_eq!(camera_step(None, Some((10, 20)), 8), None);
+        assert_eq!(camera_step(Some((10, 20)), None, 8), None);
+        assert_eq!(step_offset((3, -2), 1.0), (0.0, 0.0));
+        assert_eq!(step_offset((3, -2), 0.0), (-3.0, 2.0));
+        assert_eq!(step_offset((4, 0), 0.5), (-2.0, 0.0));
+        assert_eq!(step_offset((4, 0), 7.0), (0.0, 0.0), "clamped");
+    }
 
     #[test]
     fn sizes() {
