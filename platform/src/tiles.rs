@@ -231,24 +231,28 @@ pub fn layer_pixels(frame: &TileFrame, layer: &[u32]) -> Vec<Px> {
         .collect()
 }
 
-/// The quad's tile with its surroundings from `pixels` (a layer's, [`layer_pixels`]), when the
-/// quad shows the whole tile; at the picture's edges the outermost pixels repeat, as when the
-/// whole picture is scaled. `width`: the layer's pixels a line.
+/// The quad's whole tile with its surroundings from `pixels` (a layer's, [`layer_pixels`]): also
+/// for a quad that shows only part of the tile (an object's transparent pixels, the screen's
+/// edge, a raster effect split it), so every part of one tile gets the same texture and no seam
+/// runs through it. At the picture's edges the outermost pixels repeat, as when the whole
+/// picture is scaled. `width`: the layer's pixels a line.
 pub fn patch(q: &Quad, pixels: &[Px], width: usize) -> Option<Vec<Px>> {
     let height = pixels.len() / width;
-    let whole = |a: f32, b: f32| (a - b).abs() == 8.0;
-    if q.w != 8 || q.h != 8 || !whole(q.u0, q.u1) || !whole(q.v0, q.v1) {
+    // One texel a pixel, as the layer's quads are.
+    if (q.u1 - q.u0).abs() != f32::from(q.w) || (q.v1 - q.v0).abs() != f32::from(q.h) {
         return None;
     }
     let (flip_x, flip_y) = (q.u1 < q.u0, q.v1 < q.v0);
+    // The picture pixel showing texel 0 (mirrored: the one showing texel 7, counting back).
+    let (u0, v0) = (q.u0 as i32, q.v0 as i32);
     let mut out = vec![[0u8; 4]; PATCH * PATCH];
     for py in 0..PATCH {
         for px in 0..PATCH {
             // Texel (tx, ty) of the tile, -CONTEXT..8+CONTEXT, sits at this picture pixel.
             let tx = px as i32 - CONTEXT as i32;
             let ty = py as i32 - CONTEXT as i32;
-            let x = i32::from(q.x) + if flip_x { 7 - tx } else { tx };
-            let y = i32::from(q.y) + if flip_y { 7 - ty } else { ty };
+            let x = i32::from(q.x) + if flip_x { u0 - 1 - tx } else { tx - u0 };
+            let y = i32::from(q.y) + if flip_y { v0 - 1 - ty } else { ty - v0 };
             let x = x.clamp(0, width as i32 - 1) as usize;
             let y = y.clamp(0, height as i32 - 1) as usize;
             out[py * PATCH + px] = pixels[y * width + x];
@@ -687,9 +691,10 @@ mod tests {
 
     #[test]
     fn tiles_smoothed_in_context_are_the_smoothed_picture() {
-        // Every whole background tile, smoothed with its surroundings, is exactly the part of
-        // the whole picture smoothed at once: no seams at tile borders, mirrored tiles too, at
-        // an even and an odd factor. (At an odd factor a pixel in the very middle of a texel
+        // Every background quad, its whole tile smoothed with the surroundings (also where the
+        // quad shows only part of it), is exactly that part of the whole picture smoothed at
+        // once: no seams at tile borders or inside tiles, mirrored tiles too, at an even and an
+        // odd factor. (At an odd factor a pixel in the very middle of a texel
         // belongs to its left or top quarter, as in the original; a mirrored tile may differ
         // there, inside its texels, never at a border.)
         let (f, _) = frame_and_picture();
@@ -706,25 +711,28 @@ mod tests {
                 };
                 let t = textures.make_in(&f.tiles[usize::from(q.tile)], Some(&p));
                 assert_eq!(t.size, side);
-                for j in 0..side {
-                    for i in 0..side {
-                        let tx = if q.u1 < q.u0 { side - 1 - i } else { i };
-                        let ty = if q.v1 < q.v0 { side - 1 - j } else { j };
-                        let at = (factor * usize::from(q.y) + j) * factor * SCREEN_W
-                            + factor * usize::from(q.x)
-                            + i;
+                // The pixels the quad covers (part of the tile on the line with the scroll
+                // change), in the texture at its texels.
+                let (u0, v0) = (q.u0 as usize * factor, q.v0 as usize * factor);
+                for j in 0..usize::from(q.h) * factor {
+                    for i in 0..usize::from(q.w) * factor {
+                        let tx = if q.u1 < q.u0 { u0 - 1 - i } else { u0 + i };
+                        let ty = if q.v1 < q.v0 { v0 - 1 - j } else { v0 + j };
                         let tie = |flip: bool, k: usize| {
                             factor % 2 == 1 && flip && k % factor == factor / 2
                         };
-                        if tie(q.u1 < q.u0, i) || tie(q.v1 < q.v0, j) {
+                        if tie(q.u1 < q.u0, tx) || tie(q.v1 < q.v0, ty) {
                             continue;
                         }
+                        let at = (factor * usize::from(q.y) + j) * factor * SCREEN_W
+                            + factor * usize::from(q.x)
+                            + i;
                         assert_eq!(t.pixels[ty * side + tx], whole[at], "quad {q:?} at {i},{j}");
                     }
                 }
                 checked += 1;
             }
-            assert!(checked > 300, "{checked} whole tiles");
+            assert!(checked > 340, "{checked} quads");
         }
     }
 

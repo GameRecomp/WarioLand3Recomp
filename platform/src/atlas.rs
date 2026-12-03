@@ -189,8 +189,14 @@ impl Atlas {
             // and no row or column of pixels falls between them.
             let x1 = dst.0 + f32::from(q.x + q.w) * sx;
             let y1 = dst.1 + f32::from(q.y + q.h) * sy;
-            let (u0, u1) = (ox + q.u0 * texel, ox + q.u1 * texel);
-            let (v0, v1) = (oy + q.v0 * texel, oy + q.v1 * texel);
+            // Half an atlas texel inside the quad's texels: sampling at its edges never reaches
+            // the next slot's texture (a 1-pixel line of another tile, as rounding would).
+            let inset = |a: f32, b: f32| {
+                let e = 0.5 / size * (b - a).signum();
+                (a + e, b - e)
+            };
+            let (u0, u1) = inset(ox + q.u0 * texel, ox + q.u1 * texel);
+            let (v0, v1) = inset(oy + q.v0 * texel, oy + q.v1 * texel);
             out.extend([
                 [x0, y0, u0, v0],
                 [x1, y0, u1, v0],

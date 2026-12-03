@@ -296,6 +296,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The Japanese part of the table: hiragana, katakana, their signs (163 shapes; a map name drawn with
       a CJK font, the language set with the save editor). Kanji are left out: the game loads them per
       text, so no sheet holds them all
+- [x] No seams inside tiles either: a quad showing part of a tile (an object's transparent pixels split
+      its tiles into runs) gets its whole tile's patch, so Wario is smoothed as one; the quads' texture
+      coordinates sit half an atlas texel inside their slot, so sampling never reaches a neighbour's
+      texture (1-pixel lines of another tile's colours in the window, at large factors)
 - [x] Seams: whole tiles are smoothed with two texels of their surroundings in their layer (exactly the
       whole picture smoothed at once, a test holds it), cached by tile and surroundings; a quarter's case
       decided once, not per pixel; many at once on threads; the atlas gives up only slots the last two
@@ -337,6 +341,10 @@ of a wider one; the game's state is never changed for the view, except by the op
 - [x] Raster effects followed: the PPU keeps each line's scroll (SCX as it began and ended, SCY), and the
       view continues each line with its own (the intro's sky, hills and forest scroll at their own
       speeds while the plane crashes: no more steps at the picture's edge)
+- [x] Objects coming in: on screens without a map OAM's places are the hardware's, so objects wholly beside
+      the screen at its height are drawn too (the intro's plane and clouds no longer pop in at the
+      picture's edge); not those at OAM's y 0 or x 0, where games park them (or x wraps). In levels the
+      game module draws objects beyond the screen from the game's table (OAM's x is 8 bits there)
 - [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where
       the view has no world (room bounds, beside the window, screens without a map), in the picture
       and in the tile layer, so no textures there either
