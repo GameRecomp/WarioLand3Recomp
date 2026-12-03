@@ -193,6 +193,10 @@ before it run unpaced.
 `RC_INPUT` drives the window as it does a headless run (the same frames: a recorded session plays the same
 in both; without input the game plays its attract demo, not the session).
 
+The repository has a ready-made glyph table for the game's English text: copy
+`assets/packs/outline-font/` to `packs/outline-font/` in the user directory, add a font of your choice as
+`font.ttf` there, and set `tiles = plain` (or `smooth`) and `pack = outline-font`.
+
 ## Wider views (M6c)
 
 In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
