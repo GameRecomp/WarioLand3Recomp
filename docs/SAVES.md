@@ -16,7 +16,8 @@ cargo run --release -p warioland3-save -- help
 The shell and the browser keep the save as `WarioLand3.json` ([below](#the-json-save)): the user directory
 (docs/DEVELOPMENT.md) or the browser's storage. Without it they read `WarioLand3.sav`, the raw 32 KiB an
 emulator or an older shell wrote, and save into the JSON from then on (the `.sav` is never written again).
-The editor reads both and writes either.
+The browser's "Save file" button exports the JSON and imports either (it replaces the browser's save and
+starts the game again). The editor reads both and writes either.
 
 ## Records
 

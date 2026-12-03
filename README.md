@@ -66,7 +66,9 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 
 The browser player has the same settings and the same menu (F1, or its Settings button), all but the window's
 size and vsync, kept by the browser: widescreen and zoom, enemies made for the wider view, smoothed scrolling,
-tiles as textures, smoothed or from a pack (its "Add pack" button keeps a pack's folder in the browser). What the runtime does to run faster (lifted code,
+tiles as textures, smoothed or from a pack (its "Add pack" button keeps a pack's folder in the browser). Its "Save
+file" button exports the save as `WarioLand3.json` and imports one, or an emulator's `.sav`; the buttons hide while
+the mouse rests, and "Sound" turns the sound off and on. What the runtime does to run faster (lifted code,
 skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
 
 ## Saves

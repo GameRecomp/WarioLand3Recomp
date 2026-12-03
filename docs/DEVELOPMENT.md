@@ -195,7 +195,11 @@ menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. A line PAC
 The browser player has the same menu and settings (F1, its bar's Settings button, Back and Start, the on-screen
 pad's menu button or Start and Select), all but the window's size and vsync; there every change takes effect at
 once. The settings are the file's text in local storage (`warioland3.cfg`); "Add pack" copies a pack's folder
-into the browser's storage (`packs/NAME/`), which PACK then offers. `games/warioland3-web/src/shell.rs` keeps
+into the browser's storage (`packs/NAME/`), which PACK then offers. "Save file" exports the save (the JSON) and
+imports a JSON or raw `.sav` (`wl3_import_save` checks and converts it). "Sound" turns the sound off and on
+(remembered as `warioland3.muted`); the bar hides after three seconds without the mouse moving. The canvas takes
+the screen's own pixels (`device-pixel-content-box`): sized from the pixel ratio it could be a pixel off, and the
+browser's stretching then doubled rows (lines across smoothed tiles). `games/warioland3-web/src/shell.rs` keeps
 the settings, the menu, the wider view (Wario Land 3's surroundings, the window's `wide.rs`), the smoothing between
 frames and the tiles (the shared atlas, `rc_platform::atlas`) and lays out each picture; `web/player.js` draws it
 with WebGL 2.
