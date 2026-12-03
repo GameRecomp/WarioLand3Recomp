@@ -344,9 +344,13 @@ impl Ctx {
         } else {
             None
         };
+        // A blank screen (off, or one colour between scenes) without the game's map: the whole
+        // view as it is, in its colour, not a blank picture between bars.
+        let picture = &bus.ppu.picture;
+        let blank = origin.is_none() && picture.iter().all(|&p| p == picture[0]);
         // A screen without the game's map (the title, menus): its own background continued.
         let screen = match origin {
-            None if bus.ppu.on() => ScreenFill::of(bus),
+            None if bus.ppu.on() && !blank => ScreenFill::of(bus),
             _ => None,
         };
         let origin = origin.or(screen.as_ref().map(|s| s.origin));
@@ -361,8 +365,9 @@ impl Ctx {
         };
         // OAM's places are the hardware's only where the game keeps no map (see `Wide`).
         view.objects_beside = screen.is_some();
+        let border = if blank { picture[0] } else { 0 };
         bus.ppu
-            .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, 0);
+            .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, border);
         // The objects, when the host wants them and the PPU recorded this whole frame for them
         // (with the screen off there is nothing under them).
         let want = self.host.wants_objects();
@@ -410,10 +415,9 @@ const FIT_SHARE: f32 = 0.8;
 
 impl ScreenFill {
     fn of(bus: &Bus) -> Option<ScreenFill> {
+        // (LCDC's bit 0 does not turn the background off on the CGB: it only gives up its
+        // priority over objects.)
         let p = &bus.ppu;
-        if p.lcdc & 1 == 0 {
-            return None;
-        }
         let map = if p.lcdc & 8 != 0 { 0x1c00 } else { 0x1800 };
         let (scx, scy) = (i32::from(p.scx), i32::from(p.scy));
         let (w, h) = (rc_hw::SCREEN_W as i32, rc_hw::SCREEN_H as i32);
