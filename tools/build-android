@@ -3,8 +3,9 @@
 # Build the Android shell: an unsigned APK holding SDL3 (libSDL3.so, built from SDL's source with
 # the NDK), the game program without lifted code (libmain.so) for arm64-v8a and x86_64, SDL's
 # SDLActivity (its Java from SDL's source, compiled to classes.dex: no Java in this repository)
-# and the manifest (android/). The converter adds the game's code and the dump as assets and signs
-# it (`recomp template --system android --shell OUT.apk`, then `recomp convert`).
+# the manifest and the launcher icon (android/, its res/ compiled by aapt2). The converter adds
+# the game's code and the dump as assets and signs it (`recomp template --system android --shell
+# OUT.apk`, then `recomp convert`).
 #
 #   tools/build-android OUT.apk [CARGO_PROFILE]
 #
@@ -69,8 +70,11 @@ version_code=$(( version_code > 0 ? version_code : 1 ))
 sed -e "s/android:versionCode=\"1\"/android:versionCode=\"$version_code\"/" \
     -e "s/android:versionName=\"1\.0\"/android:versionName=\"${version#v}\"/" \
     android/AndroidManifest.xml > "$work/AndroidManifest.xml"
+# The resources: the launcher icon (an adaptive icon of vector drawables).
+"$tools/aapt2" compile --dir android/res -o "$work/res.zip"
 "$tools/aapt2" link -o "$work/base.apk" -I "$platform/android.jar" \
-    --manifest "$work/AndroidManifest.xml" --min-sdk-version "$api" --target-sdk-version 35
+    --manifest "$work/AndroidManifest.xml" --min-sdk-version "$api" --target-sdk-version 35 \
+    -R "$work/res.zip" --auto-add-overlay
 (cd "$work/apk" && zip -q -0 -r "$work/base.apk" lib classes.dex)
 mkdir -p "$(dirname "$out")"
 cp "$work/base.apk" "$out"

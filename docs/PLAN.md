@@ -422,6 +422,9 @@ of a wider one; the game's state is never changed for the view, except by the op
       program (the app bundle, the APK's assets): the project's MIT, OmniScale's Expat notice, and the
       licence of every crate and library linked in, from `cargo metadata` (SDL3 through sdl3-src), each
       text once; the page links its own (`tools/build-web`)
+- [x] Android's launcher icon: an adaptive icon in android/res (the SVG's shapes as vector drawables, the
+      drawing inside the safe circle), compiled by aapt2 in tools/build-android. **Untested on a
+      device** (and no SDK here now: built by the templates workflow)
 - [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
 - [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
