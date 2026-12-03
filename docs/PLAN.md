@@ -301,7 +301,9 @@ of a wider one; the game's state is never changed for the view, except by the op
       the map (below a floor the same row again); a new room brings its bounds. Where the window shows
       (a status bar) the world does not go on beside or below it (`rc_hw::wide`, a unit test)
 - [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
-      enemies at the sides are alive when seen; a patch of the game's activation bounds, off by default
+      enemies at the sides are alive when seen. Researched (docs/RESEARCH.md: the game's two windows, 24
+      and 92 pixels); put off: the wider window alone shows nothing, the objects would have to be drawn
+      from the game's object table (decision log)
 - [x] Setting `interpolate`; the camera's motion interpolated: with vsync and a display above 70 Hz the
       view carries an 8-pixel margin and the world position, and a small step of the camera is drawn over
       the frame's time, a picture each refresh, one frame behind (screens without a map, jumps and fast
@@ -494,3 +496,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **No JSPI**, unlike TechnoMageRecomp: the page runs one frame per call. The machine stops at the frame's end and lifted code unwinds to the dispatcher, which it may do at any instruction anyway; the next call carries on at `pc`, the guest's own stack holding what is still to return to. So the player needs nothing a browser may lack, runs in Node for tests, and keeps one thread. |
 | 2026-12-03 | **No IR after all**: Cranelift (M7) and WebAssembly (M8) emit straight from `rc-sm83`'s decoded instructions, each with the common instructions inline and the rest through the runtime's `exec`, held to the interpreter by the same difftests. An IR would pay off only for block-level optimisations (flag liveness, cycle batching), which wait for a slower target (M5); `rc-ir` stays an empty crate until then. |
 | 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
+| 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
+| 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |

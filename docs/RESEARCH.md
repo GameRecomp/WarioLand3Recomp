@@ -54,6 +54,12 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      0xC0B8 and 0xC0B9 the left and one past the right, 0xC0BA flags (bit 4: the right bound 0x40 into its
      band instead of 0x60; bit 5: the left 0x20; bit 6: the top 0x20; bit 7: the bottom 0x48 instead of
      0x68). The first level's first room: x 0–320, y 512–616.
+   - **Objects and the camera** (2026-12-03): a routine in bank 0x18, called for every object, tests it
+     against two windows around the screen: 24 pixels beyond each edge (shown) and 92 (kept; farther
+     away it is removed). Widening the first for a wider view would not show the objects: OAM's x is 8
+     bits (an object 40 pixels left of the screen reads like one 40 pixels right of it), and the view
+     leaves out objects wholly off screen because games park unused ones there. It would take drawing
+     them from the game's object table instead (decision log).
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).
