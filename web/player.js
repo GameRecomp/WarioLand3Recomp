@@ -527,12 +527,18 @@ function measure(dt) {
 const fpsBox = document.getElementById('fps');
 let fpsFrames = 0;
 let fpsSince = performance.now();
+// The pictures drawn a second beside it: the display's rate, which the browser chooses (a phone's
+// browser may keep a page at 60 Hz on a 120 Hz screen).
+let fpsPictures = 0;
 function countFps(runs) {
   fpsFrames += runs;
+  fpsPictures++;
   const now = performance.now();
   if (now - fpsSince >= 500) {
-    fpsBox.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} FPS`;
+    const k = 1000 / (now - fpsSince);
+    fpsBox.textContent = `${Math.round(fpsFrames * k)} FPS ${Math.round(fpsPictures * k)} Hz`;
     fpsFrames = 0;
+    fpsPictures = 0;
     fpsSince = now;
   }
 }
@@ -643,6 +649,7 @@ function frame(now) {
     // The game waits while the menu is open (and the count of frames starts again).
     owed = 0;
     fpsFrames = 0;
+    fpsPictures = 0;
     fpsSince = performance.now();
   } else {
     let runs = fast ? 8 : 0;

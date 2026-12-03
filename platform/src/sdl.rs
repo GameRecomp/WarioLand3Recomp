@@ -84,6 +84,17 @@ pub struct Window {
     fps_since: Instant,
     fps: f32,
     fps_texture: *mut SDL_Texture,
+    /// Pictures shown since `fps_since` and their rate (the display's, when smoothing).
+    pictures: u32,
+    hz: f32,
+    /// The display's refresh measured: when the last picture was presented, whether the next
+    /// follows it directly (vsync waited for, no sleep between), and the gaps so measured.
+    present_at: Option<Instant>,
+    measure_next: bool,
+    present_gaps: Vec<f32>,
+    /// The frame rate asked of Android for the window's surface, and for which surface.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    rate_asked: (usize, u32),
 }
 
 /// The atlas texture's side until the first frame with tiles sets it.
@@ -174,8 +185,7 @@ impl Window {
                     eprintln!("interpolate: pictures between frames at {refresh:.0} Hz");
                 } else {
                     eprintln!(
-                        "interpolate: off (it needs vsync and a display above 70 Hz; this one: \
-                         {refresh:.0} Hz)"
+                        "interpolate: each frame half way from the one before ({refresh:.0} Hz)"
                     );
                 }
             }
@@ -284,6 +294,12 @@ impl Window {
                 fps_since: Instant::now(),
                 fps: 0.0,
                 fps_texture: std::ptr::null_mut(),
+                pictures: 0,
+                hz: 0.0,
+                present_at: None,
+                measure_next: false,
+                present_gaps: Vec::new(),
+                rate_asked: (0, 0),
             })
         }
     }
@@ -539,7 +555,79 @@ impl Window {
         }
         // SAFETY: as above.
         unsafe { SDL_RenderPresent(self.renderer) };
+        self.presented();
     }
+
+    /// After a present: the pictures counted, and the display's refresh measured where the
+    /// present followed the last one directly (Android reports a rate switched to later, as
+    /// smoothing asks, only when the surface changes; a display taken for 60 Hz while it runs at
+    /// 120 would pace the game twice as fast).
+    fn presented(&mut self) {
+        let now = Instant::now();
+        self.pictures += 1;
+        if let (true, Some(p)) = (self.measure_next, self.present_at) {
+            self.present_gaps.push((now - p).as_secs_f32());
+        }
+        self.present_at = Some(now);
+        if self.present_gaps.len() >= 60 {
+            let mut g = std::mem::take(&mut self.present_gaps);
+            g.sort_by(f32::total_cmp);
+            let measured = 1.0 / g[g.len() / 2].max(1e-4);
+            if (30.0..=500.0).contains(&measured) && (measured - self.refresh).abs() > 3.0 {
+                eprintln!(
+                    "display: {measured:.0} Hz measured (reported {:.0} Hz)",
+                    self.refresh
+                );
+                self.refresh = measured;
+                self.vsync_paced = self.options.settings.vsync && (58.5..=61.5).contains(&measured);
+            }
+        }
+    }
+
+    /// Android: with smoothing on, asks the system to show the window's surface at 120 Hz (a
+    /// phone otherwise keeps a game at 60 unless it asks), else lets it choose; again when the
+    /// surface is made anew. `ANativeWindow_setFrameRate` came with Android 11: before, nothing.
+    #[cfg(target_os = "android")]
+    fn ask_frame_rate(&mut self) {
+        use std::ffi::{c_char, c_int, c_void};
+        extern "C" {
+            fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+            fn dlsym(lib: *mut c_void, name: *const c_char) -> *mut c_void;
+        }
+        let rate: f32 = if self.options.settings.interpolate {
+            120.0
+        } else {
+            0.0
+        };
+        // SAFETY: the window is alive; the property is its ANativeWindow (or null); the symbol,
+        // when there, has the NDK's signature.
+        unsafe {
+            let native = SDL_GetPointerProperty(
+                SDL_GetWindowProperties(self.window),
+                SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
+                std::ptr::null_mut(),
+            );
+            let asked = (native as usize, rate.to_bits());
+            if native.is_null() || asked == self.rate_asked {
+                return;
+            }
+            self.rate_asked = asked;
+            let lib = dlopen(c"libandroid.so".as_ptr(), 2);
+            if lib.is_null() {
+                return;
+            }
+            let f = dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr());
+            if f.is_null() {
+                return;
+            }
+            let set: extern "C" fn(*mut c_void, f32, i8) -> i32 = std::mem::transmute(f);
+            let r = set(native, rate, 0);
+            eprintln!("display: asked for {rate:.0} Hz ({r})");
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn ask_frame_rate(&mut self) {}
 
     /// Uploads a texture into a slot.
     fn upload(&mut self, s: u32, t: &tiles::Texture) {
@@ -906,7 +994,9 @@ impl Window {
         let t = self.fps_since.elapsed().as_secs_f32();
         if t >= 0.5 {
             self.fps = self.fps_frames as f32 / t;
+            self.hz = self.pictures as f32 / t;
             self.fps_frames = 0;
+            self.pictures = 0;
             self.fps_since = Instant::now();
         }
     }
@@ -914,9 +1004,11 @@ impl Window {
     /// The frames a second in the window's top left corner, in the menu's letters at the
     /// picture's scale.
     fn draw_fps(&mut self) {
-        const W: usize = 6 * 8 + 3;
+        // The game's frames a second, and the pictures shown (more when smoothing on a fast
+        // display).
+        const W: usize = 6 * 15 + 3;
         const H: usize = 9;
-        let text = format!("{:.0} FPS", self.fps);
+        let text = format!("{:.0} FPS {:.0} HZ", self.fps, self.hz);
         let mut px = vec![[16, 16, 32, 180]; W * H];
         crate::menu::text_in(&mut px, W, 2, 1, &text, [240, 240, 240, 255]);
         let scale = self.picture_rect().w / SCREEN_W as f32;
@@ -997,6 +1089,7 @@ impl Window {
         while self.menu.is_some() && !self.quit {
             self.events();
             let shot = self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames);
+            self.measure_next = self.vsync_paced;
             self.render(tile_frame, wide, (0.0, 0.0), 0, shot);
             if shot {
                 // The check is taken: on with the game.
@@ -1332,6 +1425,12 @@ impl Host for Window {
         };
         self.moved_shown = false;
         self.moved_offsets = None;
+        // Presents that follow each other directly measure the display: vsync's pacing, and the
+        // pictures between frames.
+        self.measure_next = self.vsync_paced && !fast_forward;
+        if self.frames % 60 == 1 {
+            self.ask_frame_rate();
+        }
         match step {
             Some(d) if !self.between_frames() => {
                 // One picture a frame, half way from the frame before.
@@ -1356,6 +1455,7 @@ impl Host for Window {
                     if let (Some(steps), Some(o)) = (&obj_steps, objects) {
                         self.upload_moved(o, steps, t);
                     }
+                    self.measure_next = true;
                     self.render(tile_frame, wide, offset, touched, first);
                     first = false;
                     if start.elapsed().as_secs_f32() + half_refresh >= period {

@@ -185,7 +185,8 @@ first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` 
 
 Everything that is not the original is a setting, off unless the README's table ("As the original") says
 otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu, and
-`show_fps = true` shows the game's frames a second in the top left corner (window and browser).
+`show_fps = true` shows the game's frames a second in the top left corner (window and browser), and beside
+them the pictures shown a second: with smoothing on a fast display more than the game's 60.
 
 **F1** (or Back and Start together on a gamepad; on a touch screen the on-screen pad's menu button in the
 top right corner, or Start and Select together; Android's back button) opens the settings menu over the game, which waits: up and down choose, left and right (or

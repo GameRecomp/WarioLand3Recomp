@@ -280,7 +280,11 @@ mod tests {
         let dst = (0.0, 0.0, 640.0, 576.0);
         let c = a.corners_moved(&[(quad(0), 0), (quad(4), 0)], dst, 160, 144, Some(&moved));
         assert_eq!((c[0][0], c[0][1]), (40.0, 80.0), "the background stays");
-        assert_eq!((c[4][0], c[4][1]), (42.0, 79.0), "object 3 half a pixel right, a quarter up");
+        assert_eq!(
+            (c[4][0], c[4][1]),
+            (42.0, 79.0),
+            "object 3 half a pixel right, a quarter up"
+        );
     }
 
     #[test]

@@ -434,6 +434,14 @@ of a wider one; the game's state is never changed for the view, except by the op
       it): the jerk of the objects' motion in three stretches of the run (the sum of their changes of
       step) falls to about half the raw motion's, against 10–15 % with the old rule. Window captures
       with tiles off and plain checked
+- [x] Fast displays reached (the maintainer: a 120 Hz phone and the browser ran at 60): Android keeps an
+      app at 60 Hz unless it asks, so with smoothing on the window asks for 120 Hz
+      (`ANativeWindow_setFrameRate` from libandroid, Android 11 on; again when the surface is new). SDL
+      reports Android's rate only when the surface changes, so the window measures the display itself
+      from presents that follow each other directly and takes the measured rate (else vsync at 120 Hz
+      taken for 60 would run the game twice as fast). `show_fps` shows the pictures a second beside the
+      game's frames (the game itself stays at 59.73). The browser chooses the page's rate; the page
+      follows it. Type-checked and linted for Android; **untested on a phone** (no NDK here)
 - [x] The middle of the view is the picture itself (copied, a unit test in `rc_hw::wide`); headless
       captures (`RC_VIEW`) of the first level checked by eye at 16:9 and zoom 50 %
 - [x] Tests over a whole run (`games/warioland3/tests/wide.rs`, a 16:9 view with the margin): the middle
