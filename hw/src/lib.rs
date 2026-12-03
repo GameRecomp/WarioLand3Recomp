@@ -10,6 +10,7 @@
 //! | [`timer`] | DIV and TIMA in closed form |
 //! | [`color`] | RGB555 to the host's pixels |
 //! | [`tiles`] | The tile layer: each pixel's tile, texel and colours, for drawing with textures |
+//! | [`wide`] | A wider view around the picture: the background beyond the screen from a map the game provides |
 //!
 //! OAM DMA, HDMA, the joypad and the serial port live in the runtime's bus, which owns the memory
 //! they touch.
@@ -19,6 +20,7 @@ pub mod color;
 pub mod ppu;
 pub mod tiles;
 pub mod timer;
+pub mod wide;
 
 /// The screen in pixels.
 pub const SCREEN_W: usize = 160;

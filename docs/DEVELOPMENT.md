@@ -156,6 +156,8 @@ pack wants them: copy the ones to replace into the pack, enlarge and edit them. 
 from them are the game's pictures: keep them out of the repository.
 
 `RC_WINDOW_SHOT=file.png@N` saves what the window shows at frame N (checking the renderer).
+`RC_INPUT` drives the window as it does a headless run (the same frames). `RC_VIEW=256x144` (or any
+`WxH`) gives a headless run the wider view of M6c; its screenshots show the whole view.
 
 ## Testing
 

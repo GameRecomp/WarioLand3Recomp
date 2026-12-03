@@ -44,6 +44,11 @@ pub struct Settings {
     pub pack: String,
     /// Write every new tile to `dump/` in the user directory (to make packs).
     pub dump_tiles: bool,
+    /// `original`, `16:9`, `21:9` or `window`: the view's shape; wider than the original shows
+    /// more of the level around the picture (docs/PLAN.md M6c).
+    pub view: String,
+    /// 100, 75 or 50: the view's scale against the original's; less shows more around it.
+    pub zoom: u32,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -75,6 +80,8 @@ impl Default for Settings {
             tiles: "off".into(),
             pack: String::new(),
             dump_tiles: false,
+            view: "original".into(),
+            zoom: 100,
             keys: [
                 "Up",
                 "Down",
@@ -118,6 +125,11 @@ touch = {touch}
 tiles = {tiles}
 pack = {pack}
 dump_tiles = {dump_tiles}
+# The view: original; 16:9; 21:9; window (the window's shape). Wider shows more of the level around
+# the picture, which stays as it is in the middle (bars where the game has no map, as in menus).
+view = {view}
+# 100; 75; 50: the view's scale, less shows more around the picture in every direction.
+zoom = {zoom}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -200,6 +212,16 @@ impl Settings {
                 ),
                 "pack" => set(&mut s.pack, Some(v.to_string())),
                 "dump_tiles" => set(&mut s.dump_tiles, flag(v)),
+                "view" => set(
+                    &mut s.view,
+                    ["original", "16:9", "21:9", "window"]
+                        .contains(&v)
+                        .then(|| v.to_string()),
+                ),
+                "zoom" => set(
+                    &mut s.zoom,
+                    v.parse().ok().filter(|z| [100, 75, 50].contains(z)),
+                ),
                 _ => match KEY_NAMES.iter().position(|&x| x == k) {
                     Some(i) => set(&mut s.keys[i], (!v.is_empty()).then(|| v.to_string())),
                     None => false,
@@ -224,6 +246,8 @@ impl Settings {
             .replace("{tiles}", &self.tiles)
             .replace("{pack}", &self.pack)
             .replace("{dump_tiles}", b(self.dump_tiles))
+            .replace("{view}", &self.view)
+            .replace("{zoom}", &self.zoom.to_string())
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{volume}", &self.volume.to_string())
             .replace(
@@ -267,6 +291,23 @@ impl Settings {
         }
     }
 }
+
+impl Settings {
+    /// The view's size for a window of `window_aspect` (width / height): the original's, or
+    /// wider and taller as `view` and `zoom` ask.
+    pub fn view_size(&self, window_aspect: f32) -> (usize, usize) {
+        let aspect = match self.view.as_str() {
+            "16:9" => 16.0 / 9.0,
+            "21:9" => 21.0 / 9.0,
+            "window" => window_aspect,
+            _ => SCREEN_ASPECT,
+        };
+        rc_hw::wide::Wide::size_for(aspect, self.zoom as f32 / 100.0)
+    }
+}
+
+/// The original picture's width / height.
+const SCREEN_ASPECT: f32 = 160.0 / 144.0;
 
 #[cfg(test)]
 mod tests {

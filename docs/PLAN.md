@@ -77,7 +77,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
-| M6c | Wider views | ⬜ | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
+| M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -264,19 +264,21 @@ of a wider one; the game's state is never changed for the view, except by the op
       in WRAM (0xC600, bank 3's 0xD300); the world position from SCX/SCY and the block map; no HUD
 - [ ] Research still open: other levels and screens (map, temple, bonus games), the objects' table and
       activation window, changes to the block map while playing
-- [ ] A wider PPU view in `rc-hw` (behind a flag, so the plain picture and the tests stay as they are): BG
-      and window drawn for `x` beyond 0..160 (and `y` beyond 0..144 for zoom-out), from the BG map as far as
-      the game has filled it, the objects at their real positions outside the screen; the tile layer
-      wider too, so packs and smoothing work there
-- [ ] Game-specific (`games/warioland3/`): the surroundings from the level's tile map in WRAM where the BG
-      map does not hold them, through the game's own metatile tables; the HUD kept at the original picture's
-      edge or moved to the wide picture's; levels' edges, room transitions and non-level screens framed
-      (the original picture with bars or a border, no wrapped garbage)
+- [x] The wider view (`rc_hw::wide`): the picture as it is in the middle, around it the world's cells
+      from a game's `Surroundings` (tiles, palettes and colour correction the PPU's), objects that cross
+      the screen's edge drawn on (not those wholly off screen: games park unused ones there), bars where
+      there is no map; the host asks for it (`Host::view`), the window draws it (`RC_VIEW=WxH` headless)
+- [x] Wario Land 3's surroundings (`games/warioland3/src/wide.rs`): the level's block map in cartridge
+      RAM through the block tables in WRAM; the world position checked against 25 cells of the screen
+      each frame (found in every level frame of the recorded session); bars on screens without a level
+- [x] Settings `view = original | 16:9 | 21:9 | window` and `zoom = 100 | 75 | 50`
+- [ ] The tile layer as wide as the view, so smoothing and packs reach the surroundings (now the middle
+      only, the sides plain)
+- [ ] Below a level's floor the map shows what the game never does (a repeated row); framing at level
+      edges, room transitions, the window layer when it shows
 - [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
       enemies at the sides are alive when seen; a patch of the game's activation bounds, off by default
-- [ ] Settings: `view = original | 16:9 | 21:9 | window`, `zoom = 100 | 75 | 50` (percent of the
-      original's scale: more level around it), `interpolate = off | on`; the output scale (`scale`,
-      `integer_scale`) unchanged
+- [ ] Setting `interpolate = off | on`
 - [ ] Frame interpolation: on displays above 60 Hz, pictures between two frames drawn one frame behind,
       from the tile layer of both: the BG's scroll per line and each object (by OAM slot) moved part of
       the way, only where the step is small and the same tile (no blends across a cut, a teleport, a

@@ -168,6 +168,11 @@ impl Ppu {
         self.lcdc & 0x80 != 0
     }
 
+    /// The final colours of the 8 BG and 8 object palettes (4 each, `0x00RRGGBB`).
+    pub fn colors_now(&self) -> (&[u32; 32], &[u32; 32]) {
+        (&self.bg_rgb, &self.obj_rgb)
+    }
+
     pub fn mode(&self) -> u8 {
         self.mode
     }

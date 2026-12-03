@@ -50,7 +50,12 @@ struct Io {
 struct WebHost;
 
 impl Host for WebHost {
-    fn frame(&mut self, _p: &Picture, _t: Option<&rc_runtime::hw::tiles::TileFrame>) -> Input {
+    fn frame(
+        &mut self,
+        _p: &Picture,
+        _t: Option<&rc_runtime::hw::tiles::TileFrame>,
+        _w: Option<&rc_runtime::hw::wide::Wide>,
+    ) -> Input {
         let buttons = IO.with(|io| io.borrow().buttons);
         Input {
             buttons,

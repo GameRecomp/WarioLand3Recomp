@@ -10,6 +10,8 @@ use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod wide;
+
 const MANIFEST: &str = include_str!("../game.toml");
 
 // The shards define the lifted functions the table names; linking them in is all they need.
@@ -317,6 +319,7 @@ fn run() -> Result<(), String> {
     let mut machine = rc_runtime::Machine::new(&bytes, header.ram_size, host, battery);
     machine.bus.ppu.set_colors(colors);
     machine.bus.ppu.set_tile_layer(tile_layer);
+    machine.surroundings = Some(Box::new(wide::Levels::default()));
     let trace = std::env::var("RC_TRACE").unwrap_or_default();
     let trace: Vec<&str> = trace.split(',').collect();
     if trace.contains(&"pc") {

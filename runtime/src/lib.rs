@@ -20,6 +20,6 @@ pub mod machine;
 pub mod native;
 pub mod trace;
 
-pub use machine::{input_script, Battery, Ctx, Machine, NoBattery};
+pub use machine::{input_script, Battery, Ctx, Machine, NoBattery, Surroundings};
 pub use rc_abi::Cpu;
 pub use rc_hw as hw;

@@ -76,9 +76,20 @@ impl Default for Options {
 
 /// A host the runtime drives.
 pub trait Host {
-    /// A finished picture (and its tile layer, when the PPU records one): show it, pace to the
-    /// Game Boy's ~59.73 frames a second and return the input as it is now.
-    fn frame(&mut self, picture: &Picture, tiles: Option<&rc_hw::tiles::TileFrame>) -> Input;
+    /// A finished picture (and its tile layer, when the PPU records one; and the wider view
+    /// around it, when [`Host::view`] asked for one and the game provides surroundings): show it,
+    /// pace to the Game Boy's ~59.73 frames a second and return the input as it is now.
+    fn frame(
+        &mut self,
+        picture: &Picture,
+        tiles: Option<&rc_hw::tiles::TileFrame>,
+        wide: Option<&rc_hw::wide::Wide>,
+    ) -> Input;
+
+    /// The size of the view to show, when it is larger than the picture (docs/PLAN.md M6c).
+    fn view(&self) -> Option<(usize, usize)> {
+        None
+    }
 
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}

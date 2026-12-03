@@ -19,6 +19,16 @@ pub trait Battery {
     fn save(&mut self, data: &[u8]);
 }
 
+/// What lies around the screen, for a wider view (docs/PLAN.md M6c): a game module that knows
+/// where its levels are kept gives the screen's place in the world and the world's cells.
+pub trait Surroundings {
+    /// The world pixel at the screen's top left, when the screen shows a part of the world the
+    /// game keeps a map of (else the view gets bars).
+    fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)>;
+    /// The tile number and CGB attributes of world cell (`cx`, `cy`), 8 × 8 pixels each.
+    fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)>;
+}
+
 /// No saving (tests, benchmarks).
 pub struct NoBattery;
 
@@ -57,6 +67,9 @@ pub struct Ctx {
     pub inputs: Option<Vec<u8>>,
     /// Instructions the dispatcher had to interpret (no lifted code there), by (bank, address).
     pub misses: std::collections::BTreeMap<(u16, u16), u64>,
+    /// The game's surroundings for a wider view, and the view last drawn.
+    pub surroundings: Option<Box<dyn Surroundings>>,
+    wide: Option<rc_hw::wide::Wide>,
 }
 
 /// FNV-1a over a picture's pixels: frames compared between runs (lifted and interpreted).
@@ -124,6 +137,8 @@ impl Machine {
             trace: None,
             frame_hashes: None,
             misses: Default::default(),
+            surroundings: None,
+            wide: None,
             inputs: None,
             entries: 0,
         }));
@@ -247,9 +262,12 @@ impl Ctx {
             h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
         let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
-        self.input = self
-            .host
-            .frame(&self.bus.ppu.picture, self.bus.ppu.tiles.as_deref());
+        let wide = self.draw_wide();
+        self.input = self.host.frame(
+            &self.bus.ppu.picture,
+            self.bus.ppu.tiles.as_deref(),
+            if wide { self.wide.as_ref() } else { None },
+        );
         if let (Some(p), Some(t0)) = (&mut self.bus.profile, t0) {
             p.host += t0.elapsed();
         }
@@ -270,6 +288,31 @@ impl Ctx {
         if self.bus.sram_dirty && (self.bus.save_due || self.since_save > 60 || self.quit) {
             self.save();
         }
+    }
+
+    /// The wider view, when the host asks for one: the picture in the middle, the game's
+    /// surroundings around it (bars without them). Whether there is one to show.
+    fn draw_wide(&mut self) -> bool {
+        let Some((w, h)) = self.host.view() else {
+            return false;
+        };
+        if (w, h) == (rc_hw::SCREEN_W, rc_hw::SCREEN_H) {
+            return false;
+        }
+        let view = match &mut self.wide {
+            Some(v) if (v.width, v.height) == (w, h) => v,
+            slot => slot.insert(rc_hw::wide::Wide::new(w, h)),
+        };
+        let bus = &*self.bus;
+        let origin = if bus.ppu.on() {
+            self.surroundings.as_mut().and_then(|s| s.origin(bus))
+        } else {
+            None
+        };
+        let surroundings = self.surroundings.as_deref();
+        let cell = |cx: i32, cy: i32| surroundings.and_then(|s| s.cell(bus, cx, cy));
+        bus.ppu.draw_wide(bus.vram_banks(), view, origin, &cell, 0);
+        true
     }
 
     pub fn save(&mut self) {

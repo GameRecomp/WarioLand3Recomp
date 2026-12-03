@@ -14,6 +14,7 @@ use crate::{
     button, touch, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W,
 };
 use rc_hw::tiles::{TileFrame, TileKey};
+use rc_hw::wide::Wide;
 use sdl3_sys::everything::*;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, CString};
@@ -24,6 +25,9 @@ pub struct Window {
     window: *mut SDL_Window,
     renderer: *mut SDL_Renderer,
     texture: *mut SDL_Texture,
+    /// The wider view's texture and its size (docs/PLAN.md M6c), made when first needed.
+    wide_texture: *mut SDL_Texture,
+    wide_size: (usize, usize),
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
@@ -53,6 +57,8 @@ pub struct Window {
     /// `RC_WINDOW_SHOT=file.png@N`: the window's picture of frame N (checking the renderer).
     shot: Option<(u64, String)>,
     frames: u64,
+    /// `RC_INPUT`: scripted presses, as headless (tests of the window).
+    script: Vec<(u64, u8, u64)>,
 }
 
 /// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
@@ -91,10 +97,13 @@ impl Window {
             if set.fullscreen {
                 flags |= SDL_WINDOW_FULLSCREEN;
             }
+            // The view's shape (wider for `view`, larger for `zoom`) at the original's scale.
+            let (vw, vh) = set.view_size(SCREEN_W as f32 / SCREEN_H as f32);
+            let zoom = set.zoom.clamp(50, 100) as i32;
             let window = SDL_CreateWindow(
                 title.as_ptr(),
-                SCREEN_W as i32 * scale,
-                SCREEN_H as i32 * scale,
+                vw as i32 * scale * zoom / 100,
+                vh as i32 * scale * zoom / 100,
                 flags,
             );
             if window.is_null() {
@@ -189,6 +198,8 @@ impl Window {
                 window,
                 renderer,
                 texture,
+                wide_texture: std::ptr::null_mut(),
+                wide_size: (0, 0),
                 audio,
                 gamepads: Vec::new(),
                 fingers: BTreeMap::new(),
@@ -214,6 +225,7 @@ impl Window {
                     Some((n.parse().ok()?, path.to_string()))
                 }),
                 frames: 0,
+                script: crate::null::scripted_input(),
             })
         }
     }
@@ -228,8 +240,13 @@ impl Window {
     /// Where the picture goes in the output: as large as fits with its proportions, or in whole
     /// multiples.
     fn picture_rect(&self) -> SDL_FRect {
+        self.rect_for(SCREEN_W, SCREEN_H)
+    }
+
+    /// Where `pw × ph` pixels go in the output, as [`Window::picture_rect`].
+    fn rect_for(&self, pw: usize, ph: usize) -> SDL_FRect {
         let (w, h) = self.output_size();
-        let (pw, ph) = (SCREEN_W as f32, SCREEN_H as f32);
+        let (pw, ph) = (pw as f32, ph as f32);
         let mut s = (w / pw).min(h / ph);
         if self.options.settings.integer_scale && s >= 1.0 {
             s = s.floor();
@@ -240,6 +257,46 @@ impl Window {
             y: ((h - dh) / 2.0).floor(),
             w: dw,
             h: dh,
+        }
+    }
+
+    /// Draws the wider view as large as fits; returns where the picture is in it.
+    fn draw_wide(&mut self, w: &Wide) -> SDL_FRect {
+        // SAFETY: the renderer is alive; the texture is made for, and filled with, exactly
+        // `w.width × w.height` XRGB8888 pixels.
+        unsafe {
+            if self.wide_size != (w.width, w.height) || self.wide_texture.is_null() {
+                if !self.wide_texture.is_null() {
+                    SDL_DestroyTexture(self.wide_texture);
+                }
+                self.wide_texture = SDL_CreateTexture(
+                    self.renderer,
+                    SDL_PIXELFORMAT_XRGB8888,
+                    SDL_TEXTUREACCESS_STREAMING,
+                    w.width as i32,
+                    w.height as i32,
+                );
+                if self.wide_texture.is_null() {
+                    return self.picture_rect();
+                }
+                SDL_SetTextureScaleMode(self.wide_texture, SDL_SCALEMODE_NEAREST);
+                self.wide_size = (w.width, w.height);
+            }
+            SDL_UpdateTexture(
+                self.wide_texture,
+                std::ptr::null(),
+                w.pixels.as_ptr().cast(),
+                (w.width * 4) as i32,
+            );
+            let all = self.rect_for(w.width, w.height);
+            SDL_RenderTexture(self.renderer, self.wide_texture, std::ptr::null(), &all);
+            let s = all.w / w.width as f32;
+            SDL_FRect {
+                x: all.x + w.inner_x as f32 * s,
+                y: all.y + w.inner_y as f32 * s,
+                w: SCREEN_W as f32 * s,
+                h: SCREEN_H as f32 * s,
+            }
         }
     }
 
@@ -669,7 +726,21 @@ impl Host for Window {
         }
     }
 
-    fn frame(&mut self, picture: &Picture, tile_frame: Option<&TileFrame>) -> Input {
+    fn view(&self) -> Option<(usize, usize)> {
+        let set = &self.options.settings;
+        if set.view == "original" && set.zoom == 100 {
+            return None;
+        }
+        let (w, h) = self.output_size();
+        Some(set.view_size(w / h))
+    }
+
+    fn frame(
+        &mut self,
+        picture: &Picture,
+        tile_frame: Option<&TileFrame>,
+        wide: Option<&Wide>,
+    ) -> Input {
         if self.options.settings.frame_blend {
             for ((o, &a), &b) in self
                 .blended
@@ -700,14 +771,19 @@ impl Host for Window {
         let (pad, pad_fast) = self.gamepad();
         let touched = self.touch_buttons();
         let fast_forward = key_fast || pad_fast;
-        let dst = self.picture_rect();
+        let mut dst = self.picture_rect();
         // SAFETY: the renderer and texture are alive.
         unsafe {
             SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
             SDL_RenderClear(self.renderer);
         }
+        if let Some(w) = wide {
+            // The wider view first; the picture's place in it is where tiles go, if drawn.
+            dst = self.draw_wide(w);
+        }
         match tile_frame {
             Some(f) if f.valid && self.textures.is_some() => self.draw_tiles(f, &dst),
+            _ if wide.is_some() => {}
             // SAFETY: the renderer and texture are alive.
             _ => unsafe {
                 SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
@@ -723,7 +799,8 @@ impl Host for Window {
         // SAFETY: as above.
         unsafe { SDL_RenderPresent(self.renderer) };
         self.pace(fast_forward);
-        let mut buttons = keys | pad | touched;
+        let mut buttons =
+            keys | pad | touched | crate::null::scripted_buttons(&self.script, self.frames);
         // Opposite directions cancel, as the cartridge never sees both on real hardware.
         for pair in [button::LEFT | button::RIGHT, button::UP | button::DOWN] {
             if buttons & pair == pair {
@@ -752,6 +829,9 @@ impl Drop for Window {
                 SDL_DestroyTexture(self.atlas);
             }
             SDL_DestroyTexture(self.texture);
+            if !self.wide_texture.is_null() {
+                SDL_DestroyTexture(self.wide_texture);
+            }
             SDL_DestroyRenderer(self.renderer);
             SDL_DestroyWindow(self.window);
             SDL_Quit();
