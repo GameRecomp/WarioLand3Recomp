@@ -334,6 +334,12 @@ of a wider one; the game's state is never changed for the view, except by the op
       wraps at 256 pixels (the title's hills run on), where its columns beside the screen show cells
       the same row on screen has (80 % of four columns; the temple's map holds other things there: bars),
       above and below the cell the screen's top and bottom row show most (sky, ground)
+- [x] Raster effects followed: the PPU keeps each line's scroll (SCX as it began and ended, SCY), and the
+      view continues each line with its own (the intro's sky, hills and forest scroll at their own
+      speeds while the plane crashes: no more steps at the picture's edge)
+- [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where
+      the view has no world (room bounds, beside the window, screens without a map), in the picture
+      and in the tile layer, so no textures there either
 - [x] The tile layer as wide as the view, so smoothing and packs reach the surroundings: `draw_wide`
       records one for the whole view (`Wide::tiles`: the screen's in the middle, the world's cells and
       the objects past the edge around it, none on bars), the window draws it over all of the view;

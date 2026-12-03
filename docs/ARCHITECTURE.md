@@ -99,6 +99,8 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
   the world's cells, for the wider view (M6c); Wario Land 3's is in `games/warioland3/src/wide.rs`. A screen
   without such a map (the title, menus) is continued from its own background where that fits
   (`machine::ScreenFill`: the BG map to the sides, the top and bottom rows' commonest cell above and below).
+  Every line is continued with its own scroll, as the PPU kept it, so raster effects run on; the bars
+  stay empty (no object, no tile).
 
 ## Hardware (hw/, crate `rc-hw`)
 

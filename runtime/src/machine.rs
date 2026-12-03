@@ -414,28 +414,46 @@ impl ScreenFill {
         }
         let map = if p.lcdc & 8 != 0 { 0x1c00 } else { 0x1800 };
         let (scx, scy) = (i32::from(p.scx), i32::from(p.scy));
-        let top = scy.div_euclid(8);
-        let bottom = (scy + rc_hw::SCREEN_H as i32 - 1).div_euclid(8);
+        let (w, h) = (rc_hw::SCREEN_W as i32, rc_hw::SCREEN_H as i32);
         let vram = bus.vram_banks();
+        // Each line as it was scrolled (raster effects scroll lines apart): its cell row and the
+        // cell columns it showed.
+        let line = |sy: i32| {
+            let (start, end, ly) = p.line_scroll(sy as usize);
+            let row = (i32::from(ly) + sy).div_euclid(8);
+            (
+                row,
+                i32::from(start).div_euclid(8),
+                (i32::from(end) + w - 1).div_euclid(8),
+            )
+        };
+        let (top, top_left, top_right) = line(0);
+        let (bottom, bottom_left, bottom_right) = line(h - 1);
         let left = scx.div_euclid(8);
-        let right = (scx + rc_hw::SCREEN_W as i32 - 1).div_euclid(8);
-        // Whether the map's columns `cols` look like a continuation: their cells are found in the
-        // same row on screen.
-        let fits = |cols: std::ops::RangeInclusive<i32>| {
+        let right = (scx + w - 1).div_euclid(8);
+        // Whether the map's columns beside the screen look like a continuation: their cells are
+        // found in the same line's row on screen (every fourth line looked at).
+        let fits = |right_side: bool| {
             let (mut found, mut all) = (0usize, 0usize);
-            for row in top..=bottom {
+            for sy in (0..h).step_by(4) {
+                let (row, l, r) = line(sy);
                 let on_screen: std::collections::HashSet<(u8, u8)> =
-                    (left..=right).map(|cx| ring(vram, map, cx, row)).collect();
-                for cx in cols.clone() {
+                    (l..=r).map(|cx| ring(vram, map, cx, row)).collect();
+                let beside = if right_side {
+                    r + 1..=r + FIT_COLUMNS
+                } else {
+                    l - FIT_COLUMNS..=l - 1
+                };
+                for cx in beside {
                     all += 1;
                     found += usize::from(on_screen.contains(&ring(vram, map, cx, row)));
                 }
             }
             found as f32 >= FIT_SHARE * all as f32
         };
-        let most = |row: i32| {
+        let most = |row: i32, cols: std::ops::RangeInclusive<i32>| {
             let mut counts: std::collections::HashMap<(u8, u8), usize> = Default::default();
-            for cx in left..=right {
+            for cx in cols {
                 *counts.entry(ring(vram, map, cx, row)).or_default() += 1;
             }
             // The most common; of equals, the smallest, so the choice never wavers.
@@ -450,12 +468,12 @@ impl ScreenFill {
             map,
             left,
             right,
-            left_fits: fits(left - FIT_COLUMNS..=left - 1),
-            right_fits: fits(right + 1..=right + FIT_COLUMNS),
+            left_fits: fits(false),
+            right_fits: fits(true),
             top,
             bottom,
-            above: most(top),
-            below: most(bottom),
+            above: most(top, top_left..=top_right),
+            below: most(bottom, bottom_left..=bottom_right),
         })
     }
 

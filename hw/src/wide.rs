@@ -174,6 +174,8 @@ impl Ppu {
         // Per pixel outside the screen: the BG colour index and whether the BG takes priority.
         let mut bg_index = vec![0u8; view.width * view.height];
         let mut bg_first = vec![false; view.width * view.height];
+        // The bars (no world there): nothing is drawn over them, no object, no tile.
+        let mut bar = vec![false; view.width * view.height];
         for y in 0..view.height {
             for x in 0..view.width {
                 let at = y * view.width + x;
@@ -189,16 +191,26 @@ impl Ppu {
                 let sy = y as i32 - view.inner_y as i32;
                 let Some((ox, oy)) = origin.filter(|_| window_top.is_none_or(|t| sy < t)) else {
                     view.pixels[at] = border;
+                    bar[at] = true;
                     // No tile here: the bar under the layer shows.
                     if let Some((l, _)) = &mut layer {
                         l.bg[at] = tiles::NONE;
                     }
                     continue;
                 };
-                let wx = ox + x as i32 - view.inner_x as i32;
-                let wy = oy + y as i32 - view.inner_y as i32;
+                // The line's own scroll against the frame's (raster effects scroll lines apart,
+                // the title's sky, hills and forest each at its speed): the nearest line's, at
+                // its start to the left, its end to the right.
+                let (start, end, line_y) =
+                    self.line_scroll(sy.clamp(0, SCREEN_H as i32 - 1) as usize);
+                let left = (x as i32) < view.inner_x as i32 + SCREEN_W as i32 / 2;
+                let dx = i32::from((if left { start } else { end }).wrapping_sub(self.scx) as i8);
+                let dy = i32::from(line_y.wrapping_sub(self.scy) as i8);
+                let wx = ox + dx + x as i32 - view.inner_x as i32;
+                let wy = oy + dy + y as i32 - view.inner_y as i32;
                 let Some((tile, attr)) = cell(wx.div_euclid(8), wy.div_euclid(8)) else {
                     view.pixels[at] = border;
+                    bar[at] = true;
                     if let Some((l, _)) = &mut layer {
                         l.bg[at] = tiles::NONE;
                     }
@@ -259,6 +271,9 @@ impl Ppu {
                         continue;
                     }
                     let at = y * view.width + x;
+                    if bar[at] {
+                        continue;
+                    }
                     let behind = self.lcdc & 1 != 0 && (attr & 0x80 != 0 || bg_first[at]);
                     if behind && bg_index[at] != 0 {
                         continue;
@@ -294,6 +309,26 @@ impl Ppu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_is_drawn_on_the_bars() {
+        // An object across the screen's left edge, the world beyond it unknown: the part past
+        // the edge stays the border, in the picture and in the tile layer.
+        let mut ppu = Ppu::default();
+        ppu.lcdc = 0x93; // BG and objects on, unsigned tiles
+        ppu.set_tile_layer(true);
+        let mut vram = [0u8; 0x4000];
+        vram[16..32].fill(0xff); // tile 1: colour 3 everywhere
+        ppu.oam[..4].copy_from_slice(&[16 + 20, 4, 1, 0]); // at x -4, y 20
+        let mut view = Wide::new(200, 144);
+        let none = |_: i32, _: i32| None;
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &none, &[], 0xdead);
+        for y in 20..28 {
+            for x in view.inner_x - 4..view.inner_x {
+                assert_eq!(view.pixels[y * view.width + x], 0xdead, "({x}, {y})");
+            }
+        }
+    }
 
     #[test]
     fn beside_and_below_the_window_is_the_border() {

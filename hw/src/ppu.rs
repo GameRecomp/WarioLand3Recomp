@@ -97,6 +97,9 @@ pub struct Ppu {
     pub tiles: Option<Box<TileFrame>>,
     /// This line's objects as tile sources ([`tiles::pack`]), when the layer is on.
     obj_src: [u32; SCREEN_W],
+    /// Per line of the last picture: SCX as the line began and as it ended, and SCY (raster
+    /// effects scroll lines apart: the wider view follows them).
+    line_scroll: [(u8, u8, u8); SCREEN_H],
     /// The background under the objects, when asked for ([`crate::objects`]).
     pub under: Option<Box<crate::objects::Under>>,
 }
@@ -146,6 +149,7 @@ impl Default for Ppu {
             tiles: None,
             under: None,
             obj_src: [tiles::NONE; SCREEN_W],
+            line_scroll: [(0, 0, 0); SCREEN_H],
         };
         p.refresh_colors();
         p
@@ -183,6 +187,12 @@ impl Ppu {
     /// The final colours of the 8 BG and 8 object palettes (4 each, `0x00RRGGBB`).
     pub fn colors_now(&self) -> (&[u32; 32], &[u32; 32]) {
         (&self.bg_rgb, &self.obj_rgb)
+    }
+
+    /// How line `line` (0..144) of the last picture was scrolled: SCX as it began and as it
+    /// ended, and SCY.
+    pub fn line_scroll(&self, line: usize) -> (u8, u8, u8) {
+        self.line_scroll[line.min(SCREEN_H - 1)]
     }
 
     pub fn mode(&self) -> u8 {
@@ -329,6 +339,9 @@ impl Ppu {
             }
             3 => {
                 self.draw_to(SCREEN_W, vram);
+                if let Some(l) = self.line_scroll.get_mut(usize::from(self.ly)) {
+                    l.1 = self.scx;
+                }
                 if self.window_drawn {
                     self.window_line = self.window_line.wrapping_add(1);
                 }
@@ -513,6 +526,9 @@ impl Ppu {
     /// Mode 3 begins: pick this line's objects, draw them into the line buffers, and set the
     /// length of mode 3.
     fn start_line(&mut self, vram: &Vram) {
+        if let Some(l) = self.line_scroll.get_mut(usize::from(self.ly)) {
+            *l = (self.scx, self.scx, self.scy);
+        }
         self.drawn_x = 0;
         self.window_drawn = false;
         self.obj_color = [0; SCREEN_W];
