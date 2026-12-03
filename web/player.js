@@ -388,10 +388,21 @@ function texture(w, h) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   return t;
 }
-const atlasInfo = rt.wl3_atlas_size();
-const ATLAS = atlasInfo >>> 16;
-const SLOT = atlasInfo & 0xffff;
-const atlasTex = texture(ATLAS, ATLAS);
+// The atlas's size follows the size tiles are drawn at (OmniScale makes them that large):
+// asked after every present, the texture made again when it changed.
+let atlasInfo = 0;
+let ATLAS = 0;
+let SLOT = 0;
+let atlasTex = null;
+function fitAtlas() {
+  const info = rt.wl3_atlas_size();
+  if (info === atlasInfo && atlasTex) return;
+  atlasInfo = info;
+  ATLAS = info >>> 16;
+  SLOT = info & 0xffff;
+  if (atlasTex) gl.deleteTexture(atlasTex);
+  atlasTex = texture(ATLAS, ATLAS);
+}
 const menuTex = texture(160, 144);
 let baseTex = null;
 let baseSize = [0, 0];
@@ -453,6 +464,7 @@ function draw(t) {
   }
   const quads = sc[15];
   const uploads = sc[16];
+  if (quads || uploads) fitAtlas();
   if (uploads) {
     gl.bindTexture(gl.TEXTURE_2D, atlasTex);
     const p = rt.wl3_uploads();

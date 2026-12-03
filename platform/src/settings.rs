@@ -137,8 +137,8 @@ volume = {volume}
 gamepad = {gamepad}
 # The on-screen pad: auto (when the screen is touched), on, off.
 touch = {touch}
-# Draw the picture from its tiles as textures: off; plain; smooth (enlarged by an edge-directed
-# scaler). With a pack (a folder in packs/ beside this file) its pictures replace tiles, and its
+# Draw the picture from its tiles as textures: off; plain; smooth (enlarged by OmniScale to the
+# size they are shown at, sharp on any screen). With a pack (a folder in packs/ beside this file) its pictures replace tiles, and its
 # font.ttf with glyphs.txt draws the text. dump_tiles writes every new tile to dump/ for packs.
 tiles = {tiles}
 pack = {pack}

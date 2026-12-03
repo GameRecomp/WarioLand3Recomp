@@ -74,6 +74,12 @@ fn smoothing_cost() {
         .and_then(|n| n.parse().ok())
         .unwrap_or(3000);
     let mut textures = Textures::new(Mode::Smooth, None, None);
+    // RC_SMOOTH_FACTOR: the factor textures are made at (15: a 4K display).
+    let factor = std::env::var("RC_SMOOTH_FACTOR")
+        .ok()
+        .and_then(|f| f.parse().ok())
+        .unwrap_or(15);
+    textures.set_factor(factor);
     let mut made = std::collections::HashSet::new();
     let (mut total, mut worst, mut worst_at, mut new_total, mut drawn) = (
         std::time::Duration::ZERO,
@@ -111,7 +117,7 @@ fn smoothing_cost() {
         }
     }
     eprintln!(
-        "smoothing: {:.0} us a frame on average, at most {:.1} ms (frame {worst_at}); {} textures made in {drawn} frames",
+        "smoothing at {factor}x: {:.0} us a frame on average, at most {:.1} ms (frame {worst_at}); {} textures made in {drawn} frames",
         total.as_secs_f64() * 1e6 / f64::from(drawn.max(1)),
         worst.as_secs_f64() * 1e3,
         new_total

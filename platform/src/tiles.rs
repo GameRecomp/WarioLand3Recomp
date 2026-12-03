@@ -11,7 +11,7 @@
 //! Textures: per tile, by priority, a pack's picture for exactly these colours
 //! (`<shape>_<colours>.png`), a pack's picture for the shape in any colours (`<shape>.png`), a
 //! glyph of the pack's outline font for tiles its `glyphs.txt` names, or the tile itself, plain or
-//! enlarged by the edge-directed scaler.
+//! enlarged by OmniScale ([`crate::omniscale`]) to the size it is shown at.
 
 use rc_hw::tiles::{unpack, TileFrame, TileKey, NONE};
 use std::collections::HashMap;
@@ -207,9 +207,9 @@ pub fn compose(frame: &TileFrame, texture: &dyn Fn(&TileKey) -> Texture) -> Vec<
 /// An RGBA pixel.
 pub type Px = [u8; 4];
 
-/// How far the scaler looks past a tile (texels): its 2× passes read two texels on either side
-/// at their scale, its sharpening one, which together reach four texels of the tile's own.
-pub const CONTEXT: usize = 4;
+/// How far the scaler looks past a tile (texels): OmniScale reads up to two texels from the one
+/// a pixel lies in.
+pub const CONTEXT: usize = 2;
 
 /// A tile with the texels around it, `CONTEXT` on each side, in the tile's own orientation:
 /// what the scaler reads to enlarge the tile as part of the picture.
@@ -281,12 +281,14 @@ pub enum Mode {
     Off,
     /// The tiles as they are (with a pack, if any).
     Plain,
-    /// The tiles enlarged four times by the edge-directed scaler (packs first).
+    /// The tiles enlarged by OmniScale to the size they are shown at (packs first).
     Smooth,
 }
 
-/// The texture side every tile gets in the atlas.
-pub const SLOT: usize = 32;
+/// The factors textures are made at: 8 × the factor a side. The window and the page pick the one
+/// the picture is shown at (on a 4K display about 15), so nothing is enlarged after.
+pub const MIN_FACTOR: usize = 2;
+pub const MAX_FACTOR: usize = 16;
 
 /// A pack's files: a folder, or files in memory by name (the browser's, from its storage).
 pub enum Pack {
@@ -311,6 +313,7 @@ pub struct Textures {
     font: Option<ab_glyph::FontVec>,
     dump: Option<PathBuf>,
     dumped: std::collections::HashSet<String>,
+    factor: usize,
 }
 
 fn colors_hash(k: &TileKey) -> String {
@@ -363,14 +366,35 @@ impl Textures {
             font,
             dump: dump.map(Path::to_path_buf),
             dumped: Default::default(),
+            factor: 4,
         }
+    }
+
+    /// The side of every texture made: 8 × the factor.
+    pub fn slot(&self) -> usize {
+        8 * self.factor
+    }
+
+    /// The factor textures are made at (clamped to `MIN_FACTOR..=MAX_FACTOR`); whether it
+    /// changed (then every texture made before has the old size).
+    pub fn set_factor(&mut self, factor: usize) -> bool {
+        let f = factor.clamp(MIN_FACTOR, MAX_FACTOR);
+        let changed = f != self.factor;
+        self.factor = f;
+        changed
+    }
+
+    /// The factor for a picture shown `scale` times its size (a screen pixel's size in output
+    /// pixels): the next whole one up, so textures are never enlarged after.
+    pub fn factor_for(scale: f32) -> usize {
+        (scale.ceil().max(1.0) as usize).clamp(MIN_FACTOR, MAX_FACTOR)
     }
 
     pub fn mode(&self) -> Mode {
         self.mode
     }
 
-    /// The tile's texture, `SLOT` a side.
+    /// The tile's texture, [`Textures::slot`] a side.
     pub fn make(&mut self, k: &TileKey) -> Texture {
         self.make_in(k, None)
     }
@@ -381,7 +405,7 @@ impl Textures {
     pub fn make_in(&mut self, k: &TileKey, patch: Option<&[Px]>) -> Texture {
         match self.replaced(k) {
             Some(t) => t,
-            None => own(self.mode, k, patch),
+            None => own(self.mode, self.factor, k, patch),
         }
     }
 
@@ -390,8 +414,8 @@ impl Textures {
     pub fn make_many(&mut self, items: &[(TileKey, Option<Vec<Px>>)]) -> Vec<Texture> {
         let mut out: Vec<Option<Texture>> = items.iter().map(|(k, _)| self.replaced(k)).collect();
         let todo: Vec<usize> = (0..items.len()).filter(|&i| out[i].is_none()).collect();
-        let mode = self.mode;
-        let make = |i: usize| (i, own(mode, &items[i].0, items[i].1.as_deref()));
+        let (mode, factor) = (self.mode, self.factor);
+        let make = |i: usize| (i, own(mode, factor, &items[i].0, items[i].1.as_deref()));
         let threads = if mode == Mode::Smooth && todo.len() >= 16 {
             threads()
         } else {
@@ -438,13 +462,13 @@ impl Textures {
         }
         if let Some(p) = &self.pack {
             for name in [format!("{shape}_{colors}.png"), format!("{shape}.png")] {
-                if let Some(t) = p.read(&name).and_then(|b| load_png(&b, &name)) {
+                if let Some(t) = p.read(&name).and_then(|b| load_png(&b, &name, self.slot())) {
                     return Some(t);
                 }
             }
         }
         if let (Some(&ch), Some(font)) = (self.glyphs.get(&shape), &self.font) {
-            return Some(glyph(font, ch, k));
+            return Some(glyph(font, ch, k, self.slot()));
         }
         None
     }
@@ -458,40 +482,30 @@ fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 
-/// The tile's own texture: as it is, or smoothed (with its surroundings when `patch` is given).
-fn own(mode: Mode, k: &TileKey, patch: Option<&[Px]>) -> Texture {
-    let pixels = match (mode, patch) {
-        (Mode::Smooth, Some(p)) => smooth_patch(p),
-        (Mode::Smooth, None) => crate::upscale::scale4x(&k.rgba(), 8, 8),
-        _ => k.rgba().to_vec(),
-    };
-    let size = if mode == Mode::Smooth { 32 } else { 8 };
-    nearest(&Texture { size, pixels }, SLOT)
-}
-
-/// The tile in the middle of a [`patch`] smoothed 4× (32 × 32): as `scale4x` over the patch,
-/// but only the rows the middle needs at each step (each reads two rows on either side of its
-/// own at its scale, the sharpening one), and a patch of one colour at once as it stays.
-fn smooth_patch(p: &[Px]) -> Vec<Px> {
-    use crate::upscale::{scale2x_rows, sharpen_rows, SHARPNESS};
-    if p.iter().all(|&x| x == p[0]) {
-        return vec![p[0]; 32 * 32];
+/// The tile's own texture, `8 × factor` a side: as it is, or smoothed by OmniScale (with its
+/// surroundings when `patch` is given, so it is exactly that part of the whole picture smoothed).
+fn own(mode: Mode, factor: usize, k: &TileKey, patch: Option<&[Px]>) -> Texture {
+    let size = 8 * factor;
+    match (mode, patch) {
+        (Mode::Smooth, Some(p)) => Texture {
+            size,
+            pixels: crate::omniscale::scale_part(p, PATCH, PATCH, factor, (CONTEXT, CONTEXT, 8, 8)),
+        },
+        (Mode::Smooth, None) => Texture {
+            size,
+            pixels: crate::omniscale::scale(&k.rgba(), 8, 8, factor),
+        },
+        _ => nearest(
+            &Texture {
+                size: 8,
+                pixels: k.rgba().to_vec(),
+            },
+            size,
+        ),
     }
-    let (w1, w2, w4) = (PATCH, 2 * PATCH, 4 * PATCH);
-    let mut twice = vec![[0u8; 4]; w2 * w2];
-    scale2x_rows(p, w1, w1, CONTEXT / 2..w1 - CONTEXT / 2, &mut twice);
-    let mut four = vec![[0u8; 4]; w4 * w4];
-    scale2x_rows(&twice, w2, w2, w2 / 2 - 9..w2 / 2 + 9, &mut four);
-    let mut sharp = four.clone();
-    let at = 4 * CONTEXT;
-    sharpen_rows(&four, w4, w4, SHARPNESS, at..at + 32, &mut sharp);
-    (0..32)
-        .flat_map(|y| (0..32).map(move |x| (y, x)))
-        .map(|(y, x)| sharp[(at + y) * w4 + at + x])
-        .collect()
 }
 
-/// A texture resized to `size` by nearest neighbour (sizes are multiples of 8).
+/// A texture resized to `size` by nearest neighbour.
 fn nearest(t: &Texture, size: usize) -> Texture {
     if t.size == size {
         return t.clone();
@@ -505,8 +519,8 @@ fn nearest(t: &Texture, size: usize) -> Texture {
     Texture { size, pixels }
 }
 
-/// A pack's picture: square, a multiple of 8 a side, as RGBA.
-fn load_png(bytes: &[u8], name: &str) -> Option<Texture> {
+/// A pack's picture: square, a multiple of 8 a side, as RGBA, `slot` a side.
+fn load_png(bytes: &[u8], name: &str, slot: usize) -> Option<Texture> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
@@ -527,12 +541,12 @@ fn load_png(bytes: &[u8], name: &str) -> Option<Texture> {
             _ => [p[0], p[0], p[0], 255],
         })
         .collect();
-    Some(nearest(&Texture { size: w, pixels }, SLOT))
+    Some(nearest(&Texture { size: w, pixels }, slot))
 }
 
 /// A character of the outline font in the tile's colours: its background colour 0 (or
 /// transparent, for objects), the ink the colour the tile uses most.
-fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey) -> Texture {
+fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Texture {
     use ab_glyph::{Font, ScaleFont};
     let mut counts = [0usize; 4];
     for y in 0..8 {
@@ -565,21 +579,21 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey) -> Texture {
     let bg = rgb(k.colors[bg_index]);
     let ink = rgb(k.colors[ink_index]);
     let bg_alpha = if k.transparent { 0u8 } else { 255 };
-    let mut pixels = vec![[bg[0], bg[1], bg[2], bg_alpha]; SLOT * SLOT];
-    let scaled = font.as_scaled(SLOT as f32);
+    let mut pixels = vec![[bg[0], bg[1], bg[2], bg_alpha]; slot * slot];
+    let scaled = font.as_scaled(slot as f32);
     let g = scaled.scaled_glyph(ch);
     let advance = scaled.h_advance(g.id);
     let mut g = g;
-    g.position = ab_glyph::point((SLOT as f32 - advance) / 2.0, scaled.ascent() * 0.9);
+    g.position = ab_glyph::point((slot as f32 - advance) / 2.0, scaled.ascent() * 0.9);
     if let Some(outlined) = font.outline_glyph(g) {
         let b = outlined.px_bounds();
         outlined.draw(|x, y, cov| {
             let px = x as i32 + b.min.x as i32;
             let py = y as i32 + b.min.y as i32;
-            if px < 0 || py < 0 || px >= SLOT as i32 || py >= SLOT as i32 {
+            if px < 0 || py < 0 || px >= slot as i32 || py >= slot as i32 {
                 return;
             }
-            let p = &mut pixels[py as usize * SLOT + px as usize];
+            let p = &mut pixels[py as usize * slot + px as usize];
             let a = cov.clamp(0.0, 1.0);
             for i in 0..3 {
                 p[i] = (f32::from(ink[i]) * a + f32::from(p[i]) * (1.0 - a)) as u8;
@@ -587,7 +601,7 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey) -> Texture {
             p[3] = p[3].max((a * 255.0) as u8);
         });
     }
-    Texture { size: SLOT, pixels }
+    Texture { size: slot, pixels }
 }
 
 #[cfg(test)]
@@ -674,51 +688,43 @@ mod tests {
     #[test]
     fn tiles_smoothed_in_context_are_the_smoothed_picture() {
         // Every whole background tile, smoothed with its surroundings, is exactly the part of
-        // the whole picture smoothed at once: no seams at tile borders, mirrored tiles too.
+        // the whole picture smoothed at once: no seams at tile borders, mirrored tiles too, at
+        // an even and an odd factor. (At an odd factor a pixel in the very middle of a texel
+        // belongs to its left or top quarter, as in the original; a mirrored tile may differ
+        // there, inside its texels, never at a border.)
         let (f, _) = frame_and_picture();
         let pixels = layer_pixels(&f, &f.bg);
-        let whole = crate::upscale::scale4x(&pixels, SCREEN_W, SCREEN_H);
-        let mut textures = Textures::new(Mode::Smooth, None, None);
-        let mut checked = 0;
-        for q in quads(&f.bg, f.width) {
-            let Some(p) = patch(&q, &pixels, SCREEN_W) else {
-                continue;
-            };
-            let t = textures.make_in(&f.tiles[usize::from(q.tile)], Some(&p));
-            for j in 0..32 {
-                for i in 0..32 {
-                    let tx = if q.u1 < q.u0 { 31 - i } else { i };
-                    let ty = if q.v1 < q.v0 { 31 - j } else { j };
-                    let at = (4 * usize::from(q.y) + j) * 4 * SCREEN_W + 4 * usize::from(q.x) + i;
-                    assert_eq!(t.pixels[ty * 32 + tx], whole[at], "quad {q:?} at {i},{j}");
+        for factor in [4, 5] {
+            let whole = crate::omniscale::scale(&pixels, SCREEN_W, SCREEN_H, factor);
+            let mut textures = Textures::new(Mode::Smooth, None, None);
+            textures.set_factor(factor);
+            let side = 8 * factor;
+            let mut checked = 0;
+            for q in quads(&f.bg, f.width) {
+                let Some(p) = patch(&q, &pixels, SCREEN_W) else {
+                    continue;
+                };
+                let t = textures.make_in(&f.tiles[usize::from(q.tile)], Some(&p));
+                assert_eq!(t.size, side);
+                for j in 0..side {
+                    for i in 0..side {
+                        let tx = if q.u1 < q.u0 { side - 1 - i } else { i };
+                        let ty = if q.v1 < q.v0 { side - 1 - j } else { j };
+                        let at = (factor * usize::from(q.y) + j) * factor * SCREEN_W
+                            + factor * usize::from(q.x)
+                            + i;
+                        let tie = |flip: bool, k: usize| {
+                            factor % 2 == 1 && flip && k % factor == factor / 2
+                        };
+                        if tie(q.u1 < q.u0, i) || tie(q.v1 < q.v0, j) {
+                            continue;
+                        }
+                        assert_eq!(t.pixels[ty * side + tx], whole[at], "quad {q:?} at {i},{j}");
+                    }
                 }
+                checked += 1;
             }
-            checked += 1;
-        }
-        assert!(checked > 300, "{checked} whole tiles");
-    }
-
-    #[test]
-    fn a_patch_smoothed_in_part_is_the_middle_of_it_smoothed_whole() {
-        let (f, _) = frame_and_picture();
-        let pixels = layer_pixels(&f, &f.bg);
-        let mut patches: Vec<Vec<Px>> = quads(&f.bg, f.width)
-            .iter()
-            .filter_map(|q| patch(q, &pixels, SCREEN_W))
-            .take(40)
-            .collect();
-        // And flat ones, of an opaque and of a transparent colour.
-        patches.push(vec![[10, 200, 30, 255]; PATCH * PATCH]);
-        patches.push(vec![[0, 0, 0, 0]; PATCH * PATCH]);
-        for p in &patches {
-            let whole = crate::upscale::scale4x(p, PATCH, PATCH);
-            let side = 4 * PATCH;
-            let at = 4 * CONTEXT;
-            let whole = &whole;
-            let middle: Vec<Px> = (0..32)
-                .flat_map(|y| (0..32).map(move |x| whole[(at + y) * side + at + x]))
-                .collect();
-            assert_eq!(smooth_patch(p), middle);
+            assert!(checked > 300, "{checked} whole tiles");
         }
     }
 
@@ -744,11 +750,16 @@ mod tests {
             colors: [0, 0x00aa_bbcc, 0, 0],
             transparent: false,
         };
-        let t = Textures::new(Mode::Smooth, None, None).make(&flat);
-        assert_eq!(t.size, SLOT);
+        let mut smooth = Textures::new(Mode::Smooth, None, None);
+        smooth.set_factor(15);
+        let t = smooth.make(&flat);
+        assert_eq!(t.size, 120);
         assert!(t.pixels.iter().all(|p| *p == [0xaa, 0xbb, 0xcc, 255]));
         let plain = Textures::new(Mode::Plain, None, None).make(&key(3, true));
-        assert_eq!(plain.size, SLOT);
+        assert_eq!(plain.size, 32);
+        assert_eq!(Textures::factor_for(14.9), 15);
+        assert_eq!(Textures::factor_for(0.5), MIN_FACTOR);
+        assert_eq!(Textures::factor_for(40.0), MAX_FACTOR);
     }
 }
 
@@ -766,7 +777,7 @@ fn a_glyph_has_ink() {
         colors: [0x00ff_ffff, 0, 0x0080_8080, 0],
         transparent: false,
     };
-    let t = glyph(&font, 'W', &k);
+    let t = glyph(&font, 'W', &k, 32);
     let ink = t.pixels.iter().filter(|p| p[0] < 128).count();
     assert!(ink > 50, "{ink} ink pixels");
 }

@@ -10,7 +10,7 @@
 
 use crate::menu::{Effect, Outcome, Press};
 use crate::settings::{PadLayout, Settings, Touch};
-use crate::tiles::{self, Textures, SLOT};
+use crate::tiles::{self, Textures};
 use crate::{
     button, touch, Host, Input, Options, Picture, AUDIO_RATE, FRAME_NANOS, SCREEN_H, SCREEN_W,
 };
@@ -59,6 +59,8 @@ pub struct Window {
     volume: f32,
     /// Tiles as textures: the atlas, where each tile sits in it, and where textures come from.
     atlas: *mut SDL_Texture,
+    /// The atlas texture's side (it is made again when the atlas changes its size).
+    atlas_size: usize,
     tile_atlas: crate::atlas::Atlas,
     textures: Option<Textures>,
     /// `RC_WINDOW_SHOT=file.png@N`: the window's picture of frame N (checking the renderer).
@@ -78,11 +80,12 @@ pub struct Window {
     fps_texture: *mut SDL_Texture,
 }
 
+/// The atlas texture's side until the first frame with tiles sets it.
+const ATLAS_START: usize = 1024;
+
 /// The view's margin beyond what is shown when `interpolate` is on (world pixels): the most the
 /// camera may move in a frame and still be drawn smoothly.
 const MARGIN: usize = 8;
-
-const ATLAS: usize = crate::atlas::SIZE;
 
 fn error(what: &str) -> String {
     // SAFETY: SDL_GetError returns a valid, NUL-terminated string owned by SDL.
@@ -198,8 +201,8 @@ impl Window {
                     renderer,
                     SDL_PIXELFORMAT_RGBA32,
                     SDL_TEXTUREACCESS_STATIC,
-                    ATLAS as i32,
-                    ATLAS as i32,
+                    ATLAS_START as i32,
+                    ATLAS_START as i32,
                 );
                 if atlas.is_null() {
                     eprintln!("{}", error("tiles as textures off: SDL_CreateTexture"));
@@ -252,6 +255,7 @@ impl Window {
                 blended: Box::new([0; SCREEN_W * SCREEN_H]),
                 volume: set.volume.min(100) as f32 / 100.0,
                 atlas,
+                atlas_size: ATLAS_START,
                 tile_atlas: Default::default(),
                 textures,
                 shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
@@ -484,22 +488,55 @@ impl Window {
 
     /// Uploads a texture into a slot.
     fn upload(&mut self, s: u32, t: &tiles::Texture) {
-        let (x, y) = crate::atlas::slot_origin(s);
+        let (x, y) = self.tile_atlas.slot_origin(s);
+        let side = self.tile_atlas.slot();
+        if t.size != side {
+            return;
+        }
         let rect = SDL_Rect {
             x: x as i32,
             y: y as i32,
-            w: SLOT as i32,
-            h: SLOT as i32,
+            w: side as i32,
+            h: side as i32,
         };
-        // SAFETY: `t.pixels` holds SLOT × SLOT RGBA pixels, the rectangle's size.
+        // SAFETY: `t.pixels` holds side × side RGBA pixels (checked), the rectangle's size.
         unsafe {
             SDL_UpdateTexture(
                 self.atlas,
                 &rect,
                 t.pixels.as_ptr().cast(),
-                (SLOT * 4) as i32,
+                (side * 4) as i32,
             );
         }
+    }
+
+    /// The atlas texture at the atlas's size, made again when that changed (another factor).
+    fn fit_atlas_texture(&mut self) -> bool {
+        let size = self.tile_atlas.size();
+        if size == self.atlas_size && !self.atlas.is_null() {
+            return true;
+        }
+        // SAFETY: the renderer is alive; the old texture is ours and no longer drawn.
+        unsafe {
+            if !self.atlas.is_null() {
+                SDL_DestroyTexture(self.atlas);
+            }
+            self.atlas = SDL_CreateTexture(
+                self.renderer,
+                SDL_PIXELFORMAT_RGBA32,
+                SDL_TEXTUREACCESS_STATIC,
+                size as i32,
+                size as i32,
+            );
+            if self.atlas.is_null() {
+                eprintln!("{}", error("tiles as textures: SDL_CreateTexture"));
+                return false;
+            }
+            SDL_SetTextureScaleMode(self.atlas, SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureBlendMode(self.atlas, SDL_BLENDMODE_BLEND);
+        }
+        self.atlas_size = size;
+        true
     }
 
     /// The picture drawn from its tiles: the background's quads, then the objects' over them.
@@ -507,7 +544,12 @@ impl Window {
         let Some(textures) = self.textures.as_mut() else {
             return;
         };
+        // Textures made at the size they are shown at: a screen pixel's size here, rounded up.
+        textures.set_factor(Textures::factor_for(dst.w / frame.width as f32));
         let prepared = self.tile_atlas.prepare(frame, textures);
+        if !self.fit_atlas_texture() {
+            return;
+        }
         for (s, t) in &prepared.uploads {
             self.upload(*s, t);
         }
@@ -517,7 +559,7 @@ impl Window {
             b: 1.0,
             a: 1.0,
         };
-        let corners = crate::atlas::corners(
+        let corners = self.tile_atlas.corners(
             &prepared.quads,
             (dst.x, dst.y, dst.w, dst.h),
             frame.width,

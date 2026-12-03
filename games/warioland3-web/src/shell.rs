@@ -5,10 +5,10 @@
 //! only draws what [`wl3_present`] lays out (WebGL: a picture, the atlas's quads, the menu).
 
 use crate::MACHINE;
-use rc_platform::atlas::{self, Atlas};
+use rc_platform::atlas::Atlas;
 use rc_platform::menu::{Item, Menu, Outcome, Press};
 use rc_platform::settings::{PadLayout, Settings, Touch};
-use rc_platform::tiles::{Mode, Pack, Textures, SLOT};
+use rc_platform::tiles::{Mode, Pack, Textures};
 use rc_platform::Picture;
 use rc_runtime::hw::objects::{object_steps, Objects};
 use rc_runtime::hw::tiles::TileFrame;
@@ -37,6 +37,9 @@ const ITEMS: [Item; 17] = [
     Item::Save,
     Item::Close,
 ];
+
+/// The largest factor tiles are smoothed at in the browser.
+const BROWSER_FACTOR: usize = 8;
 
 /// The view's margin when smoothing between frames (as the window's).
 const MARGIN: usize = 8;
@@ -436,7 +439,8 @@ fn rgba(px: &[u32], out: &mut Vec<u8>) {
 /// RGBA at [`wl3_base`]), 2–5 the part of it shown (x, y, w, h, fractional), 6–9 where (x, y,
 /// w, h), 10 whether to draw it, 11–14 where tiles may draw (the clip), 15 the quads (their
 /// corners at [`wl3_corners`]: x, y, u, v four a quad), 16 the uploads ([`wl3_uploads`]: a slot
-/// as u32, then `SLOT` × `SLOT` RGBA, each), 17 whether the menu shows ([`wl3_menu_pixels`],
+/// as u32, then a slot's side squared of RGBA, each: [`wl3_atlas_size`], which may change with
+/// the size drawn at), 17 whether the menu shows ([`wl3_menu_pixels`],
 /// 160 × 144 RGBA), 18–21 where. Returns the scene's length.
 #[no_mangle]
 pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
@@ -493,6 +497,10 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
         let mut uploads = 0;
         let mut draw_base = true;
         if let (Some((f, at)), Some(textures)) = (frame, s.textures.as_mut()) {
+            // Textures made at the size they are shown at (a screen pixel's size, rounded up), at
+            // most 8: the page smooths on one thread, and a new screen at 15 (4K) would stall it
+            // for a few hundred milliseconds; the GPU enlarges the rest.
+            textures.set_factor(Textures::factor_for(at[2] / f.width as f32).min(BROWSER_FACTOR));
             let p = s.atlas.prepare(f, textures);
             for (slot, tex) in &p.uploads {
                 out.uploads.extend_from_slice(&slot.to_le_bytes());
@@ -500,7 +508,10 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
                     out.uploads.extend_from_slice(px);
                 }
             }
-            for c in atlas::corners(&p.quads, (at[0], at[1], at[2], at[3]), f.width, f.height) {
+            for c in s
+                .atlas
+                .corners(&p.quads, (at[0], at[1], at[2], at[3]), f.width, f.height)
+            {
                 out.corners.extend_from_slice(&c);
             }
             quads = p.quads.len();
@@ -576,8 +587,13 @@ pub extern "C" fn wl3_menu_pixels() -> *const u8 {
     SHELL.with(|s| s.borrow().out.menu.as_ptr())
 }
 
-/// The atlas's side and a slot's, for the page's texture.
+/// The atlas's side and a slot's, for the page's texture: asked after every [`wl3_present`],
+/// since a new size drawn at makes textures of another size (the page then makes its texture
+/// again before the uploads).
 #[no_mangle]
 pub extern "C" fn wl3_atlas_size() -> u32 {
-    (atlas::SIZE as u32) << 16 | SLOT as u32
+    SHELL.with(|s| {
+        let s = s.borrow();
+        (s.atlas.size() as u32) << 16 | s.atlas.slot() as u32
+    })
 }

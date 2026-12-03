@@ -16,11 +16,11 @@ pub mod sdl;
 pub mod atlas;
 pub mod menu;
 pub mod null;
+pub mod omniscale;
 pub mod png;
 pub mod settings;
 pub mod tiles;
 pub mod touch;
-pub mod upscale;
 
 pub use settings::Settings;
 
