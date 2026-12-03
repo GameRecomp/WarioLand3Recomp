@@ -64,8 +64,9 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 
-The browser player has the same in its Settings button (or F1): colours, frame blending, whole pixels, volume,
-the on-screen pad, fast forward and the frames a second, remembered by the browser. What the runtime does to run faster (lifted code,
+The browser player has the same settings and the same menu (F1, or its Settings button), all but the window's
+size and vsync, kept by the browser: widescreen and zoom, enemies made for the wider view, smoothed scrolling,
+tiles as textures, smoothed or from a pack (its "Add pack" button keeps a pack's folder in the browser). What the runtime does to run faster (lifted code,
 skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
 
 ## Saves

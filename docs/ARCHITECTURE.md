@@ -146,8 +146,11 @@ As TechnoMageRecomp: the runtime and the hardware build for `wasm32-unknown-unkn
 plain exports for `web/player.js`; the game's code is a second module, made on the converter page by
 `rc-emit-wasm` (`rc-web` in a worker) and linked through the player's function table. The page calls one frame
 at a time: the machine stops at the frame's end and lifted code unwinds to the dispatcher, the next call
-carries on at `pc` (no JSPI, no threads). The page puts the picture on a canvas, reads keyboard, gamepads and
-touch, and feeds an `AudioWorklet`. The dump, the code and the save (`WarioLand3.json`, as the window's) stay in the browser's
+carries on at `pc` (no JSPI, no threads). What the window does around the game, the module does for the page
+too (`shell.rs`): the settings file and the menu, the wider view, the smoothing between frames, the tiles as
+textures from the atlas both share (`rc_platform::atlas`: slots, uploads, quads). It lays out each picture for
+the page's size; the page draws it with WebGL 2 (a picture, the atlas's quads, the menu), reads keyboard,
+gamepads and touch, and feeds an `AudioWorklet`. The dump, the code and the save (`WarioLand3.json`, as the window's) stay in the browser's
 storage (OPFS). The wider views and the tile textures are the window's only, not the page's.
 
 ## Games (games/warioland3/)

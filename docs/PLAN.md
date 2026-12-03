@@ -423,6 +423,13 @@ of a wider one; the game's state is never changed for the view, except by the op
 - [x] The player's settings (its bar's Settings button, or F1): colours (`wl3_set_colors`), frame blending,
       whole pixels, volume, the on-screen pad, fast forward; kept in the browser's storage, the game waits
       while they are open; `tools/test-web.mjs` opens them, switches the colours and reloads
+- [x] The browser as the window (the maintainer's request): the window's settings file and menu (all but its
+      size and vsync; changes at once), the wider view with its objects, smoothing between frames on fast
+      displays, tiles as textures plain, smoothed or from a pack (packs kept in OPFS by "Add pack"), drawn
+      with WebGL 2 from the atlas the window uses too (`rc_platform::atlas`, taken out of the SDL shell;
+      packs from memory, `tiles::Pack`). `tools/test-web.mjs` works the menu with keys: LCD colours, the
+      frames a second, 16:9, smoothed tiles (471 quads), save and reload, a pack chosen. **The smoothing
+      untested on a fast display**, a pack's pictures in the browser not yet seen
 - [ ] By hand: Chrome and Safari, sound, gamepads, touch on a phone
 - [x] The code module does the common instructions itself, as the native back end does (memory through
       the page tables, the ALU, inc and dec, moves, bit, res, set, ei, di): 6 500 frames a second in Node
@@ -538,6 +545,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
 | 2026-12-02 | **"Rust only" means our sources**: no C, C++, assembly or Java in the repository, and no C compiled for our code. SDL3 is the one C dependency, built by its crate; on Android its `SDLActivity` Java classes are compiled by CI from SDL's source into the template (SDL has no NativeActivity backend). |
 | 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain exports for `web/player.js`. |
+| 2026-12-03 | **The browser as the window**: the settings, the menu, the view and the tiles live in Rust shared with the window (`rc_platform::{settings, menu, atlas, tiles}`, the game's `wide.rs`); the runtime module lays out each picture and the page only draws rectangles and quads with WebGL 2, so the two cannot drift apart. The page keeps the settings file's text and the packs; the window's size and vsync stay the window's. |
 | 2026-12-02 | **No download**: Wario Land 3 is Nintendo's and sold today, not abandonware. The converter (CLI and page) takes the player's own dump, checked by SHA-256 against the manifest; nothing in the project fetches or ships it. |
 | 2026-12-02 | **The interpreter first** (M1): an exact SM83 interpreter with the whole Color Game Boy runs the game before anything is lifted. It is the reference for difftests and frame comparisons, gives the run traces discovery needs, and stays as the fallback for code in RAM and for anything discovery missed. |
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |

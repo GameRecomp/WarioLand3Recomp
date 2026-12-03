@@ -189,9 +189,16 @@ otherwise; `fast_forward = false` and `menu = false` switch off fast forward and
 top right corner, or Start and Select together; Android's back button) opens the settings menu over the game, which waits: up and down choose, left and right (or
 Enter / A) change, "save and close" writes the file, Escape / B closes
 without saving. It shows 16 lines at a time and scrolls with the chosen one (a bar at the right edge). Most changes show at once; vsync, colours and tiles take effect at the next start (the
-menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. The browser player has a Settings button in its bar (or F1, or Start and Select on its on-screen pad) with
-the settings that apply there (colours, frame blending, whole pixels, volume, on-screen pad, fast forward, frames a second),
-kept in the browser's local storage.
+menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. A line PACK chooses among the folders in
+`packs/` (at the next start).
+
+The browser player has the same menu and settings (F1, its bar's Settings button, Back and Start, the on-screen
+pad's menu button or Start and Select), all but the window's size and vsync; there every change takes effect at
+once. The settings are the file's text in local storage (`warioland3.cfg`); "Add pack" copies a pack's folder
+into the browser's storage (`packs/NAME/`), which PACK then offers. `games/warioland3-web/src/shell.rs` keeps
+the settings, the menu, the wider view (Wario Land 3's surroundings, the window's `wide.rs`), the smoothing between
+frames and the tiles (the shared atlas, `rc_platform::atlas`) and lays out each picture; `web/player.js` draws it
+with WebGL 2.
 
 ## Tiles as textures and packs
 
