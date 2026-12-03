@@ -32,6 +32,10 @@ pub trait Surroundings {
     fn sprites(&self, _bus: &Bus) -> Vec<rc_hw::wide::Sprite> {
         Vec::new()
     }
+    /// Between frames, while the game waits for the next (halted), when the host wants the
+    /// game's objects made as far as the view reaches: `beyond` the screen in pixels each side
+    /// (left and right, above and below). A change to the game's state.
+    fn objects_for_view(&mut self, _bus: &mut Bus, _beyond: (usize, usize)) {}
 }
 
 /// No saving (tests, benchmarks).
@@ -269,6 +273,7 @@ impl Ctx {
             h.push(picture_hash(&self.bus.ppu.picture[..]));
         }
         let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
+        self.objects_for_view();
         let wide = self.draw_wide();
         self.input = self.host.frame(
             &self.bus.ppu.picture,
@@ -294,6 +299,27 @@ impl Ctx {
         self.since_save += 1;
         if self.bus.sram_dirty && (self.bus.save_due || self.since_save > 60 || self.quit) {
             self.save();
+        }
+    }
+
+    /// The game module makes objects as far as the view reaches, when the host asks for it and
+    /// the game is waiting for the next frame.
+    fn objects_for_view(&mut self) {
+        let Some((w, h)) = self.host.view() else {
+            return;
+        };
+        if !self.host.wide_objects() || !self.bus.halted || !self.bus.ppu.on() {
+            return;
+        }
+        let beyond = (
+            w.saturating_sub(rc_hw::SCREEN_W) / 2,
+            h.saturating_sub(rc_hw::SCREEN_H) / 2,
+        );
+        if beyond == (0, 0) {
+            return;
+        }
+        if let Some(s) = &mut self.surroundings {
+            s.objects_for_view(&mut self.bus, beyond);
         }
     }
 

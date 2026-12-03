@@ -131,4 +131,9 @@ impl Host for Null {
     fn view(&self) -> Option<(usize, usize)> {
         self.view
     }
+
+    /// `RC_WIDE_OBJECTS=1` with `RC_VIEW`.
+    fn wide_objects(&self) -> bool {
+        std::env::var_os("RC_WIDE_OBJECTS").is_some_and(|v| v == "1")
+    }
 }

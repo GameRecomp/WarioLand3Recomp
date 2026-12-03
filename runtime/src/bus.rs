@@ -197,6 +197,18 @@ impl Bus {
         unsafe { std::slice::from_raw_parts(self.ptr(0), self.rom_len) }
     }
 
+    /// WRAM's eight banks and the cartridge RAM, to change (game modules, between frames).
+    pub fn wram_and_sram_mut(&mut self) -> (&mut [u8], &mut [u8]) {
+        // SAFETY: WRAM and cartridge RAM are separate parts of the allocation, and `&mut self`
+        // keeps every other access out while they are borrowed.
+        unsafe {
+            (
+                std::slice::from_raw_parts_mut(self.ptr(self.wram_off), 0x8000),
+                std::slice::from_raw_parts_mut(self.ptr(self.sram_off), self.sram_len),
+            )
+        }
+    }
+
     /// The battery-backed cartridge RAM.
     pub fn sram(&self) -> &[u8] {
         // SAFETY: as `vram`.

@@ -52,6 +52,10 @@ pub struct Settings {
     /// On displays faster than 60 Hz (with vsync), pictures between two frames: the camera's
     /// motion through a level drawn smoothly, one frame behind.
     pub interpolate: bool,
+    /// With a wider view, the game's objects (enemies, items) made as far beyond the screen as
+    /// the view reaches (up to 100 pixels), so they are alive where they are seen: a change to
+    /// the game, which makes them 24 pixels beyond the screen.
+    pub wide_objects: bool,
     /// Fast forward (the key below, a gamepad's right trigger): not the original's.
     pub fast_forward: bool,
     /// The settings menu over the game (F1, or Back and Start on a gamepad).
@@ -90,6 +94,7 @@ impl Default for Settings {
             view: "original".into(),
             zoom: 100,
             interpolate: false,
+            wide_objects: true,
             fast_forward: true,
             menu: true,
             keys: [
@@ -143,6 +148,10 @@ zoom = {zoom}
 # On a display faster than 60 Hz (vsync on): the scrolling through levels drawn smoothly between
 # the game's frames, one frame later; the game itself runs as ever.
 interpolate = {interpolate}
+# With a wider view: enemies and items made as far beyond the screen as the view reaches (up to
+# 100 pixels), so they are alive where they are seen. The game makes them 24 pixels beyond the
+# screen; off keeps that (they then appear inside the wider view).
+wide_objects = {wide_objects}
 # Fast forward while its key (key_fast_forward) or a gamepad's right trigger is held.
 fast_forward = {fast_forward}
 # The settings menu over the game: F1, or Back and Start together on a gamepad.
@@ -236,6 +245,7 @@ impl Settings {
                         .then(|| v.to_string()),
                 ),
                 "interpolate" => set(&mut s.interpolate, flag(v)),
+                "wide_objects" => set(&mut s.wide_objects, flag(v)),
                 "fast_forward" => set(&mut s.fast_forward, flag(v)),
                 "menu" => set(&mut s.menu, flag(v)),
                 "zoom" => set(
@@ -269,6 +279,7 @@ impl Settings {
             .replace("{view}", &self.view)
             .replace("{zoom}", &self.zoom.to_string())
             .replace("{interpolate}", b(self.interpolate))
+            .replace("{wide_objects}", b(self.wide_objects))
             .replace("{fast_forward}", b(self.fast_forward))
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))

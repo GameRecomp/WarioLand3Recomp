@@ -101,6 +101,12 @@ pub trait Host {
         false
     }
 
+    /// Whether the game's objects should be made as far beyond the screen as the wider view
+    /// reaches (a change to the game; the `wide_objects` setting).
+    fn wide_objects(&self) -> bool {
+        false
+    }
+
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
 }

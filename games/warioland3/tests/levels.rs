@@ -73,6 +73,10 @@ impl Host for Script {
     fn view(&self) -> Option<(usize, usize)> {
         Some((256, 144))
     }
+
+    fn wide_objects(&self) -> bool {
+        std::env::var_os("RC_WIDE_OBJECTS").is_some()
+    }
 }
 
 struct Kept(Rc<RefCell<Option<Vec<u8>>>>);
@@ -86,9 +90,9 @@ impl Battery for Kept {
     }
 }
 
-/// The levels' surroundings, and the objects' sprites on the screen checked against OAM:
-/// (sprites, found in OAM).
-struct Checked(warioland3::wide::Levels, Rc<RefCell<(u64, u64)>>);
+/// The levels' surroundings, and the objects' sprites on the screen checked against OAM.
+/// With RC_WIDE_OBJECTS, objects are made for the view too: (sprites, in OAM, objects made).
+struct Checked(warioland3::wide::Levels, Rc<RefCell<(u64, u64, u64)>>);
 
 impl Surroundings for Checked {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
@@ -114,6 +118,11 @@ impl Surroundings for Checked {
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
         self.0.cell(bus, cx, cy)
     }
+
+    fn objects_for_view(&mut self, bus: &mut Bus, beyond: (usize, usize)) {
+        self.0.objects_for_view(bus, beyond);
+        self.1.borrow_mut().2 = self.0.made();
+    }
 }
 
 fn run(rom: &[u8], sram: Option<Vec<u8>>, script: Script, frames: u64) -> Option<Vec<u8>> {
@@ -125,7 +134,7 @@ fn run_checked(
     sram: Option<Vec<u8>>,
     script: Script,
     frames: u64,
-    sprites: Rc<RefCell<(u64, u64)>>,
+    sprites: Rc<RefCell<(u64, u64, u64)>>,
 ) -> Option<Vec<u8>> {
     let kept = Rc::new(RefCell::new(sram));
     let mut m = Machine::new(rom, 0x8000, Box::new(script), Box::new(Kept(kept.clone())));
@@ -194,7 +203,7 @@ fn every_level_has_its_place_found() {
         ]);
         p.extend((6050..9000).step_by(90).map(|f| (f, button::A, 25)));
         let counts = Rc::new(RefCell::new((0, 0)));
-        let sprites = Rc::new(RefCell::new((0, 0)));
+        let sprites = Rc::new(RefCell::new((0, 0, 0)));
         run_checked(
             &rom,
             Some(s.bytes),
@@ -212,10 +221,10 @@ fn every_level_has_its_place_found() {
         );
         let (all, found) = *counts.borrow();
         let share = found as f64 / all.max(1) as f64;
-        let (drawn, in_oam) = *sprites.borrow();
+        let (drawn, in_oam, made) = *sprites.borrow();
         eprintln!(
             "level {level:2}: the place found in {:5.1} % of {all} frames; \
-             {in_oam} of {drawn} object sprites on the screen in OAM",
+             {in_oam} of {drawn} object sprites on the screen in OAM; {made} made for the view",
             share * 100.0
         );
         if share < 0.8 {

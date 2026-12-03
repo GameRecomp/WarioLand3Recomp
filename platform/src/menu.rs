@@ -38,12 +38,13 @@ pub enum Item {
     View,
     Zoom,
     Interpolate,
+    WideObjects,
     FastForward,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 16] = [
+pub const ITEMS: [Item; 17] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -57,6 +58,7 @@ pub const ITEMS: [Item; 16] = [
     Item::View,
     Item::Zoom,
     Item::Interpolate,
+    Item::WideObjects,
     Item::FastForward,
     Item::Save,
     Item::Close,
@@ -119,6 +121,7 @@ impl Item {
             Item::View => "VIEW",
             Item::Zoom => "ZOOM",
             Item::Interpolate => "SMOOTH SCROLL",
+            Item::WideObjects => "WIDE ENEMIES",
             Item::FastForward => "FAST FORWARD",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
@@ -149,6 +152,7 @@ impl Item {
             Item::View => s.view.to_uppercase(),
             Item::Zoom => format!("{}%", s.zoom),
             Item::Interpolate => b(s.interpolate),
+            Item::WideObjects => b(s.wide_objects),
             Item::FastForward => b(s.fast_forward),
             Item::Save | Item::Close => String::new(),
         }
@@ -209,6 +213,10 @@ impl Item {
                 s.interpolate = !s.interpolate;
                 Effect::Live
             }
+            Item::WideObjects => {
+                s.wide_objects = !s.wide_objects;
+                Effect::Live
+            }
             Item::FastForward => {
                 s.fast_forward = !s.fast_forward;
                 Effect::Live
@@ -265,9 +273,10 @@ impl Menu {
         let white = [240, 240, 240, 255];
         let grey = [150, 150, 170, 255];
         let gold = [255, 210, 60, 255];
-        text(&mut px, 4, 2, "SETTINGS", gold);
+        text(&mut px, 4, 1, "SETTINGS", gold);
         for (i, item) in ITEMS.iter().enumerate() {
-            let y = 12 + i * 8;
+            // Seventeen lines of 8 below the title fill the 144 rows.
+            let y = 9 + i * 8;
             let chosen = i == self.at;
             if chosen {
                 for yy in y.saturating_sub(1)..(y + 8).min(H) {
@@ -285,7 +294,7 @@ impl Menu {
         }
         if self.restart {
             // Over the title's line, right of it.
-            text(&mut px, W - 4 - 6 * 13, 2, "*: NEXT START", gold);
+            text(&mut px, W - 4 - 6 * 13, 1, "*: NEXT START", gold);
         }
         px
     }
@@ -369,6 +378,12 @@ pub fn glyph(ch: char) -> [u8; 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_line_fits() {
+        // The last line's seven rows of glyph end inside the panel.
+        assert!(9 + (ITEMS.len() - 1) * 8 + 7 <= H);
+    }
 
     #[test]
     fn moving_and_changing() {

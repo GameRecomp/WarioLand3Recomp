@@ -102,6 +102,123 @@ pub fn objects(bus: &Bus, camera: (i32, i32)) -> Vec<(Sprite, bool)> {
     out
 }
 
+/// Left, top, right, bottom.
+type Rect = (i32, i32, i32, i32);
+
+/// How far beyond the screen objects are made at most: inside the game's window where it keeps
+/// them (111 pixels left, right and below, 92 above; bank 0x18, 0x7116), less a block.
+const MAKE_SIDES: i32 = 95;
+const MAKE_ABOVE: i32 = 76;
+const MAKE_BELOW: i32 = 95;
+/// Slots left free for the game's own (it makes the objects of the column it streams in).
+const KEEP_FREE: usize = 2;
+
+/// Makes the objects of the level's map within `beyond` pixels of the screen (each side; at most
+/// the `MAKE_` reaches) as the game makes them when its BG ring reaches their column (bank 3,
+/// 0x5132, and bank 0x19, 0x40E5), so a wider view shows them alive. A block of the map with bit
+/// 7 holds an object not made yet, its kind (1–15) a nibble at 0xB0 + x / 2 of the map's row
+/// (high nibble for even x); the room's kinds are a table of pointers at bank 1's 0xD120 into
+/// bank 0x19. Making one clears bit 7 and fills a free slot; the slot points back at the block
+/// (bytes 1–2), where the game sets bit 7 again when it removes the object. Only inside the
+/// room's bounds (widened by the 24 pixels the game streams ahead), and not while the game
+/// makes none (0xCED4). As the game looks at a column once, as it comes into reach, only blocks
+/// that were not in reach the frame before (`last`, blocks: left, top, right, bottom inclusive)
+/// are looked at: an object removed (defeated, or left behind) comes back only once its place
+/// has been out of reach. Returns the blocks in reach now.
+fn make_objects(
+    bus: &mut Bus,
+    room: Rect,
+    beyond: (usize, usize),
+    last: Option<Rect>,
+    made: &mut u64,
+) -> Option<Rect> {
+    let kinds: Vec<Option<[u8; 8]>> = {
+        let w = bus.wram_banks();
+        let rom = bus.rom();
+        (0..15)
+            .map(|k| {
+                let at = 0x1000 + 0x120 + 2 * k;
+                let p = usize::from(w[at]) | usize::from(w[at + 1]) << 8;
+                if !(0x4000..0x7ff8).contains(&p) {
+                    return None;
+                }
+                let o = 0x19 * 0x4000 + p - 0x4000;
+                rom.get(o..o + 8).map(|b| b.try_into().unwrap())
+            })
+            .collect()
+    };
+    let (wram, sram) = bus.wram_and_sram_mut();
+    if wram[0x0ed4] != 0 || sram.len() < 0x8000 {
+        return None;
+    }
+    let word = |hi: usize| i32::from(wram[hi]) << 8 | i32::from(wram[hi + 1]);
+    let (cy, cx) = (word(0xac4), word(0xac6));
+    let (bx, by) = (beyond.0 as i32, beyond.1 as i32);
+    let x0 = (cx - (bx + 16).min(MAKE_SIDES)).max(room.0 - 24);
+    let x1 = (cx + 160 + (bx + 16).min(MAKE_SIDES)).min(room.2 + 24);
+    let y0 = (cy - (by + 16).min(MAKE_ABOVE)).max(room.1 - 24);
+    let y1 = (cy + 144 + (by + 16).min(MAKE_BELOW)).min(room.3 + 24);
+    // Objects stand at a block's bottom middle: x = 16 bx + 8, y = 16 by + 16.
+    let (bx0, bx1) = (
+        (x0 - 8).div_euclid(16).max(0),
+        (x1 - 8).div_euclid(16).min(0x9f),
+    );
+    let (by0, by1) = (
+        (y0 - 16).div_euclid(16).max(0),
+        (y1 - 16).div_euclid(16).min(ROWS as i32 - 1),
+    );
+    let was = |x: i32, y: i32| {
+        last.is_some_and(|(l, t, r, b)| (l..=r).contains(&x) && (t..=b).contains(&y))
+    };
+    for bxi in bx0..=bx1 {
+        for byi in by0..=by1 {
+            if was(bxi, byi) {
+                continue;
+            }
+            let (bxu, byu) = (bxi as usize, byi as usize);
+            let block = MAP + byu * ROW + bxu;
+            if sram[block] & 0x80 == 0 {
+                continue;
+            }
+            let nibbles = sram[MAP + byu * ROW + 0xb0 + bxu / 2];
+            let kind = if bxu % 2 == 0 {
+                nibbles >> 4
+            } else {
+                nibbles & 0x0f
+            };
+            let Some(Some(p)) = kinds.get(usize::from(kind).wrapping_sub(1)) else {
+                continue;
+            };
+            let free: Vec<usize> = (0..8)
+                .filter(|&k| wram[OBJECTS + k * SLOT] & 1 == 0)
+                .collect();
+            if free.len() <= KEEP_FREE {
+                // As the game, which leaves an object out when no slot is free.
+                continue;
+            }
+            sram[block] &= 0x7f;
+            let o = &mut wram[OBJECTS + free[0] * SLOT..][..SLOT];
+            let (y, x) = (byi * 16 + 16, bxi * 16 + 8);
+            o[1] = bxu as u8;
+            o[2] = 0xa0 + byu as u8;
+            o[3..5].copy_from_slice(&(y as u16).to_le_bytes());
+            o[5..7].copy_from_slice(&(x as u16).to_le_bytes());
+            o[7..10].copy_from_slice(&p[0..3]);
+            o[0x0a] = 0;
+            o[0x0f] = 0;
+            o[0x10..0x12].copy_from_slice(&p[3..5]);
+            o[0x14] = 0x7f;
+            o[0x1a] = 0x21;
+            o[0x1b] = 0;
+            o[0x1c] = 0x82;
+            o[0x1e..0x20].copy_from_slice(&p[5..7]);
+            o[0] = p[7] | 0x11;
+            *made += 1;
+        }
+    }
+    Some((bx0, by0, bx1, by1))
+}
+
 #[derive(Default)]
 pub struct Levels {
     /// The multiples of 256 found last time (tried first).
@@ -112,6 +229,9 @@ pub struct Levels {
     /// OAM then) and as of this one.
     shown: Vec<(Sprite, bool)>,
     next: Vec<(Sprite, bool)>,
+    /// The blocks within reach of `make_objects` the frame before, and in which room.
+    reach: Option<(Rect, Rect)>,
+    made: u64,
 }
 
 /// The world the camera can show in this room: its bounds for the screen's top left (Wario
@@ -180,6 +300,16 @@ impl Surroundings for Levels {
         o
     }
 
+    fn objects_for_view(&mut self, bus: &mut Bus, beyond: (usize, usize)) {
+        // Only where the screen's place was found in the frame before (a level, its room).
+        let Some(room) = self.room else {
+            self.reach = None;
+            return;
+        };
+        let last = self.reach.filter(|(r, _)| *r == room).map(|(_, b)| b);
+        self.reach = make_objects(bus, room, beyond, last, &mut self.made).map(|b| (room, b));
+    }
+
     fn sprites(&self, _bus: &Bus) -> Vec<Sprite> {
         self.shown.iter().map(|&(s, _)| s).collect()
     }
@@ -196,6 +326,11 @@ impl Surroundings for Levels {
 }
 
 impl Levels {
+    /// How many objects were made for the view so far (`objects_for_view`).
+    pub fn made(&self) -> u64 {
+        self.made
+    }
+
     /// The sprites `sprites` gives that the game draws too (in OAM, where on the screen).
     pub fn drawn_by_the_game(&self) -> Vec<Sprite> {
         self.shown.iter().filter(|s| s.1).map(|&(s, _)| s).collect()
