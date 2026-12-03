@@ -19,7 +19,7 @@ interpolation of the camera's and the objects' motion for fast displays (unteste
 page (`web/`, `rc-web`) make packages for every system of `platforms.json` (macOS and iOS switched off); the page plays in the browser (tested in Firefox
 with `tools/test-web.mjs`). Everything not original is a setting (README, "As the original"). A settings menu (F1), saves as JSON (`WarioLand3.json`; a raw `.sav` still read), a save editor (`wl3save`, docs/SAVES.md) and a CMake/VS Code
 front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9),
-the opt-in wider object window (put off, decision log).
+making objects earlier for the wider view (put off, decision log; the objects the game keeps are drawn beyond the screen from its object table).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"

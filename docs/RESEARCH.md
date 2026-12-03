@@ -65,6 +65,21 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      bits (an object 40 pixels left of the screen reads like one 40 pixels right of it), and the view
      leaves out objects wholly off screen because games park unused ones there. It would take drawing
      them from the game's object table instead (decision log).
+   - **The object table** (2026-12-03): eight slots of 32 bytes at WRAM 0xD000 (bank 1); a slot is
+     copied to 0xD100 while it runs. Byte 0 the flags (bit 0 in use, bit 1 drawn: set by the window
+     test above and cleared for hidden objects too, bit 4 not drawn, bit 7 drawn in front), bytes
+     3–4 the world y and 5–6 the world x (low byte first), byte 7's high nibble the bank of its
+     frames (0x60 plus it), 0x0D and 0x0E its place on the screen as OAM holds it (y + 16 and x + 8
+     less SCY and SCX, 8 bits), 0x0F the frame, 0x10–0x11 its frame table (a word per frame), 0x1E–
+     0x1F its code (in bank 0x10 plus byte 7's high nibble). A frame is a list of four bytes (y and
+     x signed from the object's place, tile, attributes) ended by 0x80. A routine in bank 0 (0x3000)
+     copies a frame into the OAM buffer at 0xCC00, for the slots with bits 0 and 1 and not 4, those
+     with bit 7 first. The picture shows the table as it was a frame before (OAM is copied from the
+     buffer in the next VBlank). Objects beyond the window still run and animate.
+   - **Objects appear** about 24 pixels beyond the screen's edge, as the BG ring is filled (the
+     column streaming in bank 2 calls the spawning in bank 8), and are removed 92 pixels beyond it.
+     So a wider view shows the objects behind the camera up to 92 pixels, but those ahead only from
+     24 pixels on; spawning earlier would change the game (decision log).
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).

@@ -107,7 +107,7 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
 | `timer` | DIV and TIMA from one 16-bit counter in closed form between catch-ups: the falling-edge increments (also those a TAC or DIV write causes) and the overflow's reload a cycle later, which wins over a TIMA write in that cycle. |
 | `color` | RGB555 to `0x00RRGGBB`: raw or with the CGB LCD's colour correction (a 32768-entry table). |
 | `tiles` | The tile layer: for every pixel the BG or window tile and texel, and the object's over it; tiles identified by their 16 bytes and four colours. Recorded only when switched on. |
-| `wide` | A view larger than the screen: the picture as it is in the middle, around it the cells a game's surroundings give (in the PPU's tiles and colours), objects that cross the screen's edge, bars where there is no map. |
+| `wide` | A view larger than the screen: the picture as it is in the middle, around it the cells a game's surroundings give (in the PPU's tiles and colours), objects that cross the screen's edge and those a game module reads beyond it from the game's object table, bars where there is no map. |
 
 The bus in the runtime owns what touches memory: MBC5, OAM DMA (the bytes copied at once, OAM held from the
 CPU for a start cycle and 160 more), general and HBlank HDMA (the CPU stalled for the copy), the joypad (and

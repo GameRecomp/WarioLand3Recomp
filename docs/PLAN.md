@@ -331,10 +331,15 @@ of a wider one; the game's state is never changed for the view, except by the op
       set as a room is entered), and beyond them the view has bars, as the game never shows that part of
       the map (below a floor the same row again); a new room brings its bounds. Where the window shows
       (a status bar) the world does not go on beside or below it (`rc_hw::wide`, a unit test)
-- [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
-      enemies at the sides are alive when seen. Researched (docs/RESEARCH.md: the game's two windows, 24
-      and 92 pixels); put off: the wider window alone shows nothing, the objects would have to be drawn
-      from the game's object table (decision log)
+- [x] The objects beyond the screen drawn from the game's object table (`games/warioland3/src/wide.rs`,
+      `Surroundings::sprites`, `rc_hw::wide::Sprite`): every object the game keeps, with its frame
+      from the ROM, at its place as of the frame before (as the picture shows it); hidden ones not. In
+      all 25 levels every sprite of an object the game draws is in OAM where it is computed
+      (`tests/levels.rs`, about 560 000 sprites). Objects behind the camera now show up to 92 pixels,
+      alive; those ahead from 24 pixels beyond the screen, where the game makes them
+- [ ] Optional, a gameplay change (as sml2-rs): objects made earlier, so that enemies ahead show in all
+      of a wider view. They are made as the BG ring is filled (docs/RESEARCH.md), 24 pixels ahead; put
+      off (decision log)
 - [x] Setting `interpolate`; the camera's motion interpolated: with vsync and a display above 70 Hz the
       view carries an 8-pixel margin and the world position, and a small step of the camera is drawn over
       the frame's time, a picture each refresh, one frame behind (screens without a map, jumps and fast
@@ -542,6 +547,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
+| 2026-12-03 | **Objects beyond the screen from the game's object table**: the view draws every object the game keeps from its slot (place, frame, frame table in the ROM), not from OAM, whose 8 bits cannot place them; a view change only, held to OAM in every level. Making objects earlier, for the part ahead, would change the game and waits (they are made with the BG ring's columns). |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. |
