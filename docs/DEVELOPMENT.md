@@ -173,7 +173,9 @@ commit, paste or upload it (CONTRIBUTING.md).
 Arrows: the pad · X: A · Z: B · Enter: Start · Backspace: Select · Tab (held): fast forward ·
 Alt+Enter or F11: full screen · Escape: leave full screen. Gamepads: the d-pad or the left stick, the
 right face button A and the bottom one B (or by an Xbox pad's labels), Start, Back as Select, the right
-trigger for fast forward. A touch screen gets an on-screen pad.
+trigger for fast forward. A touch screen gets an on-screen pad. On Android the game always has the whole
+screen (SDL hides the system bars while the window is fullscreen; a swipe from the edge shows them for a
+moment).
 
 Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user
 directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
@@ -182,10 +184,11 @@ first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` 
 Everything that is not the original is a setting, off unless the README's table ("As the original") says
 otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu.
 
-**F1** (or Back and Start together on a gamepad) opens the settings menu over the game, which waits: up
-and down choose, left and right (or Enter / A) change, "save and close" writes the file, Escape / B closes
+**F1** (or Back and Start together on a gamepad, Start and Select together on the on-screen pad, Android's
+back button) opens the settings menu over the game, which waits: up and down choose, left and right (or
+Enter / A) change, "save and close" writes the file, Escape / B closes
 without saving. Most changes show at once; vsync, colours and tiles take effect at the next start (the
-menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. The browser player has a Settings button in its bar (or F1) with
+menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. The browser player has a Settings button in its bar (or F1, or Start and Select on its on-screen pad) with
 the settings that apply there (colours, frame blending, whole pixels, volume, on-screen pad, fast forward),
 kept in the browser's local storage.
 

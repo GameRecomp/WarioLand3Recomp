@@ -253,7 +253,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Picture: aspect-kept or whole multiples (the rectangle computed here, so overlays may use the bars),
       colour correction (`colors = lcd`), frame blending
 - [ ] Gamepads, touch, vsync pacing and the sound's rate control tried by hand on devices (none here)
-- [x] An in-game overlay menu for the settings (`rc_platform::menu`, F1 or Back + Start): the file's
+- [x] An in-game overlay menu for the settings (`rc_platform::menu`, F1 or Back + Start; on a touch screen
+      Start + Select on the on-screen pad, which then works it; Android's back button): the file's
       settings with their values, a pixel font of our own, changes at once where the window can make them
       (size, full screen, view, zoom, volume, pad, touch, blending, smooth scrolling), vsync, colours and
       tiles at the next start; saved to the file. Checked on a window capture; keys and gamepad by hand
@@ -378,7 +379,8 @@ of a wider one; the game's state is never changed for the view, except by the op
       NDK, the shell as `libmain.so` (`SDL_main`), and SDL's `SDLActivity` from SDL's own Java into
       `classes.dex` (no Java here); the shell reads the dump and its code from the APK's assets through
       SDL. Built here (SDK 35, NDK 27) and converted: the APK with the dump and both code blobs, signed
-      (v2), 25.6 MB in 9 s. **Untested on a device**
+      (v2), 25.6 MB in 9 s. **Untested on a device**; always fullscreen (SDL's sticky immersive mode), the back
+      button the settings menu (trapped, so it no longer ends the app)
 - [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
 - [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their

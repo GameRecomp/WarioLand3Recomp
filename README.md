@@ -59,7 +59,7 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture | original, 100 |
 | `interpolate` | on displays above 60 Hz the camera and objects drawn between the game's frames | off |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
-| `menu` | the settings menu over the game (F1, Back + Start) | on |
+| `menu` | the settings menu over the game (F1; Back + Start on a gamepad; Start + Select on the on-screen pad; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 
 The browser player has the same in its Settings button (or F1): colours, frame blending, whole pixels, volume,
