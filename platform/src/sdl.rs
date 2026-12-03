@@ -28,6 +28,10 @@ pub struct Window {
     /// The wider view's texture and its size (docs/PLAN.md M6c), made when first needed.
     wide_texture: *mut SDL_Texture,
     wide_size: (usize, usize),
+    /// The display's refresh rate (0 when unknown), and the camera's place last frame (for
+    /// `interpolate`).
+    refresh: f32,
+    last_origin: Option<(i32, i32)>,
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
@@ -63,6 +67,10 @@ pub struct Window {
 
 /// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
 type TextureId = (TileKey, u64);
+
+/// The view's margin beyond what is shown when `interpolate` is on (world pixels): the most the
+/// camera may move in a frame and still be drawn smoothly.
+const MARGIN: usize = 8;
 
 /// The atlas: 64 × 64 slots of `SLOT` pixels.
 const ATLAS: usize = 64 * SLOT;
@@ -134,6 +142,16 @@ impl Window {
                 (*mode).refresh_rate
             };
             let vsync_paced = set.vsync && (58.5..=61.5).contains(&refresh);
+            if set.interpolate {
+                if set.vsync && refresh >= 70.0 {
+                    eprintln!("interpolate: pictures between frames at {refresh:.0} Hz");
+                } else {
+                    eprintln!(
+                        "interpolate: off (it needs vsync and a display above 70 Hz; this one: \
+                         {refresh:.0} Hz)"
+                    );
+                }
+            }
             SDL_SetRenderVSync(renderer, i32::from(set.vsync));
 
             let mut audio = std::ptr::null_mut();
@@ -200,6 +218,8 @@ impl Window {
                 texture,
                 wide_texture: std::ptr::null_mut(),
                 wide_size: (0, 0),
+                refresh,
+                last_origin: None,
                 audio,
                 gamepads: Vec::new(),
                 fingers: BTreeMap::new(),
@@ -260,8 +280,8 @@ impl Window {
         }
     }
 
-    /// Draws the wider view as large as fits; returns where the picture is in it.
-    fn draw_wide(&mut self, w: &Wide) -> SDL_FRect {
+    /// The wider view into its texture.
+    fn upload_wide(&mut self, w: &Wide) {
         // SAFETY: the renderer is alive; the texture is made for, and filled with, exactly
         // `w.width × w.height` XRGB8888 pixels.
         unsafe {
@@ -277,7 +297,7 @@ impl Window {
                     w.height as i32,
                 );
                 if self.wide_texture.is_null() {
-                    return self.picture_rect();
+                    return;
                 }
                 SDL_SetTextureScaleMode(self.wide_texture, SDL_SCALEMODE_NEAREST);
                 self.wide_size = (w.width, w.height);
@@ -288,16 +308,103 @@ impl Window {
                 w.pixels.as_ptr().cast(),
                 (w.width * 4) as i32,
             );
-            let all = self.rect_for(w.width, w.height);
-            SDL_RenderTexture(self.renderer, self.wide_texture, std::ptr::null(), &all);
-            let s = all.w / w.width as f32;
-            SDL_FRect {
-                x: all.x + w.inner_x as f32 * s,
-                y: all.y + w.inner_y as f32 * s,
-                w: SCREEN_W as f32 * s,
-                h: SCREEN_H as f32 * s,
-            }
         }
+    }
+
+    /// The margin the view has beyond what is shown, for moving it between frames.
+    fn margin(&self) -> usize {
+        if self.options.settings.interpolate {
+            MARGIN
+        } else {
+            0
+        }
+    }
+
+    /// Whether pictures between frames are drawn: asked for, and a display that refreshes
+    /// faster than the game, waited for by vsync.
+    fn interpolating(&self) -> bool {
+        let set = &self.options.settings;
+        set.interpolate && set.vsync && self.refresh >= 70.0
+    }
+
+    /// Draws the wider view as large as fits, the part shown moved by `offset` world pixels (at
+    /// most the margin); returns where the picture is, and the rectangle shown.
+    fn draw_wide(&mut self, w: &Wide, offset: (f32, f32)) -> (SDL_FRect, SDL_FRect) {
+        if self.wide_texture.is_null() {
+            let r = self.picture_rect();
+            return (r, r);
+        }
+        let m = self.margin();
+        let (sw, sh) = (w.width - 2 * m, w.height - 2 * m);
+        let all = self.rect_for(sw, sh);
+        let src = SDL_FRect {
+            x: m as f32 + offset.0,
+            y: m as f32 + offset.1,
+            w: sw as f32,
+            h: sh as f32,
+        };
+        // SAFETY: the renderer and texture are alive.
+        unsafe { SDL_RenderTexture(self.renderer, self.wide_texture, &src, &all) };
+        let s = all.w / sw as f32;
+        let inner = SDL_FRect {
+            x: all.x + (w.inner_x as f32 - src.x) * s,
+            y: all.y + (w.inner_y as f32 - src.y) * s,
+            w: SCREEN_W as f32 * s,
+            h: SCREEN_H as f32 * s,
+        };
+        (inner, all)
+    }
+
+    /// One picture on the display: the view moved by `offset`, the tiles if drawn, the touch
+    /// pad; `shot`: the one `RC_WINDOW_SHOT` may take.
+    fn render(
+        &mut self,
+        tile_frame: Option<&TileFrame>,
+        wide: Option<&Wide>,
+        offset: (f32, f32),
+        touched: u8,
+        shot: bool,
+    ) {
+        // SAFETY: the renderer and textures are alive.
+        unsafe {
+            SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
+            SDL_RenderClear(self.renderer);
+        }
+        let (dst, clip) = match wide {
+            // The wider view first; the picture's place in it is where tiles go, if drawn.
+            Some(w) => self.draw_wide(w, offset),
+            None => {
+                let r = self.picture_rect();
+                (r, r)
+            }
+        };
+        match tile_frame {
+            Some(f) if f.valid && self.textures.is_some() => {
+                let rect = SDL_Rect {
+                    x: clip.x.round() as i32,
+                    y: clip.y.round() as i32,
+                    w: clip.w.round() as i32,
+                    h: clip.h.round() as i32,
+                };
+                // SAFETY: the renderer is alive; the clip keeps moved tiles inside the view.
+                unsafe { SDL_SetRenderClipRect(self.renderer, &rect) };
+                self.draw_tiles(f, &dst);
+                unsafe { SDL_SetRenderClipRect(self.renderer, std::ptr::null()) };
+            }
+            _ if wide.is_some() => {}
+            // SAFETY: the renderer and texture are alive.
+            _ => unsafe {
+                SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
+            },
+        }
+        if self.touch_shown() {
+            self.draw_touch(touched);
+        }
+        if shot && self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
+            self.save_shot();
+        }
+        // SAFETY: as above.
+        unsafe { SDL_RenderPresent(self.renderer) };
     }
 
     /// A free slot in the atlas. When there is none, the slots no quad of this frame or the one
@@ -728,11 +835,15 @@ impl Host for Window {
 
     fn view(&self) -> Option<(usize, usize)> {
         let set = &self.options.settings;
-        if set.view == "original" && set.zoom == 100 {
+        let original = set.view == "original" && set.zoom == 100;
+        if original && !set.interpolate {
             return None;
         }
         let (w, h) = self.output_size();
-        Some(set.view_size(w / h))
+        let (vw, vh) = set.view_size(w / h);
+        // A margin to move the view into between frames.
+        let m = 2 * self.margin();
+        Some((vw + m, vh + m))
     }
 
     fn frame(
@@ -771,34 +882,51 @@ impl Host for Window {
         let (pad, pad_fast) = self.gamepad();
         let touched = self.touch_buttons();
         let fast_forward = key_fast || pad_fast;
-        let mut dst = self.picture_rect();
-        // SAFETY: the renderer and texture are alive.
-        unsafe {
-            SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
-            SDL_RenderClear(self.renderer);
-        }
+        // The camera's step since the last frame, when it is one to draw smoothly (small: not a
+        // jump to another room).
+        let origin = wide.and_then(|w| w.origin);
+        let step = match (
+            self.interpolating() && !fast_forward,
+            origin,
+            self.last_origin,
+        ) {
+            (true, Some(o), Some(p)) => {
+                let d = (o.0 - p.0, o.1 - p.1);
+                let m = self.margin() as i32;
+                (d != (0, 0) && d.0.abs() <= m && d.1.abs() <= m)
+                    .then_some((d.0 as f32, d.1 as f32))
+            }
+            _ => None,
+        };
+        self.last_origin = origin;
         if let Some(w) = wide {
-            // The wider view first; the picture's place in it is where tiles go, if drawn.
-            dst = self.draw_wide(w);
-        }
-        match tile_frame {
-            Some(f) if f.valid && self.textures.is_some() => self.draw_tiles(f, &dst),
-            _ if wide.is_some() => {}
-            // SAFETY: the renderer and texture are alive.
-            _ => unsafe {
-                SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
-            },
-        }
-        if self.touch_shown() {
-            self.draw_touch(touched);
+            self.upload_wide(w);
         }
         self.frames += 1;
-        if self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
-            self.save_shot();
+        match step {
+            Some(d) => {
+                // From where the camera was to where it is, over this frame's time, a picture
+                // each refresh (the present waits for it).
+                let start = Instant::now();
+                let period = FRAME_NANOS as f32 / 1e9;
+                let half_refresh = 0.5 / self.refresh;
+                let mut first = true;
+                loop {
+                    let t = (start.elapsed().as_secs_f32() / period).min(1.0);
+                    let offset = (-(1.0 - t) * d.0, -(1.0 - t) * d.1);
+                    self.render(tile_frame, wide, offset, touched, first);
+                    first = false;
+                    if start.elapsed().as_secs_f32() + half_refresh >= period {
+                        break;
+                    }
+                }
+                self.next = Instant::now();
+            }
+            None => {
+                self.render(tile_frame, wide, (0.0, 0.0), touched, true);
+                self.pace(fast_forward);
+            }
         }
-        // SAFETY: as above.
-        unsafe { SDL_RenderPresent(self.renderer) };
-        self.pace(fast_forward);
         let mut buttons =
             keys | pad | touched | crate::null::scripted_buttons(&self.script, self.frames);
         // Opposite directions cancel, as the cartridge never sees both on real hardware.

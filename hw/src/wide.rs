@@ -25,6 +25,9 @@ pub struct Wide {
     pub inner_x: usize,
     pub inner_y: usize,
     pub pixels: Vec<u32>,
+    /// The world pixel at the screen's top left, when the game said where the screen is (for
+    /// interpolating the camera's motion between frames).
+    pub origin: Option<(i32, i32)>,
 }
 
 impl Wide {
@@ -38,6 +41,7 @@ impl Wide {
             inner_x: (width - SCREEN_W) / 2,
             inner_y: (height - SCREEN_H) / 2,
             pixels: vec![0; width * height],
+            origin: None,
         }
     }
 
@@ -81,6 +85,7 @@ impl Ppu {
         cell: Cell<'_>,
         border: u32,
     ) {
+        view.origin = origin;
         let (bg_rgb, obj_rgb) = self.colors_now();
         let signed = self.lcdc & 0x10 == 0;
         // Per pixel outside the screen: the BG colour index and whether the BG takes priority.

@@ -49,6 +49,9 @@ pub struct Settings {
     pub view: String,
     /// 100, 75 or 50: the view's scale against the original's; less shows more around it.
     pub zoom: u32,
+    /// On displays faster than 60 Hz (with vsync), pictures between two frames: the camera's
+    /// motion through a level drawn smoothly, one frame behind.
+    pub interpolate: bool,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -82,6 +85,7 @@ impl Default for Settings {
             dump_tiles: false,
             view: "original".into(),
             zoom: 100,
+            interpolate: false,
             keys: [
                 "Up",
                 "Down",
@@ -130,6 +134,9 @@ dump_tiles = {dump_tiles}
 view = {view}
 # 100; 75; 50: the view's scale, less shows more around the picture in every direction.
 zoom = {zoom}
+# On a display faster than 60 Hz (vsync on): the scrolling through levels drawn smoothly between
+# the game's frames, one frame later; the game itself runs as ever.
+interpolate = {interpolate}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -218,6 +225,7 @@ impl Settings {
                         .contains(&v)
                         .then(|| v.to_string()),
                 ),
+                "interpolate" => set(&mut s.interpolate, flag(v)),
                 "zoom" => set(
                     &mut s.zoom,
                     v.parse().ok().filter(|z| [100, 75, 50].contains(z)),
@@ -248,6 +256,7 @@ impl Settings {
             .replace("{dump_tiles}", b(self.dump_tiles))
             .replace("{view}", &self.view)
             .replace("{zoom}", &self.zoom.to_string())
+            .replace("{interpolate}", b(self.interpolate))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{volume}", &self.volume.to_string())
             .replace(
