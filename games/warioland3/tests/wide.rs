@@ -322,3 +322,64 @@ fn research_camera_range() {
         eprintln!("{f} {o:?}");
     }
 }
+
+/// Research for the glyph table (docs/PLAN.md M6b): VRAM's tiles at frame `RC_FONT_FRAME` of a run
+/// (`RC_INPUT=@file`) as a sheet, 16 a row, both banks (`RC_FONT_OUT=dir`: sheet.png, hashes.txt
+/// with each tile's number and shape hash). Never commit the sheet: it is the game's picture.
+#[test]
+#[ignore]
+fn research_font_sheet() {
+    let Ok(out) = std::env::var("RC_FONT_OUT") else {
+        return;
+    };
+    let rom = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    ))
+    .unwrap();
+    let frame: u64 = std::env::var("RC_FONT_FRAME")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(11700);
+    let mut m = Machine::new(
+        &rom,
+        0x8000,
+        Box::new(rc_platform::null::Null::default()),
+        Box::new(NoBattery),
+    );
+    m.run_interpreted_for(frame);
+    let vram = m.bus.vram_banks();
+    let tiles = 2 * 384;
+    let (cols, scale) = (16, 2);
+    let rows = tiles / cols;
+    let (w, h) = (cols * 9 * scale, rows * 9 * scale);
+    let mut px = vec![[40u8, 0, 40, 255]; w * h];
+    let mut hashes = String::new();
+    for t in 0..tiles {
+        let base = (t / 384) * 0x2000 + (t % 384) * 16;
+        let data: [u8; 16] = vram[base..base + 16].try_into().unwrap();
+        let key = rc_runtime::hw::tiles::TileKey {
+            data,
+            colors: [0xffffff, 0xaaaaaa, 0x555555, 0],
+            transparent: false,
+        };
+        hashes += &format!("{t:3} {}\n", key.shape_hash());
+        let (cx, cy) = ((t % cols) * 9 * scale, (t / cols) * 9 * scale);
+        for y in 0..8 {
+            for x in 0..8 {
+                let c = key.rgba()[y * 8 + x];
+                for dy in 0..scale {
+                    for dx in 0..scale {
+                        px[(cy + y * scale + dy) * w + cx + x * scale + dx] = c;
+                    }
+                }
+            }
+        }
+    }
+    std::fs::write(
+        format!("{out}/sheet.png"),
+        rc_platform::png::encode_rgba(w, h, &px),
+    )
+    .unwrap();
+    std::fs::write(format!("{out}/hashes.txt"), hashes).unwrap();
+}
