@@ -60,6 +60,23 @@ pub fn pack(tile: u16, tx: u8, ty: u8) -> u32 {
     u32::from(tile) | (u32::from(tx) << 16) | (u32::from(ty) << 20)
 }
 
+/// An object's pixel's source as [`pack`], with the object's OAM index (0..40) in the top byte
+/// (plus one; [`unpack`] does not see it), so a host can move each object on its own.
+pub fn pack_object(tile: u16, tx: u8, ty: u8, slot: usize) -> u32 {
+    pack(tile, tx, ty) | ((slot as u32 + 1) << 24)
+}
+
+/// The OAM index [`pack_object`] put in, if any.
+pub fn object_slot(v: u32) -> Option<usize> {
+    if v == NONE {
+        return None;
+    }
+    match v >> 24 {
+        0 => None,
+        s => Some(s as usize - 1),
+    }
+}
+
 pub fn unpack(v: u32) -> (u16, u8, u8) {
     (v as u16, ((v >> 16) & 7) as u8, ((v >> 20) & 7) as u8)
 }
@@ -130,5 +147,19 @@ impl TileFrame {
         let (t, tx, ty) = unpack(v);
         let k = &self.tiles[usize::from(t)];
         Some(k.colors[usize::from(k.index(usize::from(tx), usize::from(ty)))])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_object_pixel_keeps_its_slot_apart_from_its_source() {
+        let v = pack_object(300, 5, 6, 39);
+        assert_eq!(unpack(v), (300, 5, 6));
+        assert_eq!(object_slot(v), Some(39));
+        assert_eq!(object_slot(pack(300, 5, 6)), None);
+        assert_eq!(object_slot(NONE), None);
     }
 }

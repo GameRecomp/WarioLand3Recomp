@@ -70,19 +70,49 @@ impl Objects {
 
     /// The picture with object `i` moved by `offsets[i]` pixels.
     pub fn compose(&self, offsets: &[(i32, i32); 40], out: &mut [u32]) {
-        out[..SCREEN_W * SCREEN_H].copy_from_slice(&self.under.rgb[..]);
+        let mut f = [(0.0, 0.0); 40];
+        for (f, &(x, y)) in f.iter_mut().zip(offsets) {
+            *f = (x as f32, y as f32);
+        }
+        self.compose_scaled(&f, 1, out);
+    }
+
+    /// As [`Objects::compose`] at `scale` times the screen's pixels each way (`out`: 160 × 144
+    /// times `scale` squared), each object moved by an offset in fractions of a pixel (to the
+    /// nearest of the finer pixels): objects between two places, as the Game Boy's pixels cannot
+    /// show them. The background is the screen's, each pixel `scale` × `scale`; which object
+    /// covers which, and whether the background does, as at the nearest screen pixel.
+    pub fn compose_scaled(&self, offsets: &[(f32, f32); 40], scale: usize, out: &mut [u32]) {
+        let s = scale.max(1);
+        let (w, h) = (SCREEN_W * s, SCREEN_H * s);
+        for y in 0..h {
+            let src = &self.under.rgb[(y / s) * SCREEN_W..][..SCREEN_W];
+            for (x, p) in out[y * w..][..w].iter_mut().enumerate() {
+                *p = src[x / s];
+            }
+        }
         if self.lcdc & 2 == 0 {
             return;
         }
         let tall = self.lcdc & 4 != 0;
         let height = if tall { 16 } else { 8 };
-        for ly in 0..SCREEN_H as i32 {
-            // This line's objects: the first ten in OAM order whose rows cover it.
+        let sf = s as f32;
+        let mut at = [(0i32, 0i32); 40];
+        for (i, a) in at.iter_mut().enumerate() {
+            let o = &self.oam[i * 4..i * 4 + 4];
+            *a = (
+                ((f32::from(o[1]) - 8.0 + offsets[i].0) * sf).round() as i32,
+                ((f32::from(o[0]) - 16.0 + offsets[i].1) * sf).round() as i32,
+            );
+        }
+        let span = height * s as i32;
+        let mut taken = vec![false; w];
+        for r in 0..h as i32 {
+            // This row's objects: the first ten in OAM order whose rows cover it.
             let mut picked = [0usize; 10];
             let mut n = 0;
-            for i in 0..40 {
-                let y = i32::from(self.oam[i * 4]) - 16 + offsets[i].1;
-                if ly >= y && ly < y + height {
+            for (i, &(_, y)) in at.iter().enumerate() {
+                if r >= y && r < y + span {
                     picked[n] = i;
                     n += 1;
                     if n == 10 {
@@ -94,13 +124,12 @@ impl Objects {
             if self.opri & 1 != 0 {
                 picked.sort_by_key(|&i| (self.oam[i * 4 + 1], i));
             }
-            let mut taken = [false; SCREEN_W];
+            taken.fill(false);
             for &i in picked.iter() {
                 let o = &self.oam[i * 4..i * 4 + 4];
-                let y = i32::from(o[0]) - 16 + offsets[i].1;
-                let x = i32::from(o[1]) - 8 + offsets[i].0;
+                let (x, y) = at[i];
                 let (mut tile, attr) = (o[2], o[3]);
-                let mut row = ly - y;
+                let mut row = (r - y) / s as i32;
                 if attr & 0x40 != 0 {
                     row = height - 1 - row;
                 }
@@ -110,11 +139,12 @@ impl Objects {
                 let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
                 let addr = bank + usize::from(tile) * 16 + row as usize * 2;
                 let (lo, hi) = (self.vram[addr], self.vram[addr + 1]);
-                for px in 0..8 {
-                    let sx = x + px;
-                    if !(0..SCREEN_W as i32).contains(&sx) {
+                for c in 0..8 * s as i32 {
+                    let sx = x + c;
+                    if !(0..w as i32).contains(&sx) {
                         continue;
                     }
+                    let px = c / s as i32;
                     let bit = if attr & 0x20 != 0 { px } else { 7 - px };
                     let color = ((lo >> bit) & 1) | (((hi >> bit) & 1) << 1);
                     let sx = sx as usize;
@@ -122,13 +152,13 @@ impl Objects {
                         continue;
                     }
                     taken[sx] = true;
-                    let at = ly as usize * SCREEN_W + sx;
-                    let cover = self.under.cover[at];
+                    let cover = self.under.cover[(r as usize / s) * SCREEN_W + sx / s];
                     let bg_wins = self.lcdc & 1 != 0
                         && cover & 1 != 0
                         && (cover & 2 != 0 || attr & 0x80 != 0);
                     if !bg_wins {
-                        out[at] = self.obj_rgb[usize::from(attr & 7) * 4 + usize::from(color)];
+                        out[r as usize * w + sx] =
+                            self.obj_rgb[usize::from(attr & 7) * 4 + usize::from(color)];
                     }
                 }
             }
@@ -137,13 +167,15 @@ impl Objects {
 }
 
 /// Each object's step from the frame before to this one, where it is one to draw smoothly: the
-/// same tile and attributes, on the screen in both, moved and by at most `margin` each way.
+/// same attributes (palette, flips, bank; the tile may change, as a walk's frames do: held to
+/// the same tile, a fifth of the moves in the first levels lost their step and jerked), on the
+/// screen in both, moved and by at most `margin` each way.
 pub fn object_steps(last: &[u8; 160], now: &[u8; 160], margin: i32) -> [(i32, i32); 40] {
     let mut out = [(0, 0); 40];
     for (i, o) in out.iter_mut().enumerate() {
         let (a, b) = (&last[i * 4..i * 4 + 4], &now[i * 4..i * 4 + 4]);
         let shown = |o: &[u8]| (1..160).contains(&o[0]) && (1..168).contains(&o[1]);
-        if a[2..] != b[2..] || !shown(a) || !shown(b) {
+        if a[3] != b[3] || !shown(a) || !shown(b) {
             continue;
         }
         let d = (
@@ -157,6 +189,20 @@ pub fn object_steps(last: &[u8; 160], now: &[u8; 160], margin: i32) -> [(i32, i3
     out
 }
 
+/// Each object's step relative to the view, for moving it between frames over a view that the
+/// camera's `camera` step moves itself: its step on the screen plus the camera's. An object that
+/// stands in the world then stays with the view (step 0), one the camera follows moves against
+/// it; one without a step of its own (new, or another tile) stays where the screen shows it.
+pub fn view_steps(
+    last: &[u8; 160],
+    now: &[u8; 160],
+    camera: Option<(i32, i32)>,
+    margin: i32,
+) -> [(i32, i32); 40] {
+    let c = camera.unwrap_or((0, 0));
+    object_steps(last, now, margin).map(|d| (d.0 + c.0, d.1 + c.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,11 +211,14 @@ mod tests {
     fn steps_only_for_the_same_object_nearby() {
         let mut a = [0u8; 160];
         let mut b = [0u8; 160];
-        // Slot 0 moves by (2, -1); slot 1 changes its tile; slot 2 jumps; slot 3 is parked.
+        // Slot 0 moves by (2, -1); slot 1 changes its palette; slot 2 jumps; slot 3 is parked;
+        // slot 4 walks on with its next frame's tile.
         a[0..4].copy_from_slice(&[50, 60, 4, 0]);
         b[0..4].copy_from_slice(&[49, 62, 4, 0]);
         a[4..8].copy_from_slice(&[50, 60, 4, 0]);
-        b[4..8].copy_from_slice(&[50, 61, 6, 0]);
+        b[4..8].copy_from_slice(&[50, 61, 4, 1]);
+        a[16..20].copy_from_slice(&[50, 60, 4, 0]);
+        b[16..20].copy_from_slice(&[50, 61, 6, 0]);
         a[8..12].copy_from_slice(&[50, 60, 4, 0]);
         b[8..12].copy_from_slice(&[50, 100, 4, 0]);
         b[12..16].copy_from_slice(&[0, 10, 4, 0]);
@@ -178,6 +227,7 @@ mod tests {
         assert_eq!(s[1], (0, 0));
         assert_eq!(s[2], (0, 0));
         assert_eq!(s[3], (0, 0));
+        assert_eq!(s[4], (1, 0));
     }
 
     #[test]
@@ -202,5 +252,41 @@ mod tests {
         o.compose(&off, &mut out);
         assert_eq!(out[12 * SCREEN_W + 17], ink);
         assert_eq!(out[10 * SCREEN_W + 20], 0, "moved away");
+    }
+
+    #[test]
+    fn objects_between_pixels_on_a_finer_grid() {
+        let mut ppu = Ppu::default();
+        ppu.lcdc = 0x83;
+        let mut vram = [0u8; 0x4000];
+        vram[16..32].fill(0xff);
+        ppu.oam[0..4].copy_from_slice(&[16 + 10, 8 + 20, 1, 0]);
+        let mut under = Under::default();
+        under.cover[10 * SCREEN_W + 25] = 3;
+        ppu.under = Some(Box::new(under));
+        let o = Objects::capture(&ppu, &vram).unwrap();
+        let ink = ppu.colors_now().1[3];
+        let w = SCREEN_W * 4;
+        let mut out = vec![0u32; w * SCREEN_H * 4];
+        // Unmoved: the screen's picture, each pixel 4 × 4.
+        o.compose_scaled(&[(0.0, 0.0); 40], 4, &mut out);
+        let mut plain = vec![0u32; SCREEN_W * SCREEN_H];
+        o.compose(&[(0, 0); 40], &mut plain);
+        for y in 0..SCREEN_H * 4 {
+            for x in 0..w {
+                assert_eq!(
+                    out[y * w + x],
+                    plain[(y / 4) * SCREEN_W + x / 4],
+                    "({x}, {y})"
+                );
+            }
+        }
+        // Half a pixel to the right: its left edge two fine pixels on, still behind the BG at 25.
+        let mut off = [(0.0, 0.0); 40];
+        off[0] = (0.5, 0.0);
+        o.compose_scaled(&off, 4, &mut out);
+        assert_eq!(out[40 * w + 81], 0);
+        assert_eq!(out[40 * w + 82], ink);
+        assert_eq!(out[40 * w + 4 * 25 + 1], 0, "behind the background");
     }
 }

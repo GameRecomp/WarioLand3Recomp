@@ -603,7 +603,7 @@ impl Ppu {
                 self.obj_any = true;
                 if let Some(id) = src_id {
                     let texel_x = if attr & 0x20 != 0 { 7 - px } else { px };
-                    self.obj_src[sx] = tiles::pack(id, texel_x as u8, (row % 8) as u8);
+                    self.obj_src[sx] = tiles::pack_object(id, texel_x as u8, (row % 8) as u8, i);
                 }
                 self.obj_color[sx] = color;
                 self.obj_line_pal[sx] = attr & 7;
