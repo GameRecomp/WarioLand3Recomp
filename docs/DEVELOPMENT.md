@@ -223,7 +223,8 @@ than 60 Hz with vsync: the scrolling drawn smoothly between frames, one frame la
 is in the middle; around it a level is drawn from its map, other screens get bars. With `tiles = smooth` or a pack
 the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
-whole. Interpolation needs the window and a fast display; it has not been tried on one yet.
+whole. With a wider view `wide_objects` (on) makes enemies and items as far beyond the screen as the
+view reaches (`RC_WIDE_OBJECTS=1` headless), where the game makes them 24 pixels beyond it. Interpolation needs the window and a fast display; it has not been tried on one yet.
 
 ## Saves
 

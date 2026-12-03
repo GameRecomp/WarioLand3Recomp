@@ -60,8 +60,8 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      band instead of 0x60; bit 5: the left 0x20; bit 6: the top 0x20; bit 7: the bottom 0x48 instead of
      0x68). The first level's first room: x 0–320, y 512–616.
    - **Objects and the camera** (2026-12-03): a routine in bank 0x18, called for every object, tests it
-     against two windows around the screen: 24 pixels beyond each edge (shown) and 92 (kept; farther
-     away it is removed). Widening the first for a wider view would not show the objects: OAM's x is 8
+     against two windows around the screen: 24 pixels beyond each edge (shown) and one where it is
+     kept (111 pixels left, right and below, 92 above; farther away it is removed). Widening the first for a wider view would not show the objects: OAM's x is 8
      bits (an object 40 pixels left of the screen reads like one 40 pixels right of it), and the view
      leaves out objects wholly off screen because games park unused ones there. It would take drawing
      them from the game's object table instead (decision log).
@@ -76,10 +76,19 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      copies a frame into the OAM buffer at 0xCC00, for the slots with bits 0 and 1 and not 4, those
      with bit 7 first. The picture shows the table as it was a frame before (OAM is copied from the
      buffer in the next VBlank). Objects beyond the window still run and animate.
-   - **Objects appear** about 24 pixels beyond the screen's edge, as the BG ring is filled (the
-     column streaming in bank 2 calls the spawning in bank 8), and are removed 92 pixels beyond it.
-     So a wider view shows the objects behind the camera up to 92 pixels, but those ahead only from
-     24 pixels on; spawning earlier would change the game (decision log).
+   - **Objects are made from the level's map** (2026-12-03): a block byte with bit 7 holds an object
+     not made yet; its kind (1–15) is a nibble at 0xB0 + x / 2 of the same 256-byte map row (high
+     nibble for even x; so levels are at most 160 blocks wide), and the room's kinds are a table of
+     pointers at bank 1's 0xD120 (loaded per room, bank 0x19 0x4000) to eight bytes each in bank 0x19.
+     As the BG ring takes in a column (or a row), bank 3 (0x5132, 0x519E) looks at its 12 (13)
+     blocks and calls bank 0x19's 0x40E5 for the marked ones: a free slot gets the block's address
+     (bytes 1–2: x, then 0xA0 + row), the world position (the block's bottom middle: x = 16 bx + 8,
+     y = 16 by + 16), the kind's bytes (7–9, the frame table 0x10–0x11, the code 0x1E–0x1F, the
+     flags: the kind's last byte with bits 0 and 4), 0x7F at 0x14, 0x21 at 0x1A, 0x82 at 0x1C; bit 7
+     of the block is cleared. When the game removes an object it sets bit 7 again, so it is made
+     anew the next time its column comes into reach. Nothing is made while 0xCED4 is set. So
+     objects appear about 24 pixels beyond the screen; a wider view saw those ahead only from there
+     (the `wide_objects` setting makes them as far as the view reaches, decision log).
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).

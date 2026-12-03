@@ -337,9 +337,13 @@ of a wider one; the game's state is never changed for the view, except by the op
       all 25 levels every sprite of an object the game draws is in OAM where it is computed
       (`tests/levels.rs`, about 560 000 sprites). Objects behind the camera now show up to 92 pixels,
       alive; those ahead from 24 pixels beyond the screen, where the game makes them
-- [ ] Optional, a gameplay change (as sml2-rs): objects made earlier, so that enemies ahead show in all
-      of a wider view. They are made as the BG ring is filled (docs/RESEARCH.md), 24 pixels ahead; put
-      off (decision log)
+- [x] Optional, a gameplay change (as sml2-rs), setting `wide_objects` (on with a wider view): objects
+      made as far beyond the screen as the view reaches (at most 95 pixels to the sides and below, 76
+      above, inside the game's window where it keeps them), as the game makes them (docs/RESEARCH.md),
+      by the game module between frames while the game waits (`Surroundings::objects_for_view`); a block
+      only as it comes into reach, as the game's columns; two slots left to the game. A slot made so is
+      the slot the game makes, byte for byte; all 25 levels walked with it (`RC_WIDE_OBJECTS=1
+      tests/levels.rs`: 1 to 44 objects made early a level, the game's objects still where OAM has them)
 - [x] Setting `interpolate`; the camera's motion interpolated: with vsync and a display above 70 Hz the
       view carries an 8-pixel margin and the world position, and a small step of the camera is drawn over
       the frame's time, a picture each refresh, one frame behind (screens without a map, jumps and fast
@@ -547,6 +551,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
+| 2026-12-03 | **Objects made for the wider view** (the maintainer's request): with a wider view the game module makes the level's objects as far beyond the screen as the view reaches, as the game's own routine does (same slot bytes), between frames while the game waits in HALT; only blocks that come into reach (so a defeated enemy returns as in the original, once its place was out of reach), inside the room and the game's keeping window, two slots left free. A change to the game, so a setting (`wide_objects`), on with a wider view since a wider view is chosen for it; off gives the original's timing. |
 | 2026-12-03 | **Objects beyond the screen from the game's object table**: the view draws every object the game keeps from its slot (place, frame, frame table in the ROM), not from OAM, whose 8 bits cannot place them; a view change only, held to OAM in every level. Making objects earlier, for the part ahead, would change the game and waits (they are made with the BG ring's columns). |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
