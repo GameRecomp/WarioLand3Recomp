@@ -16,6 +16,10 @@ path = "src/lib.rs"
 name = "wl3save"
 path = "src/main.rs"
 
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
 [dev-dependencies]
 rc-runtime.workspace = true
 rc-platform.workspace = true

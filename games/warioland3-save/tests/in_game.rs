@@ -11,7 +11,7 @@ use rc_platform::{button, Host, Input, Picture};
 use rc_runtime::{Battery, Machine};
 use std::cell::RefCell;
 use std::rc::Rc;
-use wl3save::{Chests, Save};
+use wl3save::{json, Chests, Save};
 
 const ROM: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -165,6 +165,31 @@ fn an_edited_save_loads_with_its_values() {
         .unwrap_or_default();
     let (m, after) = load(save.bytes.clone(), shots);
     let (_, plain) = load(fresh.bytes.clone(), Vec::new());
+    // The same save through the JSON file the shell keeps: the game cannot tell them apart.
+    let text = json::to_json(&save, &json::Extra::default());
+    if let Ok(d) = std::env::var("RC_SAVE_SHOTS") {
+        let _ = std::fs::write(format!("{d}/save.json"), &text);
+    }
+    let (via, _) = json::from_json(&text).unwrap();
+    let (m_json, after_json) = load(via.bytes, Vec::new());
+    assert!(
+        m_json.bus.wram_banks() == m.bus.wram_banks(),
+        "the game's memory, loaded from JSON"
+    );
+    assert_eq!(
+        json::File::from_save(&after_json),
+        json::File::from_save(&after),
+        "the game's next save"
+    );
+    // Its own saves too, before and after continuing (copies A and B cleared).
+    for (name, s) in [("saved", &fresh), ("continued", &after)] {
+        let f = json::File::from_save(s);
+        assert_eq!(json::File::from_save(&f.to_save().unwrap()), f);
+        eprintln!("{name}: other {:?}", f.other);
+        for (k, v) in [("progress", &f.progress), ("game", &f.game)] {
+            eprintln!("{name}: {k} raw {:?}", v.as_ref().map(|r| &r.raw));
+        }
+    }
     // The game kept every record it keeps with an unedited save (a wrong sum would have
     // cleared it). Continuing clears the magic of game copies A and B by itself.
     let state = |s: &Save| -> Vec<(bool, bool)> {

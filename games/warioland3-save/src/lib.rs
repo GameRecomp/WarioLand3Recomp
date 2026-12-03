@@ -15,6 +15,8 @@
 //! record whose sum does not match it. An edit here goes into every copy that holds the byte and
 //! all the sums are made again, so the game takes the file as its own.
 
+pub mod json;
+
 use std::fmt;
 use std::ops::Range;
 

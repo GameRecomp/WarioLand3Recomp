@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: MIT
-//! `wl3save`: shows and edits a Wario Land 3 save (the 32 KiB battery RAM the shell keeps as
-//! `WarioLand3.sav`, or an emulator's `.sav`). See `wl3save help`.
+//! `wl3save`: shows and edits a Wario Land 3 save: the JSON the shell keeps
+//! (`WarioLand3.json`) or the 32 KiB battery RAM (an emulator's `.sav`). See `wl3save help`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use wl3save::json::{self, mems};
 use wl3save::{describe, Chests, Error, Kind, Mem, Save, COLOURS, LEVELS, TREASURES};
 
 const HELP: &str = "\
-wl3save: a save editor for Wario Land 3 (32 KiB battery RAM)
+wl3save: a save editor for Wario Land 3 (the shell's JSON or 32 KiB battery RAM)
 
   wl3save show SAVE [--rom ROM]           everything in it
   wl3save set SAVE KEY=VALUE... (-o OUT | --in-place) [--rom ROM]
@@ -15,6 +16,7 @@ wl3save: a save editor for Wario Land 3 (32 KiB battery RAM)
   wl3save sync SAVE (-o OUT | --in-place) the first valid copy over the others
   wl3save dump SAVE [progress|game]       every byte of a record, with what it holds
   wl3save diff A B                        the bytes two saves differ in
+  wl3save convert SAVE OUT                as JSON (OUT ending in .json) or battery RAM
 
 KEY=VALUE (every copy that holds the byte is changed and the sums are made again):
   coins=N               0-999
@@ -33,7 +35,8 @@ KEY=VALUE (every copy that holds the byte is changed and the sums are made again
   ADDR=VALUE            any byte by the game's address: ca3b=0x01, 2:d00f=3, 1:d010=0
   sram.OFFSET=VALUE     any byte of the file (sram.0x7a0=0)
 
---in-place keeps the old file as SAVE.bak.
+SAVE is either format. OUT is JSON when it ends in .json, else battery RAM; --in-place keeps the
+format and the old file as SAVE.bak. A JSON save's \"extra\" goes along to a JSON OUT.
 ";
 
 fn main() -> ExitCode {
@@ -73,9 +76,18 @@ fn opts(args: &[String]) -> Result<Opts, String> {
     Ok(o)
 }
 
-fn load(path: &str) -> Result<Save, String> {
+fn read(path: &str) -> Result<(Save, Option<json::Extra>), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-    Save::new(bytes).map_err(|e| format!("{path}: {e}"))
+    if json::is_json(&bytes) {
+        let text = String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
+        let (s, extra) = json::from_json(&text).map_err(|e| format!("{path}: {e}"))?;
+        return Ok((s, Some(extra)));
+    }
+    Ok((Save::new(bytes).map_err(|e| format!("{path}: {e}"))?, None))
+}
+
+fn load(path: &str) -> Result<Save, String> {
+    Ok(read(path)?.0)
 }
 
 fn chests(rom: &Option<PathBuf>) -> Result<Option<Chests>, String> {
@@ -96,7 +108,19 @@ fn store(save: &Save, src: &str, o: &Opts) -> Result<(), String> {
         }
         (None, false) => return Err("say where to write: -o OUT or --in-place".into()),
     };
-    std::fs::write(&dst, &save.bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let as_json = match (&o.out, o.in_place) {
+        (Some(p), _) => p
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json")),
+        _ => read(src)?.1.is_some(),
+    };
+    let data = if as_json {
+        let extra = read(src).ok().and_then(|(_, e)| e).unwrap_or_default();
+        json::to_json(save, &extra).into_bytes()
+    } else {
+        save.bytes.clone()
+    };
+    std::fs::write(&dst, data).map_err(|e| format!("{}: {e}", dst.display()))?;
     eprintln!("wl3save: wrote {}", dst.display());
     Ok(())
 }
@@ -155,6 +179,18 @@ fn run(args: &[String]) -> Result<(), String> {
             };
             print!("{}", diff(&load(a)?, &load(b)?));
             Ok(())
+        }
+        "convert" => {
+            let [f, out] = &o.files[..] else {
+                return Err("convert takes SAVE OUT".into());
+            };
+            let to = Opts {
+                files: Vec::new(),
+                rom: None,
+                out: Some(out.into()),
+                in_place: false,
+            };
+            store(&load(f)?, f, &to)
         }
         "help" | "--help" | "-h" => {
             print!("{HELP}");
@@ -417,19 +453,6 @@ fn show(s: &Save, chests: Option<&Chests>) -> String {
         }
     }
     o
-}
-
-fn mems(kind: Kind) -> Vec<Mem> {
-    let ca = match kind {
-        Kind::Progress => 0x5b,
-        Kind::Game => 0xca,
-    };
-    let mut v: Vec<Mem> = (0..ca).map(Mem::Ca).collect();
-    v.extend((0..0x11).map(Mem::Bank2));
-    if kind == Kind::Game {
-        v.extend((0..0x14a).map(Mem::Bank1));
-    }
-    v
 }
 
 fn dump(s: &Save, kind: Kind) -> String {

@@ -1017,6 +1017,8 @@ version = "0.1.0"
 dependencies = [
  "rc-platform",
  "rc-runtime",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1082,6 +1084,7 @@ dependencies = [
  "rc-gb",
  "rc-platform",
  "rc-runtime",
+ "warioland3-save",
 ]
 
 [[package]]
