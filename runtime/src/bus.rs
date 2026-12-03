@@ -176,6 +176,18 @@ impl Bus {
         unsafe { &*(self.ptr(self.vram_off) as *const Vram) }
     }
 
+    /// Both VRAM banks (0x8000.. of bank 0, then of bank 1), for tools and research.
+    pub fn vram_banks(&self) -> &Vram {
+        self.vram()
+    }
+
+    /// All eight WRAM banks of 4 KiB (bank 0 is 0xC000.., bank n of 0xD000.. at n × 4 KiB), for
+    /// tools and research.
+    pub fn wram_banks(&self) -> &[u8] {
+        // SAFETY: WRAM is 0x8000 bytes inside the allocation.
+        unsafe { std::slice::from_raw_parts(self.ptr(self.wram_off), 0x8000) }
+    }
+
     /// The battery-backed cartridge RAM.
     pub fn sram(&self) -> &[u8] {
         // SAFETY: as `vram`.

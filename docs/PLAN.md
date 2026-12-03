@@ -259,11 +259,11 @@ the output scale and the interpolation are separate settings; everything is off 
 the picture is the original's, pixel for pixel. The original 160 × 144 picture stays as it is in the middle
 of a wider one; the game's state is never changed for the view, except by the opt-in below.
 
-- [ ] Research **(open, docs/RESEARCH.md)**: where the game keeps the level's tile map (WRAM, decompressed
-      per level?) and its scroll position; which columns and rows it has written to the 32 × 32 BG map
-      beyond the screen; how it decides which objects are active and drawn (the window around the camera);
-      the HUD (window layer) and its place on screen; screens that are not scrolling levels (map, menus,
-      cutscenes, the temple)
+- [x] Research, first level (docs/RESEARCH.md): the BG map a ring filled 2–3 columns ahead; the whole
+      level's block map in cartridge RAM (256 blocks a row from SRAM 0x2000); block to tiles and attributes
+      in WRAM (0xC600, bank 3's 0xD300); the world position from SCX/SCY and the block map; no HUD
+- [ ] Research still open: other levels and screens (map, temple, bonus games), the objects' table and
+      activation window, changes to the block map while playing
 - [ ] A wider PPU view in `rc-hw` (behind a flag, so the plain picture and the tests stay as they are): BG
       and window drawn for `x` beyond 0..160 (and `y` beyond 0..144 for zoom-out), from the BG map as far as
       the game has filled it, the objects at their real positions outside the screen; the tile layer

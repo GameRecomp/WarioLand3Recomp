@@ -34,10 +34,23 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 5. **Other dumps (open).** Do re-releases carry the same ROM?
 6. **Save states (open).** Is there a point each frame where the host stack is empty (the dispatcher's loop),
    so that the whole state lies in `Cpu`, guest memory and the hardware?
-7. **Wider views (open, docs/PLAN.md M6c).** Where the game keeps the level's tile map (and its metatile
-   tables), how many columns and rows of the 32 × 32 BG map it has filled around the screen at any time,
-   how it decides which objects are active and drawn (the window around the camera), and how the HUD is
-   placed (window layer or objects).
+7. **Wider views (docs/PLAN.md M6c).** Found in the first level (2026-12-03, by matching the screen's tiles
+   against memory; no code read):
+   - The **BG map is a ring** the game fills just ahead of the camera: two or three tile columns past the
+     screen's edge in the direction of scrolling, so the other columns of the 32 still hold what lay
+     behind (about nine). Enough for a little on one side, not for 16:9 (six columns each side).
+   - The **level's block map** is in cartridge RAM: one byte per 16 × 16 block, 256 blocks a row, the rows
+     from SRAM 0x2000 (banks 1–3) on, so up to 4096 × 1536 pixels; the whole level, not a window of it.
+   - **Block to tiles**: four tile numbers per block at WRAM 0xC600 (bank 0, 256 × 4 bytes), the four CGB
+     attributes at 0xD300 of WRAM bank 3; the ROM holds the tile sets' copies the game loads there. The
+     tiles themselves are all in VRAM while the level runs.
+   - The **camera** is not kept as a plain 16-bit pixel position (no such value moved with it); the world
+     position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
+     one whose blocks give the tiles on screen.
+   - Levels have no HUD on screen (the window is off, WY = 144).
+   - **(open)**: whether every level and room uses this layout (other widths, the map screen, the
+     temple, bonus games); how the game decides which objects live and are drawn (their table and the
+     window around the camera); what changes the block map while playing (broken blocks).
 
 ## The game on the interpreter
 
