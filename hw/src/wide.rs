@@ -33,6 +33,93 @@ pub struct Sprite {
 
 /// The wider picture: `width × height` pixels (`0x00RRGGBB`), the screen at
 /// (`inner_x`, `inner_y`).
+/// An object followed beside the screen: OAM's x last frame (8 bits, as the hardware has it),
+/// where the view put it (screen x, any size: beside the screen OAM's x cannot say on which side
+/// an object is), how fast it moved (pixels a frame, averaged) and for how many frames it has not.
+#[derive(Debug, Clone, Copy)]
+struct Track {
+    raw: i32,
+    x: f32,
+    tile: u8,
+    speed: f32,
+    still: u8,
+}
+
+/// Frames an object that moved may stand beside the screen before the view takes it for left
+/// there by the game (which stops moving what it cannot show) and lets it drift on.
+const STILL_FRAMES: u8 = 4;
+
+/// Where an object is in the view (screen x), OAM's x (`raw`, the screen x it gives the hardware,
+/// -8..248) followed from the last frame:
+///
+/// - on the screen, the hardware's place;
+/// - beside it, the last place moved on by the step OAM's x took, so an object leaving the screen
+///   leaves and does not wrap to the other side; on the other side of OAM's 256 only once it is
+///   out of the view where it is and that side's place is in it and coming nearer (a cloud gone
+///   out to the right comes in from the left);
+/// - standing beside the screen after moving: drifting on at its speed (the game stops moving
+///   what it cannot show; the title's clouds would stand at its edge);
+/// - first seen beside the screen: where the hardware has it (the plane waiting to the right).
+///
+/// `view`: the screen x the view shows, `left..right`.
+fn follow(last: Option<Track>, raw: i32, tile: u8, view: (i32, i32)) -> Track {
+    let fresh = Track {
+        raw,
+        x: raw as f32,
+        tile,
+        speed: 0.0,
+        still: 0,
+    };
+    let Some(t) = last.filter(|t| t.tile == tile) else {
+        return fresh;
+    };
+    // The step, the shorter way round OAM's 256; a jump is a new object.
+    let step = (raw - t.raw + 128).rem_euclid(256) - 128;
+    if step.abs() > 16 {
+        return fresh;
+    }
+    let still = if step == 0 {
+        t.still.saturating_add(1)
+    } else {
+        0
+    };
+    // The speed from the moves only: a step over the frames since the last one (a pixel every
+    // other frame is half a pixel a frame).
+    let speed = if step == 0 {
+        t.speed
+    } else {
+        0.7 * t.speed + 0.3 * step as f32 / f32::from(t.still + 1)
+    };
+    let track = |x: f32| Track {
+        raw,
+        x,
+        tile,
+        speed,
+        still,
+    };
+    if raw < SCREEN_W as i32 && raw + 8 > 0 {
+        return track(raw as f32);
+    }
+    let moved = if still > STILL_FRAMES && speed.abs() >= 0.2 {
+        speed
+    } else {
+        step as f32
+    };
+    let x = t.x + moved;
+    let shown = |x: f32| x + 8.0 > view.0 as f32 && x < view.1 as f32;
+    let other = if x >= SCREEN_W as f32 {
+        x - 256.0
+    } else {
+        x + 256.0
+    };
+    let nearing = (other < 0.0 && moved > 0.0) || (other >= SCREEN_W as f32 && moved < 0.0);
+    if !shown(x) && shown(other) && nearing && still == 0 {
+        track(other)
+    } else {
+        track(x)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Wide {
     pub width: usize,
@@ -48,6 +135,8 @@ pub struct Wide {
     /// beyond the screen from the game's table, OAM's x there being the game's 8 bits, which
     /// cannot tell left of the screen from right).
     pub objects_beside: bool,
+    /// With `objects_beside`: each OAM slot's object as it was followed last frame.
+    track: [Option<Track>; 40],
     /// The view's tile layer, when the PPU records the screen's: that one in the middle, the
     /// world's cells and the objects past the edge around it (so smoothing and packs reach the
     /// surroundings).
@@ -70,6 +159,7 @@ impl Wide {
             pixels: vec![0; width * height],
             origin: None,
             objects_beside: false,
+            track: [None; 40],
             tiles: None,
             objects: None,
         }
@@ -253,6 +343,13 @@ impl Ppu {
         }
         let height = if self.lcdc & 4 != 0 { 16 } else { 8 };
         let objects_beside = view.objects_beside;
+        let last_tracks = std::mem::replace(&mut view.track, [None; 40]);
+        let mut track = [None; 40];
+        let mut claimed = [false; 40];
+        let shown_x = (
+            -(view.inner_x as i32),
+            view.width as i32 - view.inner_x as i32,
+        );
         let mut draw = |sx: i32, sy: i32, tile: u8, attr: u8| {
             let tile = if height == 16 { tile & 0xfe } else { tile };
             for r in 0..height {
@@ -304,18 +401,50 @@ impl Ppu {
         // where they park too.
         for i in (0..40).rev() {
             let o = &self.oam[i * 4..i * 4 + 4];
-            let (sy, sx) = (i32::from(o[0]) - 16, i32::from(o[1]) - 8);
+            let (sy, raw) = (i32::from(o[0]) - 16, i32::from(o[1]) - 8);
             let rows = sy < SCREEN_H as i32 && sy + height > 0;
-            let columns = sx < SCREEN_W as i32 && sx + 8 > 0;
+            let columns = raw < SCREEN_W as i32 && raw + 8 > 0;
             let past_edge =
-                sx < 0 || sx + 8 > SCREEN_W as i32 || sy < 0 || sy + height > SCREEN_H as i32;
-            let parked = o[0] == 0 || o[1] == 0;
+                raw < 0 || raw + 8 > SCREEN_W as i32 || sy < 0 || sy + height > SCREEN_H as i32;
             let across = columns && past_edge;
-            let beside = objects_beside && !columns && !parked;
-            if rows && (across || beside) {
-                draw(sx, sy, o[2], o[3]);
+            if !objects_beside || !rows || o[0] == 0 {
+                if rows && across {
+                    draw(raw, sy, o[2], o[3]);
+                }
+                continue;
+            }
+            // Followed from the last frame: its own slot's object, else the nearest left over of
+            // the same tile (games move objects between OAM's slots). A new one at OAM's x 0 is
+            // parked, or wrapped.
+            let near = |t: &Track| {
+                let d = (raw - t.raw + 128).rem_euclid(256) - 128;
+                (t.tile == o[2] && d.abs() <= 16).then_some(d.abs())
+            };
+            let pick = if !claimed[i] && last_tracks[i].as_ref().and_then(near).is_some() {
+                Some(i)
+            } else {
+                (0..40)
+                    .filter(|&j| !claimed[j])
+                    .filter_map(|j| last_tracks[j].as_ref().and_then(near).map(|d| (d, j)))
+                    .min()
+                    .map(|(_, j)| j)
+            };
+            if let Some(j) = pick {
+                claimed[j] = true;
+            }
+            let last = pick.and_then(|j| last_tracks[j]);
+            let parked = last.is_none() && o[1] == 0 && !columns;
+            if parked {
+                track[i] = None;
+                continue;
+            }
+            let t = follow(last, raw, o[2], shown_x);
+            track[i] = Some(t);
+            if across || !columns {
+                draw(t.x.round() as i32, sy, o[2], o[3]);
             }
         }
+        view.track = track;
         finish(view, layer);
     }
 }
@@ -342,6 +471,51 @@ mod tests {
                 assert_eq!(view.pixels[y * view.width + x], 0xdead, "({x}, {y})");
             }
         }
+    }
+
+    #[test]
+    fn objects_followed_beside_the_screen() {
+        let view = (-48, 208);
+        let run = |raws: &[i32], tile: u8| -> Vec<i32> {
+            let mut t: Option<Track> = None;
+            raws.iter()
+                .map(|&raw| {
+                    let n = follow(t, raw, tile, view);
+                    t = Some(n);
+                    n.x.round() as i32
+                })
+                .collect()
+        };
+        // A cloud moving right leaves to the right, out of the view, and comes back from the
+        // left as OAM's x wraps (raw -8 is OAM's 0, after its 255).
+        let raws: Vec<i32> = (150..=247).chain(-8..=4).collect();
+        let xs = run(&raws, 86);
+        assert!(
+            xs.windows(2).all(|w| w[1] == w[0] + 1 || w[1] < -40),
+            "{xs:?}"
+        );
+        assert!(xs.contains(&207), "still to the right while in the view");
+        assert!(
+            xs.iter().any(|&x| (-48..-8).contains(&x)),
+            "coming in from the left"
+        );
+        assert_eq!(
+            *xs.last().unwrap(),
+            4,
+            "on screen again: the hardware's place"
+        );
+        // A plane first seen at the right, waiting, then flying in: stays at the right.
+        let plane = [227, 227, 227, 227, 227, 227, 227, 220, 210, 190, 170];
+        assert_eq!(run(&plane, 18), plane.to_vec());
+        // A cloud the game stops just beside the screen drifts on out of the view.
+        let mut stop: Vec<i32> = (140..=176).collect();
+        stop.extend([176; 60]);
+        let xs = run(&stop, 86);
+        assert!(*xs.last().unwrap() > 208, "{:?}", &xs[xs.len() - 5..]);
+        // One moving a pixel every other frame does not count as standing.
+        let slow: Vec<i32> = (0..40).map(|i| 170 + i / 2).collect();
+        let xs = run(&slow, 92);
+        assert_eq!(*xs.last().unwrap(), 170 + 39 / 2);
     }
 
     #[test]

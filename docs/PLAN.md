@@ -345,6 +345,12 @@ of a wider one; the game's state is never changed for the view, except by the op
       the screen at its height are drawn too (the intro's plane and clouds no longer pop in at the
       picture's edge); not those at OAM's y 0 or x 0, where games park them (or x wraps). In levels the
       game module draws objects beyond the screen from the game's table (OAM's x is 8 bits there)
+- [x] Objects followed beside the screen (screens without a map): each object's place carried on by
+      the step OAM's 8-bit x took, so a cloud leaving to the right leaves (it stood at the edge) and,
+      once out of the view, comes in from the left (it popped up there); an object the game stops beside
+      the screen after moving drifts on at its speed (the title's clouds); one first seen there is
+      where the hardware has it (the plane waiting to the right). Objects are matched by tile and
+      nearness when the game moves them between OAM's slots
 - [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where
       the view has no world (room bounds, beside the window, screens without a map), in the picture
       and in the tile layer, so no textures there either
