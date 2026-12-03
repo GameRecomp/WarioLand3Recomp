@@ -150,3 +150,121 @@ fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
     assert!(s.steps > 100, "too few camera steps");
     assert!(agree > 0.95, "the view at t = 0 is not the frame before");
 }
+
+#[derive(Default)]
+struct LayerStats {
+    frames: u64,
+    /// Frames whose screen has a tile layer (not those with the screen off).
+    screen_layer: u64,
+    with_layer: u64,
+    /// The layer gives another colour than the view shows: (frame, pixels).
+    wrong: Option<(u64, usize)>,
+    /// The most textures (tile and patch, as `tiles = smooth` makes them) one frame draws, and
+    /// two frames together (what the atlas keeps).
+    most: usize,
+    most_two: usize,
+}
+
+/// The largest view the settings make (21:9 at zoom 50 %, with the margin), and its tile layer
+/// held to its pixels.
+struct LayerChecker {
+    input: rc_platform::null::Null,
+    stats: Rc<RefCell<LayerStats>>,
+    last: std::collections::HashSet<(rc_runtime::hw::tiles::TileKey, u64)>,
+}
+
+impl Host for LayerChecker {
+    fn frame(
+        &mut self,
+        picture: &Picture,
+        tiles: Option<&rc_runtime::hw::tiles::TileFrame>,
+        wide: Option<&Wide>,
+    ) -> Input {
+        use rc_platform::tiles::{compose, layer_pixels, patch, patch_hash, quads, Texture};
+        let mut s = self.stats.borrow_mut();
+        s.frames += 1;
+        if tiles.is_some_and(|t| t.valid) {
+            s.screen_layer += 1;
+        }
+        if let Some(t) = wide.and_then(|w| w.tiles.as_ref().map(|t| (w, t))) {
+            let (w, t) = t;
+            s.with_layer += 1;
+            let plain = |k: &rc_runtime::hw::tiles::TileKey| Texture {
+                size: 8,
+                pixels: k.rgba().to_vec(),
+            };
+            let composed = compose(t, &plain);
+            let mut wrong = 0;
+            for (at, &p) in w.pixels.iter().enumerate() {
+                if let Some(c) = t.color(at) {
+                    if c != p || composed[at] != p {
+                        wrong += 1;
+                    }
+                }
+            }
+            if wrong != 0 && s.wrong.is_none() {
+                s.wrong = Some((s.frames, wrong));
+            }
+            let mut made = std::collections::HashSet::new();
+            for layer in [&t.bg, &t.obj] {
+                let pixels = layer_pixels(t, layer);
+                for q in quads(layer, t.width) {
+                    let p = patch(&q, &pixels, t.width);
+                    made.insert((
+                        t.tiles[usize::from(q.tile)],
+                        p.as_deref().map_or(0, patch_hash),
+                    ));
+                }
+            }
+            s.most = s.most.max(made.len());
+            s.most_two = s.most_two.max(made.union(&self.last).count());
+            self.last = made;
+        } else {
+            self.last.clear();
+        }
+        drop(s);
+        self.input.frame(picture, tiles, None)
+    }
+
+    fn view(&self) -> Option<(usize, usize)> {
+        let (w, h) = Wide::size_for(21.0 / 9.0, 0.5);
+        Some((w + 2 * MARGIN, h + 2 * MARGIN))
+    }
+}
+
+#[test]
+#[ignore]
+fn the_views_tile_layer_is_its_picture() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    );
+    let Ok(rom) = std::fs::read(path) else {
+        eprintln!("{path} missing");
+        return;
+    };
+    let frames: u64 = std::env::var("RC_WIDE_FRAMES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(6000);
+    let stats = Rc::new(RefCell::new(LayerStats::default()));
+    let host = LayerChecker {
+        input: rc_platform::null::Null::default(),
+        stats: stats.clone(),
+        last: Default::default(),
+    };
+    let mut m = Machine::new(&rom, 0x8000, Box::new(host), Box::new(NoBattery));
+    m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
+    m.bus.ppu.set_tile_layer(true);
+    m.run_interpreted_for(frames);
+    let s = stats.borrow();
+    eprintln!(
+        "{} frames, {} with the view's tile layer; at most {} textures a frame, {} in two",
+        s.frames, s.with_layer, s.most, s.most_two
+    );
+    assert_eq!(s.wrong, None, "(frame, pixels): the layer is not the view");
+    assert_eq!(
+        s.with_layer, s.screen_layer,
+        "the view has a layer whenever the screen has"
+    );
+}

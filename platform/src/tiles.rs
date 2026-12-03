@@ -14,7 +14,6 @@
 //! enlarged by the edge-directed scaler.
 
 use rc_hw::tiles::{unpack, TileFrame, TileKey, NONE};
-use rc_hw::{SCREEN_H, SCREEN_W};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -52,8 +51,9 @@ struct Open {
     dy: i8,
 }
 
-/// The quads of one layer (`bg` or `obj` of a [`TileFrame`]).
-pub fn quads(layer: &[u32; SCREEN_W * SCREEN_H]) -> Vec<Quad> {
+/// The quads of one layer (`bg` or `obj` of a [`TileFrame`]), `width` pixels a line.
+pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
+    let height = layer.len() / width;
     let mut out = Vec::new();
     let mut open: HashMap<RunKey, Open> = HashMap::new();
     let close = |k: RunKey, o: Open, y_end: u16, out: &mut Vec<Quad>| {
@@ -87,11 +87,11 @@ pub fn quads(layer: &[u32; SCREEN_W * SCREEN_H]) -> Vec<Quad> {
             v1,
         });
     };
-    for y in 0..SCREEN_H {
-        let row = &layer[y * SCREEN_W..(y + 1) * SCREEN_W];
+    for y in 0..height {
+        let row = &layer[y * width..(y + 1) * width];
         let mut next: HashMap<RunKey, Open> = HashMap::new();
         let mut x = 0;
-        while x < SCREEN_W {
+        while x < width {
             if row[x] == NONE {
                 x += 1;
                 continue;
@@ -99,13 +99,13 @@ pub fn quads(layer: &[u32; SCREEN_W * SCREEN_H]) -> Vec<Quad> {
             let (tile, tx0, ty) = unpack(row[x]);
             let mut end = x + 1;
             let mut dx: i8 = 1;
-            if end < SCREEN_W && row[end] != NONE {
+            if end < width && row[end] != NONE {
                 let (t2, tx2, ty2) = unpack(row[end]);
                 if t2 == tile && ty2 == ty && (tx2 as i8 - tx0 as i8).abs() == 1 {
                     dx = tx2 as i8 - tx0 as i8;
                 }
             }
-            while end < SCREEN_W && row[end] != NONE {
+            while end < width && row[end] != NONE {
                 let (t2, tx2, ty2) = unpack(row[end]);
                 let want = tx0 as i16 + dx as i16 * (end - x) as i16;
                 if t2 != tile || ty2 != ty || i16::from(tx2) != want {
@@ -156,7 +156,7 @@ pub fn quads(layer: &[u32; SCREEN_W * SCREEN_H]) -> Vec<Quad> {
         open = next;
     }
     for (k, o) in open.drain() {
-        close(k, o, SCREEN_H as u16, &mut out);
+        close(k, o, height as u16, &mut out);
     }
     // A fixed order, so the same picture gives the same list.
     out.sort_by_key(|q| (q.y, q.x));
@@ -182,10 +182,10 @@ impl Texture {
 /// Draws the frame's quads with `texture` for each tile, one texel per pixel's centre: the
 /// reference for the GPU path, and at 1× the plain picture again.
 pub fn compose(frame: &TileFrame, texture: &dyn Fn(&TileKey) -> Texture) -> Vec<u32> {
-    let mut out = vec![0u32; SCREEN_W * SCREEN_H];
+    let mut out = vec![0u32; frame.width * frame.height];
     let textures: Vec<Texture> = frame.tiles.iter().map(texture).collect();
     for layer in [&frame.bg, &frame.obj] {
-        for q in quads(layer) {
+        for q in quads(layer, frame.width) {
             let t = &textures[usize::from(q.tile)];
             for py in 0..q.h {
                 for px in 0..q.w {
@@ -193,7 +193,7 @@ pub fn compose(frame: &TileFrame, texture: &dyn Fn(&TileKey) -> Texture) -> Vec<
                     let fy = (f32::from(py) + 0.5) / f32::from(q.h);
                     let p = t.sample(q.u0 + (q.u1 - q.u0) * fx, q.v0 + (q.v1 - q.v0) * fy);
                     if p[3] >= 128 {
-                        let at = usize::from(q.y + py) * SCREEN_W + usize::from(q.x + px);
+                        let at = usize::from(q.y + py) * frame.width + usize::from(q.x + px);
                         out[at] =
                             (u32::from(p[0]) << 16) | (u32::from(p[1]) << 8) | u32::from(p[2]);
                     }
@@ -217,7 +217,7 @@ pub const PATCH: usize = 8 + 2 * CONTEXT;
 
 /// The pixels a layer shows: per pixel its tile's colour, transparent where the layer has none
 /// (objects) or the tile's colour 0 is transparent.
-pub fn layer_pixels(frame: &TileFrame, layer: &[u32; SCREEN_W * SCREEN_H]) -> Vec<Px> {
+pub fn layer_pixels(frame: &TileFrame, layer: &[u32]) -> Vec<Px> {
     let tiles: Vec<[Px; 64]> = frame.tiles.iter().map(TileKey::rgba).collect();
     layer
         .iter()
@@ -233,8 +233,9 @@ pub fn layer_pixels(frame: &TileFrame, layer: &[u32; SCREEN_W * SCREEN_H]) -> Ve
 
 /// The quad's tile with its surroundings from `pixels` (a layer's, [`layer_pixels`]), when the
 /// quad shows the whole tile; at the picture's edges the outermost pixels repeat, as when the
-/// whole picture is scaled.
-pub fn patch(q: &Quad, pixels: &[Px]) -> Option<Vec<Px>> {
+/// whole picture is scaled. `width`: the layer's pixels a line.
+pub fn patch(q: &Quad, pixels: &[Px], width: usize) -> Option<Vec<Px>> {
+    let height = pixels.len() / width;
     let whole = |a: f32, b: f32| (a - b).abs() == 8.0;
     if q.w != 8 || q.h != 8 || !whole(q.u0, q.u1) || !whole(q.v0, q.v1) {
         return None;
@@ -248,9 +249,9 @@ pub fn patch(q: &Quad, pixels: &[Px]) -> Option<Vec<Px>> {
             let ty = py as i32 - CONTEXT as i32;
             let x = i32::from(q.x) + if flip_x { 7 - tx } else { tx };
             let y = i32::from(q.y) + if flip_y { 7 - ty } else { ty };
-            let x = x.clamp(0, SCREEN_W as i32 - 1) as usize;
-            let y = y.clamp(0, SCREEN_H as i32 - 1) as usize;
-            out[py * PATCH + px] = pixels[y * SCREEN_W + x];
+            let x = x.clamp(0, width as i32 - 1) as usize;
+            let y = y.clamp(0, height as i32 - 1) as usize;
+            out[py * PATCH + px] = pixels[y * width + x];
         }
     }
     Some(out)
@@ -570,6 +571,7 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey) -> Texture {
 mod tests {
     use super::*;
     use rc_hw::tiles::pack;
+    use rc_hw::{SCREEN_H, SCREEN_W};
 
     fn key(seed: u8, transparent: bool) -> TileKey {
         let mut data = [0u8; 16];
@@ -641,7 +643,7 @@ mod tests {
     #[test]
     fn a_still_screen_is_few_quads() {
         let (f, _) = frame_and_picture();
-        let n = quads(&f.bg).len();
+        let n = quads(&f.bg, f.width).len();
         // 21 tile columns by 19 rows, plus the line with the scroll change.
         assert!(n < 21 * 19 + 40, "{n} quads");
     }
@@ -655,8 +657,8 @@ mod tests {
         let whole = crate::upscale::scale4x(&pixels, SCREEN_W, SCREEN_H);
         let mut textures = Textures::new(Mode::Smooth, None, None);
         let mut checked = 0;
-        for q in quads(&f.bg) {
-            let Some(p) = patch(&q, &pixels) else {
+        for q in quads(&f.bg, f.width) {
+            let Some(p) = patch(&q, &pixels, SCREEN_W) else {
                 continue;
             };
             let t = textures.make_in(&f.tiles[usize::from(q.tile)], Some(&p));
@@ -677,9 +679,9 @@ mod tests {
     fn a_patch_smoothed_in_part_is_the_middle_of_it_smoothed_whole() {
         let (f, _) = frame_and_picture();
         let pixels = layer_pixels(&f, &f.bg);
-        let mut patches: Vec<Vec<Px>> = quads(&f.bg)
+        let mut patches: Vec<Vec<Px>> = quads(&f.bg, f.width)
             .iter()
-            .filter_map(|q| patch(q, &pixels))
+            .filter_map(|q| patch(q, &pixels, SCREEN_W))
             .take(40)
             .collect();
         // And flat ones, of an opaque and of a transparent colour.
@@ -701,9 +703,9 @@ mod tests {
     fn many_textures_at_once_are_the_same_as_one_by_one() {
         let (f, _) = frame_and_picture();
         let pixels = layer_pixels(&f, &f.bg);
-        let items: Vec<(TileKey, Option<Vec<Px>>)> = quads(&f.bg)
+        let items: Vec<(TileKey, Option<Vec<Px>>)> = quads(&f.bg, f.width)
             .iter()
-            .map(|q| (f.tiles[usize::from(q.tile)], patch(q, &pixels)))
+            .map(|q| (f.tiles[usize::from(q.tile)], patch(q, &pixels, SCREEN_W)))
             .collect();
         let mut t = Textures::new(Mode::Smooth, None, None);
         let many = t.make_many(&items);

@@ -177,7 +177,8 @@ in both; without input the game plays its attract demo, not the session).
 In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
 `zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (on a display faster
 than 60 Hz with vsync: the scrolling drawn smoothly between frames, one frame later). The picture stays as it
-is in the middle; around it a level is drawn from its map, other screens get bars. Headless,
+is in the middle; around it a level is drawn from its map, other screens get bars. With `tiles = smooth` or a pack
+the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
 whole. Interpolation needs the window and a fast display; it has not been tried on one yet.
 
@@ -189,7 +190,8 @@ whole. Interpolation needs the window and a fast display; it has not been tried 
   and compares it with the picture (`RC_INPUT=@file RC_TILE_FRAMES=N` for a recorded session).
 - `games/warioland3/tests/wide.rs`: the wider view over a run, its middle against the picture in every
   frame and the camera's interpolation against the frame before (`--no-default-features`;
-  `RC_INPUT=@file RC_WIDE_FRAMES=N` with a run that plays a level, such as `tools/first-level-input`'s).
+  `RC_INPUT=@file RC_WIDE_FRAMES=N` with a run that plays a level, such as `tools/first-level-input`'s);
+  and the view's tile layer against its pixels at the largest view (21:9, zoom 50 %).
 - Difftests of every instruction form against the interpreter (random states): lifted Rust and native code
   (`cargo test -p rc-difftest`), the WebAssembly module (`node tools/difftest-wasm.mjs`).
 - Frame-hash comparisons of whole runs against the interpreter: `tools/compare-runs` (a recorded session),

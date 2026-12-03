@@ -278,8 +278,12 @@ of a wider one; the game's state is never changed for the view, except by the op
       RAM through the block tables in WRAM; the world position checked against 25 cells of the screen
       each frame (found in every level frame of the recorded session); bars on screens without a level
 - [x] Settings `view = original | 16:9 | 21:9 | window` and `zoom = 100 | 75 | 50`
-- [ ] The tile layer as wide as the view, so smoothing and packs reach the surroundings (now the middle
-      only, the sides plain)
+- [x] The tile layer as wide as the view, so smoothing and packs reach the surroundings: `draw_wide`
+      records one for the whole view (`Wide::tiles`: the screen's in the middle, the world's cells and
+      the objects past the edge around it, none on bars), the window draws it over all of the view;
+      held to the view's pixels in every frame of a run (`tests/wide.rs`), at 21:9 and zoom 50 % at
+      most 1 335 textures a frame and 1 462 in two (the atlas has 4 096 slots); window captures checked
+      by eye (plain and smooth)
 - [ ] Below a level's floor the map shows what the game never does (a repeated row); framing at level
       edges, room transitions, the window layer when it shows
 - [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so

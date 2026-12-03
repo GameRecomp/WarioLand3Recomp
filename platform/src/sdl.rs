@@ -328,11 +328,12 @@ impl Window {
     }
 
     /// Draws the wider view as large as fits, the part shown moved by `offset` world pixels (at
-    /// most the margin); returns where the picture is, and the rectangle shown.
-    fn draw_wide(&mut self, w: &Wide, offset: (f32, f32)) -> (SDL_FRect, SDL_FRect) {
+    /// most the margin); returns where the picture is, the rectangle shown, and where the whole
+    /// view (with its margin) lies.
+    fn draw_wide(&mut self, w: &Wide, offset: (f32, f32)) -> (SDL_FRect, SDL_FRect, SDL_FRect) {
         if self.wide_texture.is_null() {
             let r = self.picture_rect();
-            return (r, r);
+            return (r, r, r);
         }
         let m = self.margin();
         let (sw, sh) = (w.width - 2 * m, w.height - 2 * m);
@@ -352,7 +353,13 @@ impl Window {
             w: SCREEN_W as f32 * s,
             h: SCREEN_H as f32 * s,
         };
-        (inner, all)
+        let whole = SDL_FRect {
+            x: all.x - src.x * s,
+            y: all.y - src.y * s,
+            w: w.width as f32 * s,
+            h: w.height as f32 * s,
+        };
+        (inner, all, whole)
     }
 
     /// One picture on the display: the view moved by `offset`, the tiles if drawn, the touch
@@ -370,14 +377,23 @@ impl Window {
             SDL_SetRenderDrawColor(self.renderer, 0, 0, 0, 255);
             SDL_RenderClear(self.renderer);
         }
-        let (dst, clip) = match wide {
+        let (mut dst, clip, whole) = match wide {
             // The wider view first; the picture's place in it is where tiles go, if drawn.
             Some(w) => self.draw_wide(w, offset),
             None => {
                 let r = self.picture_rect();
-                (r, r)
+                (r, r, r)
             }
         };
+        // The view's own tile layer, when it has one, covers all of it; else the screen's
+        // covers the middle.
+        let mut tile_frame = tile_frame;
+        if let Some(t) = wide.and_then(|w| w.tiles.as_ref()).filter(|t| t.valid) {
+            if !self.wide_texture.is_null() {
+                tile_frame = Some(t);
+                dst = whole;
+            }
+        }
         match tile_frame {
             Some(f) if f.valid && self.textures.is_some() => {
                 let rect = SDL_Rect {
@@ -457,9 +473,11 @@ impl Window {
         let mut wanted: Vec<(tiles::Quad, TextureId, Option<Vec<tiles::Px>>)> = Vec::new();
         for layer in [&frame.bg, &frame.obj] {
             let pixels = smooth.then(|| tiles::layer_pixels(frame, layer));
-            for q in tiles::quads(layer) {
+            for q in tiles::quads(layer, frame.width) {
                 let key = frame.tiles[usize::from(q.tile)];
-                let patch = pixels.as_deref().and_then(|p| tiles::patch(&q, p));
+                let patch = pixels
+                    .as_deref()
+                    .and_then(|p| tiles::patch(&q, p, frame.width));
                 let id = (key, patch.as_deref().map_or(0, tiles::patch_hash));
                 wanted.push((q, id, patch));
             }
@@ -495,8 +513,8 @@ impl Window {
             .iter()
             .map(|(q, id, _)| (*q, self.slots[id]))
             .collect();
-        let sx = dst.w / SCREEN_W as f32;
-        let sy = dst.h / SCREEN_H as f32;
+        let sx = dst.w / frame.width as f32;
+        let sy = dst.h / frame.height as f32;
         let texel = SLOT as f32 / 8.0 / ATLAS as f32;
         let white = SDL_FColor {
             r: 1.0,

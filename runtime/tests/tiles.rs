@@ -92,9 +92,9 @@ fn smoothing_cost() {
         let mut missing = Vec::new();
         for layer in [&tiles.bg, &tiles.obj] {
             let pixels = layer_pixels(tiles, layer);
-            for q in quads(layer) {
+            for q in quads(layer, tiles.width) {
                 let key = tiles.tiles[usize::from(q.tile)];
-                let p = patch(&q, &pixels);
+                let p = patch(&q, &pixels, tiles.width);
                 if made.insert((key, p.as_deref().map_or(0, patch_hash))) {
                     missing.push((key, p));
                 }

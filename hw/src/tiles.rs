@@ -64,12 +64,16 @@ pub fn unpack(v: u32) -> (u16, u8, u8) {
     (v as u16, ((v >> 16) & 7) as u8, ((v >> 20) & 7) as u8)
 }
 
-/// One picture's tile layer.
+/// One picture's tile layer: the screen's (160 × 144), or a wider view's
+/// ([`crate::wide::Wide::tiles`]).
+#[derive(Debug, Clone)]
 pub struct TileFrame {
+    pub width: usize,
+    pub height: usize,
     /// Per pixel: the background or window tile ([`pack`]).
-    pub bg: Box<[u32; SCREEN_W * SCREEN_H]>,
+    pub bg: Vec<u32>,
     /// Per pixel: the object tile shown over it, or [`NONE`].
-    pub obj: Box<[u32; SCREEN_W * SCREEN_H]>,
+    pub obj: Vec<u32>,
     /// The tiles the picture uses.
     pub tiles: Vec<TileKey>,
     index: HashMap<TileKey, u16>,
@@ -79,17 +83,24 @@ pub struct TileFrame {
 
 impl Default for TileFrame {
     fn default() -> TileFrame {
+        TileFrame::new(SCREEN_W, SCREEN_H)
+    }
+}
+
+impl TileFrame {
+    /// An empty layer of `width × height` pixels.
+    pub fn new(width: usize, height: usize) -> TileFrame {
         TileFrame {
-            bg: Box::new([0; SCREEN_W * SCREEN_H]),
-            obj: Box::new([NONE; SCREEN_W * SCREEN_H]),
+            width,
+            height,
+            bg: vec![0; width * height],
+            obj: vec![NONE; width * height],
             tiles: Vec::new(),
             index: HashMap::new(),
             valid: false,
         }
     }
-}
 
-impl TileFrame {
     /// Starts a new picture.
     pub fn clear(&mut self) {
         self.tiles.clear();
@@ -107,5 +118,17 @@ impl TileFrame {
         self.tiles.push(key);
         self.index.insert(key, i);
         i
+    }
+
+    /// The colour the layer gives pixel `at`: the object's where one shows, else the
+    /// background's (what the picture must show there); none where it has no tile.
+    pub fn color(&self, at: usize) -> Option<u32> {
+        let v = match (self.obj[at], self.bg[at]) {
+            (NONE, NONE) => return None,
+            (NONE, v) | (v, _) => v,
+        };
+        let (t, tx, ty) = unpack(v);
+        let k = &self.tiles[usize::from(t)];
+        Some(k.colors[usize::from(k.index(usize::from(tx), usize::from(ty)))])
     }
 }

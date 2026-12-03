@@ -11,6 +11,7 @@
 //! use off screen, where a wider view would otherwise find them.
 
 use crate::ppu::{Ppu, Vram};
+use crate::tiles::{self, TileFrame, TileKey};
 use crate::{SCREEN_H, SCREEN_W};
 
 /// A cell of the world: (tile number, CGB attributes), or none where nothing is known.
@@ -28,6 +29,10 @@ pub struct Wide {
     /// The world pixel at the screen's top left, when the game said where the screen is (for
     /// interpolating the camera's motion between frames).
     pub origin: Option<(i32, i32)>,
+    /// The view's tile layer, when the PPU records the screen's: that one in the middle, the
+    /// world's cells and the objects past the edge around it (so smoothing and packs reach the
+    /// surroundings).
+    pub tiles: Option<TileFrame>,
 }
 
 impl Wide {
@@ -42,6 +47,7 @@ impl Wide {
             inner_y: (height - SCREEN_H) / 2,
             pixels: vec![0; width * height],
             origin: None,
+            tiles: None,
         }
     }
 
@@ -80,6 +86,20 @@ pub fn step_offset(step: (i32, i32), t: f32) -> (f32, f32) {
     (-rest * step.0 as f32, -rest * step.1 as f32)
 }
 
+/// The tile at `base` (bank by `attr`) with colours `colors`, as the tile layer names it.
+fn tile_key(vram: &Vram, base: usize, attr: u8, colors: &[u32], transparent: bool) -> TileKey {
+    let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
+    let mut data = [0u8; 16];
+    data.copy_from_slice(&vram[bank + base..bank + base + 16]);
+    let mut c = [0u32; 4];
+    c.copy_from_slice(&colors[..4]);
+    TileKey {
+        data,
+        colors: c,
+        transparent,
+    }
+}
+
 /// A tile's row of colour indices, `vram` with both banks.
 fn tile_row(vram: &Vram, base: usize, attr: u8, row: usize) -> [u8; 8] {
     let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
@@ -107,6 +127,22 @@ impl Ppu {
     ) {
         view.origin = origin;
         let (bg_rgb, obj_rgb) = self.colors_now();
+        // The tile layer, begun with the screen's tiles in the screen's order (so its sources
+        // keep their numbers in the middle).
+        let mut layer = match (&self.tiles, view.tiles.take()) {
+            (Some(screen), old) if screen.valid => {
+                let mut l = match old {
+                    Some(l) if (l.width, l.height) == (view.width, view.height) => l,
+                    _ => TileFrame::new(view.width, view.height),
+                };
+                l.clear();
+                for &k in &screen.tiles {
+                    l.id(k);
+                }
+                Some((l, &**screen))
+            }
+            _ => None,
+        };
         let signed = self.lcdc & 0x10 == 0;
         // Per pixel outside the screen: the BG colour index and whether the BG takes priority.
         let mut bg_index = vec![0u8; view.width * view.height];
@@ -117,16 +153,27 @@ impl Ppu {
                 if view.inside(x, y) {
                     let (sx, sy) = (x - view.inner_x, y - view.inner_y);
                     view.pixels[at] = self.picture[sy * SCREEN_W + sx];
+                    if let Some((l, screen)) = &mut layer {
+                        l.bg[at] = screen.bg[sy * SCREEN_W + sx];
+                        l.obj[at] = screen.obj[sy * SCREEN_W + sx];
+                    }
                     continue;
                 }
                 let Some((ox, oy)) = origin else {
                     view.pixels[at] = border;
+                    // No tile here: the bar under the layer shows.
+                    if let Some((l, _)) = &mut layer {
+                        l.bg[at] = tiles::NONE;
+                    }
                     continue;
                 };
                 let wx = ox + x as i32 - view.inner_x as i32;
                 let wy = oy + y as i32 - view.inner_y as i32;
                 let Some((tile, attr)) = cell(wx.div_euclid(8), wy.div_euclid(8)) else {
                     view.pixels[at] = border;
+                    if let Some((l, _)) = &mut layer {
+                        l.bg[at] = tiles::NONE;
+                    }
                     continue;
                 };
                 let base = if signed {
@@ -138,13 +185,24 @@ impl Ppu {
                 if attr & 0x40 != 0 {
                     row = 7 - row;
                 }
-                let i = tile_row(vram, base, attr, row)[wx.rem_euclid(8) as usize];
-                view.pixels[at] = bg_rgb[usize::from(attr & 7) * 4 + usize::from(i)];
+                let col = wx.rem_euclid(8) as usize;
+                let i = tile_row(vram, base, attr, row)[col];
+                let pal = usize::from(attr & 7) * 4;
+                view.pixels[at] = bg_rgb[pal + usize::from(i)];
+                if let Some((l, _)) = &mut layer {
+                    let id = l.id(tile_key(vram, base, attr, &bg_rgb[pal..], false));
+                    let tx = if attr & 0x20 != 0 { 7 - col } else { col };
+                    l.bg[at] = tiles::pack(id, tx as u8, row as u8);
+                }
                 bg_index[at] = i;
                 bg_first[at] = attr & 0x80 != 0;
             }
         }
+        let finish = |view: &mut Wide, layer: Option<(TileFrame, &TileFrame)>| {
+            view.tiles = layer.map(|(l, _)| l);
+        };
         if self.lcdc & 2 == 0 {
+            finish(view, layer);
             return;
         }
         // Objects across the screen's edge; lower OAM index in front, so drawn last.
@@ -168,6 +226,12 @@ impl Ppu {
                 }
                 let row = if attr & 0x40 != 0 { height - 1 - r } else { r } as usize;
                 let indices = tile_row(vram, usize::from(tile) * 16, attr, row);
+                let pal = usize::from(attr & 7) * 4;
+                // The 8 × 8 tile this row belongs to, for the tile layer.
+                let id = layer.as_mut().map(|(l, _)| {
+                    let base = (usize::from(tile) + row / 8) * 16;
+                    l.id(tile_key(vram, base, attr, &obj_rgb[pal..], true))
+                });
                 for (c, &ci) in indices.iter().enumerate() {
                     let x = view.inner_x as i32 + sx + c as i32;
                     if ci == 0 || x < 0 || x >= view.width as i32 {
@@ -182,10 +246,15 @@ impl Ppu {
                     if behind && bg_index[at] != 0 {
                         continue;
                     }
-                    view.pixels[at] = obj_rgb[usize::from(attr & 7) * 4 + usize::from(ci)];
+                    view.pixels[at] = obj_rgb[pal + usize::from(ci)];
+                    if let (Some((l, _)), Some(id)) = (&mut layer, id) {
+                        let tx = if attr & 0x20 != 0 { 7 - c } else { c };
+                        l.obj[at] = tiles::pack(id, tx as u8, (row % 8) as u8);
+                    }
                 }
             }
         }
+        finish(view, layer);
     }
 }
 
@@ -251,6 +320,51 @@ mod tests {
                     assert_eq!(p, bg[3], "left of the screen: world x < 0");
                 } else {
                     assert_eq!(p, 0xdead, "no cell: the border");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_tile_layer_covers_the_view() {
+        let mut ppu = Ppu::default();
+        ppu.lcdc = 0x91;
+        let mut vram = [0u8; 0x4000];
+        // Tile 1: rows alternating colours 1 and 2 (so flips and rows show).
+        for r in 0..8 {
+            vram[16 + r * 2] = if r % 2 == 0 { 0xff } else { 0 };
+            vram[16 + r * 2 + 1] = if r % 2 == 0 { 0 } else { 0xff };
+        }
+        // The screen's layer: every pixel texel (3, 5) of one tile.
+        let mut screen = TileFrame::default();
+        screen.clear();
+        let key = TileKey {
+            data: [0x5a; 16],
+            colors: [1, 2, 3, 4],
+            transparent: false,
+        };
+        let id = screen.id(key);
+        screen.bg.fill(tiles::pack(id, 3, 5));
+        ppu.tiles = Some(Box::new(screen));
+        let mut view = Wide::new(200, 160);
+        // World cells left of x = 0 hold tile 1 flipped vertically; the rest has none.
+        let cell = |cx: i32, _cy: i32| (cx < 0).then_some((1u8, 0x40u8));
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &cell, 0xdead);
+        let layer = view.tiles.as_ref().expect("a layer");
+        assert_eq!((layer.width, layer.height), (200, 160));
+        assert_eq!(layer.tiles[0], key, "the screen's tiles keep their numbers");
+        for y in 0..view.height {
+            for x in 0..view.width {
+                let at = y * view.width + x;
+                if view.inside(x, y) {
+                    assert_eq!(layer.bg[at], tiles::pack(0, 3, 5));
+                } else if x < view.inner_x {
+                    assert_eq!(layer.color(at), Some(view.pixels[at]), "({x}, {y})");
+                    let (_, _, ty) = tiles::unpack(layer.bg[at]);
+                    let row = (y as i32 - view.inner_y as i32).rem_euclid(8) as u8;
+                    assert_eq!(ty, 7 - row, "flipped");
+                } else {
+                    assert_eq!(layer.color(at), None, "a bar: no tile");
                 }
             }
         }
