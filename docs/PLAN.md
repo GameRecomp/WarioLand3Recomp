@@ -399,6 +399,9 @@ of a wider one; the game's state is never changed for the view, except by the op
       keys and fast forward, saved, reloaded with the save, no errors, 60 animation frames a second; a
       Linux package made on the page is byte for byte the CLI's. It found two bugs (saves never stored, a
       zip named .AppImage)
+- [x] The player's settings (its bar's Settings button, or F1): colours (`wl3_set_colors`), frame blending,
+      whole pixels, volume, the on-screen pad, fast forward; kept in the browser's storage, the game waits
+      while they are open; `tools/test-web.mjs` opens them, switches the colours and reloads
 - [ ] By hand: Chrome and Safari, sound, gamepads, touch on a phone
 - [x] The code module does the common instructions itself, as the native back end does (memory through
       the page tables, the ALU, inc and dec, moves, bit, res, set, ei, di): 6 500 frames a second in Node

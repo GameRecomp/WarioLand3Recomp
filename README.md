@@ -62,7 +62,8 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `menu` | the settings menu over the game (F1, Back + Start) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 
-The browser player has a switch for fast forward in its bar. What the runtime does to run faster (lifted code,
+The browser player has the same in its Settings button (or F1): colours, frame blending, whole pixels, volume,
+the on-screen pad and fast forward, remembered by the browser. What the runtime does to run faster (lifted code,
 skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
 
 ## Saves

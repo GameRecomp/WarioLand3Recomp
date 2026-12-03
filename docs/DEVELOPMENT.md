@@ -183,7 +183,9 @@ otherwise; `fast_forward = false` and `menu = false` switch off fast forward and
 **F1** (or Back and Start together on a gamepad) opens the settings menu over the game, which waits: up
 and down choose, left and right (or Enter / A) change, "save and close" writes the file, Escape / B closes
 without saving. Most changes show at once; vsync, colours and tiles take effect at the next start (the
-menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`.
+menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. The browser player has a Settings button in its bar (or F1) with
+the settings that apply there (colours, frame blending, whole pixels, volume, on-screen pad, fast forward),
+kept in the browser's local storage.
 
 ## Tiles as textures and packs
 
