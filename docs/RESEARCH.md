@@ -53,6 +53,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      position follows from SCX/SCY and the block map instead: of the few multiples of 256 it can be, the
      one whose blocks give the tiles on screen.
    - Levels have no HUD on screen (the window is off, WY = 144).
+   - **The scene state** (2026-12-03): WRAM 0xC09C counts the steps of the running scene (0–3 as one
+     begins, the title 4–7, the language menu 17–18, the map 8–11 and 24–33); it is 19 exactly while the
+     story after "New Game" plays, from the forest to the end of the temple's talk (frames 2461–8932 of
+     the recorded session), and never in 30 000 frames of the attract demo. **(open)**: whether other
+     story scenes (the ending, the treasures) use 19 too.
    - The **camera** (2026-12-03): the screen's world position is at WRAM 0xCAC4–0xCAC7 (y, then x, high
      byte first; the same as the place found from the block map). Its bounds for the room are set when
      the room is entered: 0xC0B7 and 0xC0B6 the top band and one past the bottom band of 256 pixels,

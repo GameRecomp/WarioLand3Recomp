@@ -354,6 +354,9 @@ of a wider one; the game's state is never changed for the view, except by the op
       other side (the screen would not show it there: it vanished at the picture's edge); one first seen there is
       where the hardware has it (the plane waiting to the right). Objects are matched by tile and
       nearness when the game moves them between OAM's slots
+- [x] The story after "New Game" (the forest, the cave, the music box, the temple's talk) stays 4:3 between
+      bars, as the maintainer asked (continued it looked wrong): the game module says so
+      (`Surroundings::original_only`, the scene state at 0xC09C being 19)
 - [x] A blank screen (off while the game starts or between scenes, or one colour) without a map fills the
       whole view in its colour: no white 4:3 box between black bars before the intro
 - [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where

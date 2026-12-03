@@ -28,6 +28,11 @@ pub trait Surroundings {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)>;
     /// The tile number and CGB attributes of world cell (`cx`, `cy`), 8 × 8 pixels each.
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)>;
+    /// Whether the screen is one to show as it is, between bars (the game's story scenes, which
+    /// look wrong continued): no surroundings, no objects beside it.
+    fn original_only(&self, _bus: &Bus) -> bool {
+        false
+    }
     /// The game's objects to draw beyond the screen (those OAM cannot place there), front first;
     /// asked after `origin`.
     fn sprites(&self, _bus: &Bus) -> Vec<rc_hw::wide::Sprite> {
@@ -348,9 +353,14 @@ impl Ctx {
         // view as it is, in its colour, not a blank picture between bars.
         let picture = &bus.ppu.picture;
         let blank = origin.is_none() && picture.iter().all(|&p| p == picture[0]);
-        // A screen without the game's map (the title, menus): its own background continued.
+        // A screen without the game's map (the title, menus): its own background continued,
+        // unless the game module wants it as it is (a story scene).
+        let original = self
+            .surroundings
+            .as_ref()
+            .is_some_and(|s| s.original_only(bus));
         let screen = match origin {
-            None if bus.ppu.on() && !blank => ScreenFill::of(bus),
+            None if bus.ppu.on() && !blank && !original => ScreenFill::of(bus),
             _ => None,
         };
         let origin = origin.or(screen.as_ref().map(|s| s.origin));

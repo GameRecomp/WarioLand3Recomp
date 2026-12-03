@@ -288,7 +288,16 @@ fn matches(bus: &Bus, wx: i32, wy: i32, rows: &[i32]) -> usize {
     n
 }
 
+/// The game's scene state (WRAM 0xC09C, docs/RESEARCH.md): 19 while the story after "New Game"
+/// plays (the forest, the cave, the music box, the temple's talk).
+const SCENE_STATE: u16 = 0xc09c;
+const STORY: u8 = 19;
+
 impl Surroundings for Levels {
+    fn original_only(&self, bus: &Bus) -> bool {
+        bus.peek(SCENE_STATE) == STORY
+    }
+
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
         let o = self.find(bus);
         self.room = o.map(|_| room(bus));
