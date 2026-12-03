@@ -350,7 +350,8 @@ of a wider one; the game's state is never changed for the view, except by the op
       once out of the view, comes in from the left (it popped up there), as a whole object (the
       parts near each other moving alike) and only when all of it is out: the plane the game removes
       while a part still shows never jumps to the left; an object the game stops beside
-      the screen after moving drifts on at its speed (the title's clouds); one first seen there is
+      the screen after moving drifts on at its speed (the title's clouds) and never comes back on the
+      other side (the screen would not show it there: it vanished at the picture's edge); one first seen there is
       where the hardware has it (the plane waiting to the right). Objects are matched by tile and
       nearness when the game moves them between OAM's slots
 - [x] Nothing drawn on the bars: objects across the edge and the game's objects beyond it stop where

@@ -45,6 +45,8 @@ struct Track {
     still: u8,
     /// How far it moved this frame (pixels).
     moved: f32,
+    /// Standing beside the screen after moving, drifting on in the view only.
+    drifting: bool,
 }
 
 /// Frames an object that moved may stand beside the screen before the view takes it for left
@@ -69,6 +71,7 @@ fn follow(last: Option<Track>, raw: i32, tile: u8) -> Track {
         speed: 0.0,
         still: 0,
         moved: 0.0,
+        drifting: false,
     };
     let Some(t) = last.filter(|t| t.tile == tile) else {
         return fresh;
@@ -90,6 +93,7 @@ fn follow(last: Option<Track>, raw: i32, tile: u8) -> Track {
     } else {
         0.7 * t.speed + 0.3 * step as f32 / (f32::from(t.still) + 1.0)
     };
+    let drifting = still > STILL_FRAMES && speed.abs() >= 0.2;
     let track = |x: f32| Track {
         raw,
         x,
@@ -97,15 +101,12 @@ fn follow(last: Option<Track>, raw: i32, tile: u8) -> Track {
         speed,
         still,
         moved: x - t.x,
+        drifting,
     };
     if raw < SCREEN_W as i32 && raw + 8 > 0 {
         return track(raw as f32);
     }
-    let moved = if still > STILL_FRAMES && speed.abs() >= 0.2 {
-        speed
-    } else {
-        step as f32
-    };
+    let moved = if drifting { speed } else { step as f32 };
     track(t.x + moved)
 }
 
@@ -116,6 +117,9 @@ struct Part {
     y: i32,
     moved: f32,
     on_screen: bool,
+    /// Only drifting on (the game stopped it beside the screen): it leaves, never comes back on
+    /// the other side, where the screen would not show it.
+    drifting: bool,
 }
 
 /// Puts whole objects on the other side of OAM's 256 where they belong there: an object (the
@@ -166,7 +170,7 @@ fn switch_sides(parts: &mut [Part], view: (i32, i32)) {
         }
         let switch = members.iter().all(|&i| {
             let p = &parts[i];
-            !p.on_screen && !shown(p.x) && nearing(p)
+            !p.on_screen && !p.drifting && !shown(p.x) && nearing(p)
         });
         if switch {
             for &i in &members {
@@ -506,6 +510,7 @@ impl Ppu {
                         y: sy,
                         moved: t.moved,
                         on_screen: columns,
+                        drifting: t.drifting,
                     },
                     (o[2], o[3]),
                 ));
@@ -599,6 +604,7 @@ mod tests {
             y,
             moved: 1.0,
             on_screen,
+            drifting: false,
         };
         // A cloud of three, all out of the view to the right, moving right: in from the left.
         let mut cloud = [
@@ -608,6 +614,15 @@ mod tests {
         ];
         switch_sides(&mut cloud, view);
         assert_eq!(cloud.map(|p| p.x), [-48.0, -40.0, -32.0]);
+        // A cloud the game stopped, only drifting out of the view: it stays gone (the screen
+        // would not show it when it got there).
+        let mut drifting = cloud.map(|p| Part {
+            x: p.x + 256.0,
+            drifting: true,
+            ..p
+        });
+        switch_sides(&mut drifting, view);
+        assert_eq!(drifting.map(|p| p.x), [208.0, 216.0, 224.0]);
         // Two of three out of the view: the cloud stays to the right.
         let mut half = [
             part(200.0, 20, false),
