@@ -43,6 +43,11 @@ pub struct Wide {
     /// The world pixel at the screen's top left, when the game said where the screen is (for
     /// interpolating the camera's motion between frames).
     pub origin: Option<(i32, i32)>,
+    /// Draw objects wholly beside the screen (at its height) from OAM: on screens without the
+    /// game's map, where OAM's places are the hardware's (in levels the game module draws objects
+    /// beyond the screen from the game's table, OAM's x there being the game's 8 bits, which
+    /// cannot tell left of the screen from right).
+    pub objects_beside: bool,
     /// The view's tile layer, when the PPU records the screen's: that one in the middle, the
     /// world's cells and the objects past the edge around it (so smoothing and packs reach the
     /// surroundings).
@@ -64,6 +69,7 @@ impl Wide {
             inner_y: (height - SCREEN_H) / 2,
             pixels: vec![0; width * height],
             origin: None,
+            objects_beside: false,
             tiles: None,
             objects: None,
         }
@@ -246,6 +252,7 @@ impl Ppu {
             return;
         }
         let height = if self.lcdc & 4 != 0 { 16 } else { 8 };
+        let objects_beside = view.objects_beside;
         let mut draw = |sx: i32, sy: i32, tile: u8, attr: u8| {
             let tile = if height == 16 { tile & 0xfe } else { tile };
             for r in 0..height {
@@ -290,15 +297,22 @@ impl Ppu {
         for s in sprites.iter().rev() {
             draw(s.x, s.y, s.tile, s.attr);
         }
-        // Objects across the screen's edge; lower OAM index in front, so drawn last.
+        // Objects across the screen's edge, and (with `objects_beside`) those wholly beside it at
+        // the screen's height (a cloud or a plane coming in); lower OAM index in front, so drawn
+        // last. Not those beside it at OAM's y 0 or x 0: games park the objects they do not use
+        // there (and one past x 255 wraps to 0), and none wholly above or below the screen,
+        // where they park too.
         for i in (0..40).rev() {
             let o = &self.oam[i * 4..i * 4 + 4];
             let (sy, sx) = (i32::from(o[0]) - 16, i32::from(o[1]) - 8);
-            let on_screen =
-                sx < SCREEN_W as i32 && sx + 8 > 0 && sy < SCREEN_H as i32 && sy + height > 0;
+            let rows = sy < SCREEN_H as i32 && sy + height > 0;
+            let columns = sx < SCREEN_W as i32 && sx + 8 > 0;
             let past_edge =
                 sx < 0 || sx + 8 > SCREEN_W as i32 || sy < 0 || sy + height > SCREEN_H as i32;
-            if on_screen && past_edge {
+            let parked = o[0] == 0 || o[1] == 0;
+            let across = columns && past_edge;
+            let beside = objects_beside && !columns && !parked;
+            if rows && (across || beside) {
                 draw(sx, sy, o[2], o[3]);
             }
         }
@@ -328,6 +342,29 @@ mod tests {
                 assert_eq!(view.pixels[y * view.width + x], 0xdead, "({x}, {y})");
             }
         }
+    }
+
+    #[test]
+    fn objects_beside_the_screen_are_drawn_parked_ones_not() {
+        let mut ppu = Ppu::default();
+        ppu.lcdc = 0x93;
+        let mut vram = [0u8; 0x4000];
+        vram[16..32].fill(0xff); // tile 1: colour 3 everywhere
+                                 // Beside the screen to the right at its height (coming in); parked at y 0; at x 0.
+        ppu.oam[..4].copy_from_slice(&[16 + 40, 8 + 170, 1, 0]);
+        ppu.oam[4..8].copy_from_slice(&[0, 8 + 170, 1, 0]);
+        ppu.oam[8..12].copy_from_slice(&[16 + 80, 0, 1, 0]);
+        let mut view = Wide::new(256, 144);
+        view.objects_beside = true;
+        let sky = |_: i32, _: i32| Some((0u8, 0u8));
+        ppu.draw_wide(&vram, &mut view, Some((0, 0)), &sky, &[], 0);
+        let (bg, obj) = ppu.colors_now();
+        let at = |sx: i32, sy: i32| {
+            let x = (view.inner_x as i32 + sx) as usize;
+            view.pixels[(view.inner_y as i32 + sy) as usize * view.width + x]
+        };
+        assert_eq!(at(172, 42), obj[3], "coming in from the right");
+        assert_eq!(at(-6, 82), bg[0], "at x 0: parked or wrapped");
     }
 
     #[test]

@@ -359,6 +359,8 @@ impl Ctx {
             (Some(_), Some(s)) => s.sprites(bus),
             _ => Vec::new(),
         };
+        // OAM's places are the hardware's only where the game keeps no map (see `Wide`).
+        view.objects_beside = screen.is_some();
         bus.ppu
             .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, 0);
         // The objects, when the host wants them and the PPU recorded this whole frame for them
