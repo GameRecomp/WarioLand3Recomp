@@ -609,6 +609,9 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
         }
     }
     let system = system.ok_or("convert needs --system")?;
+    if rc_convert::default_targets(&system).is_some() && !rc_convert::enabled(&system) {
+        return Err(format!("{system}: switched off (platforms.json)"));
+    }
     let rom_path = rom_path.ok_or("convert needs your dump")?;
     let bytes = read(&rom_path)?;
     let catalog = load_catalog(&games)?;

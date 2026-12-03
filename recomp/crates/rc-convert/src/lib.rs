@@ -30,6 +30,27 @@ pub const STEM: &str = "WarioLand3";
 /// The dump's name in a package's `data/` (where the shell looks for it).
 pub const ROM_NAME: &str = "WarioLand3.gbc";
 
+/// The repository's `platforms.json`: which systems are offered (macOS and iOS are switched off,
+/// docs/PLAN.md decision log; their code stays, so switching them on is this file).
+const PLATFORMS: &str = include_str!("../../../../platforms.json");
+
+/// Whether packages are made for `system` (`"name": true` in `platforms.json`).
+pub fn enabled(system: &str) -> bool {
+    PLATFORMS
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').split_once(':'))
+        .any(|(k, v)| k.trim().trim_matches('"') == system && v.trim() == "true")
+}
+
+fn check_enabled(system: &str) -> Result<(), Error> {
+    if default_targets(system).is_some() && !enabled(system) {
+        return Err(format!(
+            "{system}: switched off (platforms.json; docs/PLAN.md, decision log)"
+        ));
+    }
+    Ok(())
+}
+
 /// The systems a package can be made for (`platforms.json`), with the targets of their code.
 pub fn default_targets(system: &str) -> Option<&'static [&'static str]> {
     match system {
@@ -65,6 +86,7 @@ pub fn make_template(
     appimage: Option<AppImageParts<'_>>,
     icons: &[(String, Vec<u8>)],
 ) -> Result<Vec<u8>, Error> {
+    check_enabled(system)?;
     let targets = default_targets(system).ok_or_else(|| format!("unknown system {system:?}"))?;
     let io = |e: std::io::Error| e.to_string();
     if system == "android" {
@@ -288,6 +310,9 @@ pub fn package(
     blobs: &[(Target, Vec<u8>)],
     rom: &[u8],
 ) -> Result<Vec<u8>, Error> {
+    if tpl.ios {
+        check_enabled("ios")?;
+    }
     let io = |e: std::io::Error| e.to_string();
     let targets = format!("{}targets", tpl.data);
     let mut files: Vec<(String, &[u8])> = blobs
@@ -443,6 +468,24 @@ fn appimage(tpl: &Template<'_>, files: &[(String, &[u8])]) -> Result<Vec<u8>, Er
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macos_and_ios_are_off() {
+        for on in [
+            "windows",
+            "windows-arm64",
+            "linux",
+            "linux-arm64",
+            "android",
+            "web",
+        ] {
+            assert!(enabled(on), "{on}");
+        }
+        for off in ["macos", "ios"] {
+            assert!(!enabled(off), "{off}");
+            assert!(make_template(off, "x", b"", None, &[]).is_err());
+        }
+    }
 
     #[test]
     fn a_zip_package_has_the_shell_the_code_and_the_dump() {

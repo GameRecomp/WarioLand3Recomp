@@ -26,7 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         # Linux on the oldest runner, as the release builds will be (TechnoMageRecomp's decision log).
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        # macOS is switched off (platforms.json); add macos-latest to check it again.
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

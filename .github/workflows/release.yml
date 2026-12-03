@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-# On a version tag: the converter for Linux and Windows (x86-64 and ARM64) and macOS, each with the
-# shell templates of every system, as release assets. The shells are built without lifted code,
+# On a version tag: the converter for Linux and Windows (x86-64 and ARM64), each with the shell
+# templates of every system offered, as release assets. macOS and iOS are switched off
+# (platforms.json, docs/PLAN.md decision log): their jobs stay, off, for switching them on again. The shells are built without lifted code,
 # SDL3 linked statically; the converter adds the player's dump and its native code (Cranelift) on
 # the player's machine (docs/PLAN.md, M7).
 name: release
@@ -43,6 +44,8 @@ jobs:
           path: build/templates
 
   ios:
+    # Switched off (platforms.json): remove this line and add it to `needs` below to build it.
+    if: false
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +77,7 @@ jobs:
           - { os: ubuntu-22.04-arm, system: linux-arm64, exe: "" }
           - { os: windows-latest, system: windows, exe: ".exe" }
           - { os: windows-11-arm, system: windows-arm64, exe: ".exe" }
-          - { os: macos-latest, system: macos, exe: "" }
+          # Switched off (platforms.json): - { os: macos-latest, system: macos, exe: "" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +127,7 @@ jobs:
           path: build/converter
 
   release:
-    needs: [android, ios, shells]
+    needs: [android, shells]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -135,7 +138,7 @@ jobs:
         run: |
           set -e
           mkdir -p build/assets
-          for sys in linux linux-arm64 windows windows-arm64 macos; do
+          for sys in linux linux-arm64 windows windows-arm64; do
             d=build/pkg/$sys
             mkdir -p "$d/templates"
             cp build/artifacts/converter-$sys/* "$d/"

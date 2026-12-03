@@ -3,8 +3,8 @@
   "windows-arm64": true,
   "linux": true,
   "linux-arm64": true,
-  "macos": true,
+  "macos": false,
   "android": true,
-  "ios": true,
+  "ios": false,
   "web": true
 }
