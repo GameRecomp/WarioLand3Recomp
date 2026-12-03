@@ -85,9 +85,63 @@ pub fn press(controls: &[Control], x: f32, y: f32) -> u8 {
     0
 }
 
+/// What the on-screen pad does for the settings menu, from its buttons before and now: whether
+/// the menu opens or closes (Start and Select together, one of them just pressed), and the
+/// presses that work it while it is open (A confirms, B goes back).
+pub fn menu_presses(last: u8, now: u8, open: bool) -> (bool, Vec<crate::menu::Press>) {
+    use crate::menu::Press;
+    let new = now & !last;
+    let both = button::START | button::SELECT;
+    if now & both == both && new & both != 0 {
+        return (true, Vec::new());
+    }
+    if !open {
+        return (false, Vec::new());
+    }
+    let presses = [
+        (button::UP, Press::Up),
+        (button::DOWN, Press::Down),
+        (button::LEFT, Press::Left),
+        (button::RIGHT, Press::Right),
+        (button::A, Press::Confirm),
+        (button::B, Press::Back),
+    ]
+    .into_iter()
+    .filter(|(bit, _)| new & bit != 0)
+    .map(|(_, p)| p)
+    .collect();
+    (false, presses)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn start_and_select_open_the_menu_and_the_pad_works_it() {
+        use crate::menu::Press;
+        let (s, t) = (button::START, button::SELECT);
+        assert_eq!(menu_presses(0, s, false), (false, vec![]));
+        assert_eq!(menu_presses(s, s | t, false), (true, vec![]));
+        assert_eq!(menu_presses(0, s | t, false), (true, vec![]));
+        // Held on: nothing more.
+        assert_eq!(menu_presses(s | t, s | t, true), (false, vec![]));
+        assert_eq!(
+            menu_presses(0, button::DOWN, true),
+            (false, vec![Press::Down])
+        );
+        assert_eq!(
+            menu_presses(button::DOWN, button::DOWN, true),
+            (false, vec![])
+        );
+        assert_eq!(
+            menu_presses(0, button::A, true),
+            (false, vec![Press::Confirm])
+        );
+        assert_eq!(menu_presses(0, button::B, true), (false, vec![Press::Back]));
+        assert_eq!(menu_presses(0, button::A, false), (false, vec![]));
+        assert_eq!(menu_presses(s | t, 0, true), (false, vec![]));
+    }
 
     #[test]
     fn the_pad_has_eight_directions() {

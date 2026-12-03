@@ -273,12 +273,18 @@ function keep() {
     }
   });
 }
+let lastTouched = 0;
 function frame(now) {
   owed += now - last;
   last = now;
   if (owed > 250) owed = FRAME_MS; // the tab was away: carry on, not catch up
   const pad = gamepads();
-  const pressed = keys | pad | touchButtons();
+  const touched = touchButtons();
+  const pressed = keys | pad | touched;
+  // Start and Select together on the on-screen pad open the settings (as F1 and the window's pad).
+  const both = BITS.start | BITS.select;
+  if ((touched & both) === both && (touched & ~lastTouched & both) && !dialog.open) showSettings();
+  lastTouched = touched;
   if (!settings.fast_forward) fast = false;
   if (dialog.open) {
     // The game waits while the settings are open.

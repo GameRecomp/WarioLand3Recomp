@@ -43,6 +43,8 @@ pub struct Window {
     /// Fingers on the screen: id to position in output pixels.
     fingers: BTreeMap<SDL_FingerID, (f32, f32)>,
     touch_seen: bool,
+    /// The on-screen pad's buttons at the last events, for presses that open and work the menu.
+    touch_last: u8,
     keys: [Vec<SDL_Scancode>; 9],
     options: Options,
     fullscreen: bool,
@@ -108,11 +110,17 @@ impl Window {
         // SAFETY: plain SDL calls in the documented order; every pointer is checked before use
         // and owned by the returned Window, which destroys them in Drop.
         unsafe {
+            // Android's back button as a key (AC_BACK: the menu), not the end of the app.
+            if cfg!(target_os = "android") {
+                SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, c"1".as_ptr());
+            }
             if !SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD) {
                 return Err(error("SDL_Init"));
             }
             let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-            if set.fullscreen {
+            // Android: always the whole screen (SDL hides the system bars, sticky immersive,
+            // only for a fullscreen window).
+            if set.fullscreen || cfg!(target_os = "android") {
                 flags |= SDL_WINDOW_FULLSCREEN;
             }
             // The view's shape (wider for `view`, larger for `zoom`) at the original's scale.
@@ -236,6 +244,7 @@ impl Window {
                 gamepads: Vec::new(),
                 fingers: BTreeMap::new(),
                 touch_seen: false,
+                touch_last: 0,
                 keys,
                 options: options.clone(),
                 fullscreen: set.fullscreen,
@@ -667,8 +676,10 @@ impl Window {
                 } else if ty == SDL_EVENT_KEY_DOWN && !ev.key.repeat {
                     let alt = (ev.key.r#mod & SDL_KMOD_ALT) != 0;
                     let sc = ev.key.scancode;
-                    if sc == SDL_SCANCODE_F1 && (self.options.settings.menu || self.menu.is_some())
-                    {
+                    // Android's back button opens and closes the menu too.
+                    let menu_key = sc == SDL_SCANCODE_F1
+                        || (cfg!(target_os = "android") && sc == SDL_SCANCODE_AC_BACK);
+                    if menu_key && (self.options.settings.menu || self.menu.is_some()) {
                         self.toggle_menu();
                     } else if self.menu.is_some() {
                         let p = match sc {
@@ -683,6 +694,8 @@ impl Window {
                         if let Some(p) = p {
                             self.menu_press(p);
                         }
+                    } else if cfg!(target_os = "android") {
+                        // Always fullscreen there.
                     } else if sc == SDL_SCANCODE_F11 || (alt && sc == SDL_SCANCODE_RETURN) {
                         self.fullscreen = !self.fullscreen;
                         SDL_SetWindowFullscreen(self.window, self.fullscreen);
@@ -747,6 +760,21 @@ impl Window {
                 }
             }
         }
+        self.touch_menu();
+    }
+
+    /// The on-screen pad and the menu: Start and Select together open and close it (as a
+    /// gamepad's Start and Back), and while it is open the pad works it (A confirms, B goes back).
+    fn touch_menu(&mut self) {
+        let now = self.touch_buttons();
+        let (toggle, presses) = touch::menu_presses(self.touch_last, now, self.menu.is_some());
+        self.touch_last = now;
+        if toggle && (self.options.settings.menu || self.menu.is_some()) {
+            self.toggle_menu();
+        }
+        for p in presses {
+            self.menu_press(p);
+        }
     }
 
     fn toggle_menu(&mut self) {
@@ -788,7 +816,7 @@ impl Window {
             let (vw, vh) = set.view_size(SCREEN_W as f32 / SCREEN_H as f32);
             let scale = set.scale.max(1) as i32;
             let zoom = set.zoom.clamp(50, 100) as i32;
-            let full = set.fullscreen;
+            let full = set.fullscreen || cfg!(target_os = "android");
             // SAFETY: the window is alive.
             unsafe {
                 if full != self.fullscreen {
