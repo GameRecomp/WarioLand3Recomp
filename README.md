@@ -40,7 +40,7 @@ page in other browsers and the smoothed scrolling are untested so far. See [docs
 3. Or choose "Play in this browser" on the page: the game is converted and stored in your browser and runs
    there.
 4. Options (window size, colours, gamepad layout, tiles and packs, widescreen, zoom, smoothed scrolling) are
-   in `WarioLand3Recomp.cfg`, written with explanations on the first start
+   in `WarioLand3Recomp.cfg`, written with explanations on the first start, or in the menu (F1)
    ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Keys and settings").
 
 ## Saves

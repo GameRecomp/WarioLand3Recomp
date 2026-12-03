@@ -169,6 +169,11 @@ Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, el
 directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
 first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
 
+**F1** (or Back and Start together on a gamepad) opens the settings menu over the game, which waits: up
+and down choose, left and right (or Enter / A) change, "save and close" writes the file, Escape / B closes
+without saving. Most changes show at once; vsync, colours and tiles take effect at the next start (the
+menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`.
+
 ## Tiles as textures and packs
 
 `tiles = plain` or `smooth` in the settings draws the picture from its tiles. A pack is a folder in

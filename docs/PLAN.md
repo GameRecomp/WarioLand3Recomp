@@ -240,7 +240,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Picture: aspect-kept or whole multiples (the rectangle computed here, so overlays may use the bars),
       colour correction (`colors = lcd`), frame blending
 - [ ] Gamepads, touch, vsync pacing and the sound's rate control tried by hand on devices (none here)
-- [ ] An in-game overlay menu for the settings (open: the file serves for now)
+- [x] An in-game overlay menu for the settings (`rc_platform::menu`, F1 or Back + Start): the file's
+      settings with their values, a pixel font of our own, changes at once where the window can make them
+      (size, full screen, view, zoom, volume, pad, touch, blending, smooth scrolling), vsync, colours and
+      tiles at the next start; saved to the file. Checked on a window capture; keys and gamepad by hand
+      still to do
 - [ ] Windows, Linux, macOS checked by hand
 
 ### M6b – Tiles as textures
