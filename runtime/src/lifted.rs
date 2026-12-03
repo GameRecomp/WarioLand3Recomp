@@ -116,6 +116,10 @@ pub fn run_call(c: &mut Cpu, stop_sp: u32) {
             service(c, ctx(c));
             continue;
         }
+        if interp::skip_countdown(c, &ctx(c).bus) {
+            *ctx(c).misses.entry((0, c.pc.wrapping_sub(3))).or_default() += 1;
+            continue;
+        }
         let op = ctx(c).bus.peek(c.pc);
         let returning = trace::kind(op) == trace::Kind::Return;
         let at = trace::loc(c, &ctx(c).bus, c.pc);

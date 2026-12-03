@@ -476,6 +476,16 @@ fn run() -> Result<(), String> {
             for ((b, a), n) in machine.misses.iter().filter(|(l, _)| l.1 < 0x8000).take(50) {
                 eprintln!("  miss {b:02x}:{a:04x} {n}");
             }
+            // Code in RAM, the busiest first (candidates for native stand-ins).
+            let mut ram: Vec<_> = machine
+                .misses
+                .iter()
+                .filter(|(l, _)| l.1 >= 0x8000)
+                .collect();
+            ram.sort_by(|x, y| y.1.cmp(x.1));
+            for ((_, a), n) in ram.into_iter().take(40) {
+                eprintln!("  ram {a:04x} {n}");
+            }
         }
     }
     if machine.pc_counts.is_some() {

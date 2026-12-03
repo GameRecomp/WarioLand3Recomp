@@ -198,6 +198,8 @@ impl Machine {
                     0
                 };
                 *counts.entry((bank, pc)).or_default() += 1;
+            } else if interp::skip_countdown(c, &x.bus) {
+                continue;
             }
             interp::step(c, &mut x.bus);
         }

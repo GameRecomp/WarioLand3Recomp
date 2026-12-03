@@ -298,6 +298,35 @@ pub fn interrupt(c: &mut Cpu, b: &mut Bus) -> bool {
 
 /// Runs one instruction (or a halted stretch up to the next event). Interrupts and `ei` are the
 /// service's business at the boundary before ([`crate::machine::service`]).
+/// A countdown `dec a; jr nz,-3` at `pc` (Wario Land 3's OAM DMA routine waits so) run whole at
+/// once when no deadline falls inside it: A ends at 0, Z and N set, H clear, C kept; 4n - 1
+/// machine cycles for A = n at the start (256 for 0). Exactly what stepping it gives, as the
+/// loop touches nothing but A and the flags. Whether it ran.
+pub fn skip_countdown(c: &mut Cpu, b: &Bus) -> bool {
+    if b.halted || b.halt_bug {
+        return false;
+    }
+    let pc = c.pc;
+    if b.peek(pc) != 0x3d
+        || b.peek(pc.wrapping_add(1)) != 0x20
+        || b.peek(pc.wrapping_add(2)) != 0xfd
+    {
+        return false;
+    }
+    let n = if c.a == 0 { 256 } else { u64::from(c.a) };
+    let cycles = 4 * n - 1;
+    if c.cycles + cycles > c.deadline {
+        return false;
+    }
+    c.cycles += cycles;
+    c.a = 0;
+    c.fz = 1;
+    c.fn_ = 1;
+    c.fh = 0;
+    c.pc = pc.wrapping_add(3);
+    true
+}
+
 pub fn step(c: &mut Cpu, b: &mut Bus) {
     if b.halted {
         if b.ie & b.iflag & 0x1f != 0 {
@@ -655,6 +684,32 @@ mod tests {
             step(&mut c, &mut b);
         }
         (c, b)
+    }
+
+    #[test]
+    fn a_countdown_skipped_is_the_countdown_stepped() {
+        for a in [1u8, 2, 40, 0] {
+            let (mut c1, mut b1) = machine(&[0x3d, 0x20, 0xfd]);
+            let (mut c2, b2) = machine(&[0x3d, 0x20, 0xfd]);
+            for c in [&mut c1, &mut c2] {
+                c.a = a;
+                c.fc = 1;
+            }
+            while c1.pc != 0x153 {
+                step(&mut c1, &mut b1);
+            }
+            assert!(skip_countdown(&mut c2, &b2));
+            assert_eq!(
+                (c1.a, c1.fz, c1.fn_, c1.fh, c1.fc, c1.cycles, c1.pc),
+                (c2.a, c2.fz, c2.fn_, c2.fh, c2.fc, c2.cycles, c2.pc),
+                "a = {a}"
+            );
+        }
+        // Not when a deadline falls inside it.
+        let (mut c, b) = machine(&[0x3d, 0x20, 0xfd]);
+        c.a = 40;
+        c.deadline = c.cycles + 100;
+        assert!(!skip_countdown(&mut c, &b));
     }
 
     #[test]
