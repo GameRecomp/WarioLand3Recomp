@@ -37,6 +37,12 @@ pub struct Window {
     /// compose the moved objects into.
     last_oam: Option<[u8; 160]>,
     moved: Vec<u32>,
+    /// The screen with its objects moved between two places, [`MOVED_SCALE`] times finer, and
+    /// whether this picture draws it over the view.
+    moved_texture: *mut SDL_Texture,
+    moved_shown: bool,
+    /// Each object's offset in this picture, for the tiles' object quads.
+    moved_offsets: Option<[(f32, f32); 40]>,
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
@@ -86,6 +92,10 @@ const ATLAS_START: usize = 1024;
 /// The view's margin beyond what is shown when `interpolate` is on (world pixels): the most the
 /// camera may move in a frame and still be drawn smoothly.
 const MARGIN: usize = 8;
+
+/// How much finer than the screen's pixels objects are placed between two frames (a quarter
+/// pixel: half a pixel at 60 Hz, quarters at 120 Hz).
+const MOVED_SCALE: usize = 4;
 
 fn error(what: &str) -> String {
     // SAFETY: SDL_GetError returns a valid, NUL-terminated string owned by SDL.
@@ -239,6 +249,9 @@ impl Window {
                 last_origin: None,
                 last_oam: None,
                 moved: Vec::new(),
+                moved_texture: std::ptr::null_mut(),
+                moved_shown: false,
+                moved_offsets: None,
                 audio,
                 gamepads: Vec::new(),
                 fingers: BTreeMap::new(),
@@ -341,30 +354,45 @@ impl Window {
         }
     }
 
-    /// The wider view with each object moved back by the part of its step still to come at `t`.
-    fn upload_moved(
-        &mut self,
-        w: &Wide,
-        o: &rc_hw::objects::Objects,
-        steps: &[(i32, i32); 40],
-        t: f32,
-    ) {
-        let mut offsets = [(0, 0); 40];
+    /// The screen with each object moved back by the part of its step (relative to the view)
+    /// still to come at `t`, on a grid [`MOVED_SCALE`] times finer, drawn over the view's screen.
+    fn upload_moved(&mut self, o: &rc_hw::objects::Objects, steps: &[(i32, i32); 40], t: f32) {
+        let mut offsets = [(0.0, 0.0); 40];
         for (off, &d) in offsets.iter_mut().zip(steps) {
-            let (x, y) = rc_hw::wide::step_offset(d, t);
-            *off = (x.round() as i32, y.round() as i32);
+            *off = rc_hw::wide::step_offset(d, t);
         }
-        let mut picture = vec![0u32; SCREEN_W * SCREEN_H];
-        o.compose(&offsets, &mut picture);
-        self.moved.clear();
-        self.moved.extend_from_slice(&w.pixels);
-        for y in 0..SCREEN_H {
-            let at = (w.inner_y + y) * w.width + w.inner_x;
-            self.moved[at..at + SCREEN_W].copy_from_slice(&picture[y * SCREEN_W..][..SCREEN_W]);
+        self.moved_offsets = Some(offsets);
+        // Tiles as textures move the objects' quads themselves.
+        if self.textures.is_some() {
+            return;
         }
-        let moved = std::mem::take(&mut self.moved);
-        self.upload_pixels(w.width, w.height, &moved);
-        self.moved = moved;
+        let (w, h) = (SCREEN_W * MOVED_SCALE, SCREEN_H * MOVED_SCALE);
+        self.moved.resize(w * h, 0);
+        o.compose_scaled(&offsets, MOVED_SCALE, &mut self.moved);
+        // SAFETY: the renderer is alive; the texture is made for, and filled with, `w × h`
+        // XRGB8888 pixels.
+        unsafe {
+            if self.moved_texture.is_null() {
+                self.moved_texture = SDL_CreateTexture(
+                    self.renderer,
+                    SDL_PIXELFORMAT_XRGB8888,
+                    SDL_TEXTUREACCESS_STREAMING,
+                    w as i32,
+                    h as i32,
+                );
+                if self.moved_texture.is_null() {
+                    return;
+                }
+                SDL_SetTextureScaleMode(self.moved_texture, SDL_SCALEMODE_NEAREST);
+            }
+            SDL_UpdateTexture(
+                self.moved_texture,
+                std::ptr::null(),
+                self.moved.as_ptr().cast(),
+                (w * 4) as i32,
+            );
+        }
+        self.moved_shown = true;
     }
 
     /// The margin the view has beyond what is shown, for moving it between frames.
@@ -376,11 +404,17 @@ impl Window {
         }
     }
 
-    /// Whether pictures between frames are drawn: asked for, and a display that refreshes
-    /// faster than the game, waited for by vsync.
+    /// Whether the camera's and the objects' motion is smoothed (`interpolate`).
     fn interpolating(&self) -> bool {
-        let set = &self.options.settings;
-        set.interpolate && set.vsync && self.refresh >= 70.0
+        self.options.settings.interpolate
+    }
+
+    /// Whether pictures are drawn between frames: a display that refreshes faster than the game,
+    /// waited for by vsync. Else each frame is drawn once, half way from the frame before (a
+    /// step of 1 and 2 pixels in turn shows as 1.5 each, one every other frame as half a pixel
+    /// each).
+    fn between_frames(&self) -> bool {
+        self.options.settings.vsync && self.refresh >= 70.0
     }
 
     /// Draws the wider view as large as fits, the part shown moved by `offset` world pixels (at
@@ -463,7 +497,28 @@ impl Window {
                 self.draw_tiles(f, &dst);
                 unsafe { SDL_SetRenderClipRect(self.renderer, std::ptr::null()) };
             }
-            _ if wide.is_some() => {}
+            _ if wide.is_some() => {
+                // The screen with its objects between two places, over the view's screen.
+                if self.moved_shown && !self.moved_texture.is_null() {
+                    let rect = SDL_Rect {
+                        x: clip.x.round() as i32,
+                        y: clip.y.round() as i32,
+                        w: clip.w.round() as i32,
+                        h: clip.h.round() as i32,
+                    };
+                    // SAFETY: the renderer and texture are alive.
+                    unsafe {
+                        SDL_SetRenderClipRect(self.renderer, &rect);
+                        SDL_RenderTexture(
+                            self.renderer,
+                            self.moved_texture,
+                            std::ptr::null(),
+                            &dst,
+                        );
+                        SDL_SetRenderClipRect(self.renderer, std::ptr::null());
+                    }
+                }
+            }
             // SAFETY: the renderer and texture are alive.
             _ => unsafe {
                 SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
@@ -559,11 +614,12 @@ impl Window {
             b: 1.0,
             a: 1.0,
         };
-        let corners = self.tile_atlas.corners(
+        let corners = self.tile_atlas.corners_moved(
             &prepared.quads,
             (dst.x, dst.y, dst.w, dst.h),
             frame.width,
             frame.height,
+            self.moved_offsets.as_ref(),
         );
         let vertices: Vec<SDL_Vertex> = corners
             .iter()
@@ -1260,7 +1316,7 @@ impl Host for Window {
             self.last_oam,
         ) {
             (true, Some(o), Some(last)) => {
-                let s = rc_hw::objects::object_steps(&last, &o.oam, self.margin() as i32);
+                let s = rc_hw::objects::view_steps(&last, &o.oam, step, self.margin() as i32);
                 s.iter().any(|&d| d != (0, 0)).then_some(s)
             }
             _ => None,
@@ -1274,7 +1330,18 @@ impl Host for Window {
             (None, Some(_)) => Some((0, 0)),
             (s, _) => s,
         };
+        self.moved_shown = false;
+        self.moved_offsets = None;
         match step {
+            Some(d) if !self.between_frames() => {
+                // One picture a frame, half way from the frame before.
+                if let (Some(steps), Some(o)) = (&obj_steps, objects) {
+                    self.upload_moved(o, steps, 0.5);
+                }
+                let offset = rc_hw::wide::step_offset(d, 0.5);
+                self.render(tile_frame, wide, offset, touched, true);
+                self.pace(fast_forward);
+            }
             Some(d) => {
                 // From where the camera was to where it is, over this frame's time, a picture
                 // each refresh (the present waits for it); the objects that moved on the screen
@@ -1286,8 +1353,8 @@ impl Host for Window {
                 loop {
                     let t = start.elapsed().as_secs_f32() / period;
                     let offset = rc_hw::wide::step_offset(d, t);
-                    if let (Some(steps), Some(w), Some(o)) = (&obj_steps, wide, objects) {
-                        self.upload_moved(w, o, steps, t);
+                    if let (Some(steps), Some(o)) = (&obj_steps, objects) {
+                        self.upload_moved(o, steps, t);
                     }
                     self.render(tile_frame, wide, offset, touched, first);
                     first = false;
@@ -1332,6 +1399,9 @@ impl Drop for Window {
                 SDL_DestroyTexture(self.atlas);
             }
             SDL_DestroyTexture(self.texture);
+            if !self.moved_texture.is_null() {
+                SDL_DestroyTexture(self.moved_texture);
+            }
             if !self.wide_texture.is_null() {
                 SDL_DestroyTexture(self.wide_texture);
             }

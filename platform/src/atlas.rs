@@ -206,6 +206,19 @@ impl Atlas {
         fw: usize,
         fh: usize,
     ) -> Vec<[f32; 4]> {
+        self.corners_moved(quads, dst, fw, fh, None)
+    }
+
+    /// As [`Atlas::corners`], each object's quads moved by its offset in the frame's pixels
+    /// (`moved`, by OAM index: an object between two places).
+    pub fn corners_moved(
+        &self,
+        quads: &[(Quad, u32)],
+        dst: (f32, f32, f32, f32),
+        fw: usize,
+        fh: usize,
+        moved: Option<&[(f32, f32); 40]>,
+    ) -> Vec<[f32; 4]> {
         let sx = dst.2 / fw as f32;
         let sy = dst.3 / fh as f32;
         let size = self.size as f32;
@@ -214,12 +227,16 @@ impl Atlas {
         for &(q, s) in quads {
             let (ox, oy) = self.slot_origin(s);
             let (ox, oy) = (ox as f32 / size, oy as f32 / size);
-            let x0 = dst.0 + f32::from(q.x) * sx;
-            let y0 = dst.1 + f32::from(q.y) * sy;
+            let (mx, my) = match (moved, q.slot) {
+                (Some(m), s) if s > 0 => m[usize::from(s - 1)],
+                _ => (0.0, 0.0),
+            };
+            let x0 = dst.0 + (f32::from(q.x) + mx) * sx;
+            let y0 = dst.1 + (f32::from(q.y) + my) * sy;
             // From the far edge's own place, not x0 + w: neighbours then share their edge to the bit,
             // and no row or column of pixels falls between them.
-            let x1 = dst.0 + f32::from(q.x + q.w) * sx;
-            let y1 = dst.1 + f32::from(q.y + q.h) * sy;
+            let x1 = dst.0 + (f32::from(q.x + q.w) + mx) * sx;
+            let y1 = dst.1 + (f32::from(q.y + q.h) + my) * sy;
             // Half an atlas texel inside the quad's texels: sampling at its edges never reaches
             // the next slot's texture (a 1-pixel line of another tile, as rounding would).
             let inset = |a: f32, b: f32| {
@@ -244,6 +261,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_object_quad_moves_by_its_offset_and_nothing_else_does() {
+        let quad = |slot| Quad {
+            x: 10,
+            y: 20,
+            w: 8,
+            h: 8,
+            tile: 0,
+            slot,
+            u0: 0.0,
+            u1: 8.0,
+            v0: 0.0,
+            v1: 8.0,
+        };
+        let mut moved = [(0.0, 0.0); 40];
+        moved[3] = (0.5, -0.25);
+        let a = Atlas::default();
+        let dst = (0.0, 0.0, 640.0, 576.0);
+        let c = a.corners_moved(&[(quad(0), 0), (quad(4), 0)], dst, 160, 144, Some(&moved));
+        assert_eq!((c[0][0], c[0][1]), (40.0, 80.0), "the background stays");
+        assert_eq!((c[4][0], c[4][1]), (42.0, 79.0), "object 3 half a pixel right, a quarter up");
+    }
+
+    #[test]
     fn neighbouring_quads_share_their_edges_to_the_bit() {
         // A picture drawn at an uneven size (a full screen at 125 %, say): the bottom of one row
         // of runs is the top of the next, exactly, else a line of pixels falls between them.
@@ -253,6 +293,7 @@ mod tests {
             w: 1,
             h: 1,
             tile: 0,
+            slot: 0,
             u0: 0.0,
             u1: 8.0,
             v0: 0.0,

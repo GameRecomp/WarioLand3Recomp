@@ -10,7 +10,7 @@ use rc_platform::menu::{Item, Menu, Outcome, Press};
 use rc_platform::settings::{PadLayout, Settings, Touch};
 use rc_platform::tiles::{Mode, Pack, Textures};
 use rc_platform::Picture;
-use rc_runtime::hw::objects::{object_steps, Objects};
+use rc_runtime::hw::objects::{view_steps, Objects};
 use rc_runtime::hw::tiles::TileFrame;
 use rc_runtime::hw::wide::{camera_step, step_offset, Wide};
 use rc_runtime::hw::{SCREEN_H, SCREEN_W};
@@ -79,7 +79,14 @@ struct Out {
     corners: Vec<f32>,
     menu: Vec<u8>,
     text: Vec<u8>,
+    /// The screen with its objects between two places, [`MOVED_SCALE`] times finer (RGBA).
+    moved: Vec<u8>,
+    moved_px: Vec<u32>,
 }
+
+/// How much finer than the screen's pixels objects are placed between two frames (as the
+/// window's).
+const MOVED_SCALE: usize = 4;
 
 thread_local! {
     static SHELL: RefCell<Shell> = RefCell::new(Shell {
@@ -100,9 +107,10 @@ impl Shell {
         }
     }
 
-    /// Pictures between frames: asked for, and a display faster than the game.
+    /// The camera's and the objects' motion smoothed (`interpolate`): pictures between frames
+    /// on a display faster than the game, else each frame half way from the one before.
     fn interpolating(&self) -> bool {
-        self.settings.interpolate && self.refresh >= 70.0
+        self.settings.interpolate
     }
 
     /// The textures as the settings ask (none without tiles), the atlas forgotten.
@@ -180,7 +188,9 @@ pub fn frame(p: &Picture, t: Option<&TileFrame>, w: Option<&Wide>) {
         s.last_origin = origin;
         let objects = w.and_then(|w| w.objects.as_ref());
         s.obj_steps = match (smooth, objects, &s.last_oam) {
-            (true, Some(o), Some(last)) => Some(object_steps(last, &o.oam, s.margin() as i32)),
+            (true, Some(o), Some(last)) => {
+                Some(view_steps(last, &o.oam, s.step, s.margin() as i32))
+            }
             _ => None,
         };
         s.last_oam = objects.filter(|_| smooth).map(|o| o.oam);
@@ -441,15 +451,22 @@ fn rgba(px: &[u32], out: &mut Vec<u8>) {
 /// corners at [`wl3_corners`]: x, y, u, v four a quad), 16 the uploads ([`wl3_uploads`]: a slot
 /// as u32, then a slot's side squared of RGBA, each: [`wl3_atlas_size`], which may change with
 /// the size drawn at), 17 whether the menu shows ([`wl3_menu_pixels`],
-/// 160 × 144 RGBA), 18–21 where. Returns the scene's length.
+/// 160 × 144 RGBA), 18–21 where, 22 whether the screen with its objects between two places
+/// shows ([`wl3_moved`], 640 × 576 RGBA), 23–26 where. Returns the scene's length.
 #[no_mangle]
 pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
     SHELL.with(|s| {
         let s = &mut *s.borrow_mut();
+        // One picture a frame on a display no faster than the game: half way from the frame
+        // before (a step of 1 and 2 pixels in turn shows as 1.5 each).
+        let t = if s.refresh < 70.0 { 0.5 } else { t };
+        // Each object's offset in this picture (moved back by the part of its step to come).
+        let offsets = s.obj_steps.map(|st| st.map(|d| step_offset(d, t)));
         let whole = s.settings.integer_scale;
         let picture_rect = fit(ow, oh, SCREEN_W as f32, SCREEN_H as f32, whole);
         let mut out = std::mem::take(&mut s.out);
         let (bw, bh, src, dst, inner, view_whole, clip, layer);
+        let mut moved_shown = false;
         match &s.wide {
             Some(w) => {
                 let m = s.margin();
@@ -471,10 +488,15 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
                     w.height as f32 * k,
                 ];
                 (bw, bh, src, dst, clip) = (w.width, w.height, src_r, all, all);
-                match (&s.obj_steps, &w.objects) {
-                    (Some(steps), Some(o)) => moved(w, o, steps, t, &mut out.base),
-                    _ => rgba(&w.pixels, &mut out.base),
-                }
+                rgba(&w.pixels, &mut out.base);
+                // Tiles as textures move the objects' quads themselves.
+                moved_shown = match (&offsets, &w.objects) {
+                    (Some(off), Some(o)) if s.textures.is_none() => {
+                        moved(o, off, &mut out.moved_px, &mut out.moved);
+                        true
+                    }
+                    _ => false,
+                };
                 layer = w
                     .tiles
                     .as_ref()
@@ -508,10 +530,13 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
                     out.uploads.extend_from_slice(px);
                 }
             }
-            for c in s
-                .atlas
-                .corners(&p.quads, (at[0], at[1], at[2], at[3]), f.width, f.height)
-            {
+            for c in s.atlas.corners_moved(
+                &p.quads,
+                (at[0], at[1], at[2], at[3]),
+                f.width,
+                f.height,
+                offsets.as_ref(),
+            ) {
                 out.corners.extend_from_slice(&c);
             }
             quads = p.quads.len();
@@ -539,32 +564,34 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
         out.scene.push(uploads as f32);
         out.scene.push(f32::from(u8::from(menu)));
         out.scene.extend(picture_rect);
+        // The screen with its objects between two places ([`wl3_moved`]), where the screen is.
+        out.scene
+            .push(f32::from(u8::from(moved_shown && quads == 0)));
+        out.scene.extend(inner);
         let n = out.scene.len();
         s.out = out;
         n
     })
 }
 
-/// The wider view with each object moved back by the part of its step still to come at `t`.
-fn moved(w: &Wide, o: &Objects, steps: &[(i32, i32); 40], t: f32, out: &mut Vec<u8>) {
-    let mut offsets = [(0, 0); 40];
-    for (off, &d) in offsets.iter_mut().zip(steps) {
-        let (x, y) = step_offset(d, t);
-        *off = (x.round() as i32, y.round() as i32);
-    }
-    let mut picture = vec![0u32; SCREEN_W * SCREEN_H];
-    o.compose(&offsets, &mut picture);
-    let mut px = w.pixels.clone();
-    for y in 0..SCREEN_H {
-        let at = (w.inner_y + y) * w.width + w.inner_x;
-        px[at..at + SCREEN_W].copy_from_slice(&picture[y * SCREEN_W..][..SCREEN_W]);
-    }
-    rgba(&px, out);
+/// The screen with each object moved by its offset, [`MOVED_SCALE`] times finer (as the
+/// window's).
+fn moved(o: &Objects, offsets: &[(f32, f32); 40], px: &mut Vec<u32>, out: &mut Vec<u8>) {
+    px.resize(SCREEN_W * SCREEN_H * MOVED_SCALE * MOVED_SCALE, 0);
+    o.compose_scaled(offsets, MOVED_SCALE, px);
+    rgba(px, out);
 }
 
 #[no_mangle]
 pub extern "C" fn wl3_scene() -> *const f32 {
     SHELL.with(|s| s.borrow().out.scene.as_ptr())
+}
+
+/// The screen with its objects between two places (160 × 144 times [`MOVED_SCALE`] squared,
+/// RGBA), when the scene says to draw it.
+#[no_mangle]
+pub extern "C" fn wl3_moved() -> *const u8 {
+    SHELL.with(|s| s.borrow().out.moved.as_ptr())
 }
 
 #[no_mangle]

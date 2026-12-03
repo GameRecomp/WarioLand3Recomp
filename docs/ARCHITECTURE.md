@@ -139,7 +139,10 @@ A small API between the runtime and the host; nothing above it names SDL.
   factor the picture is shown at; whole tiles smoothed with their surroundings, so without seams) or an outline font (ab_glyph).
 - **Wider views** (M6c): with `view` or `zoom` set the window asks for a wider view and draws it, the tiles
   (when on) over its middle; with `interpolate` it carries an 8-pixel margin and moves the view along the
-  camera's step between two frames, a picture each refresh of a display faster than 60 Hz.
+  camera's step between two frames, and each object along its own: the screen composed again four times
+  finer (`Objects::compose_scaled`), or with tiles as textures each object's quads moved (its OAM index
+  rides in the object layer's pixels, `rc_hw::tiles::pack_object`). At 60 Hz each frame is drawn once,
+  half way from the frame before; on a faster display a picture each refresh.
 - SDL3 is linked from the system in development and built from source, statically, for CI and the templates
   (`sdl-static`). On Android SDL's own `SDLActivity` hosts the shell's `libmain.so`; on iOS SDL's UIKit
   backend runs it, and the game's code is written into the program's `__TEXT,__rcode` section.

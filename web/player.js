@@ -404,6 +404,8 @@ function fitAtlas() {
   atlasTex = texture(ATLAS, ATLAS);
 }
 const menuTex = texture(160, 144);
+// The screen with its objects between two places, 4 times finer (smoothing).
+const movedTex = texture(640, 576);
 let baseTex = null;
 let baseSize = [0, 0];
 let indexCount = 0;
@@ -461,6 +463,15 @@ function draw(t) {
       new Uint8Array(rt.memory.buffer, rt.wl3_base(), bw * bh * 4));
     const [sx, sy, sw, sh] = [sc[2], sc[3], sc[4], sc[5]];
     rect(baseTex, [sc[6], sc[7], sc[8], sc[9]], [sx / bw, sy / bh, (sx + sw) / bw, (sy + sh) / bh]);
+  }
+  if (sc[22]) {
+    gl.bindTexture(gl.TEXTURE_2D, movedTex);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 640, 576, gl.RGBA, gl.UNSIGNED_BYTE,
+      new Uint8Array(rt.memory.buffer, rt.wl3_moved(), 640 * 576 * 4));
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(Math.round(sc[11]), Math.round(H - sc[12] - sc[14]), Math.round(sc[13]), Math.round(sc[14]));
+    rect(movedTex, [sc[23], sc[24], sc[25], sc[26]], [0, 0, 1, 1]);
+    gl.disable(gl.SCISSOR_TEST);
   }
   const quads = sc[15];
   const uploads = sc[16];
@@ -657,7 +668,8 @@ function frame(now) {
     }
     if (rt.wl3_sram_dirty()) keep();
   }
-  // Between the frame before and this one (smoothing on fast displays).
+  // Between the frame before and this one (smoothing: on a display no faster than the game the
+  // runtime draws each frame half way from the one before).
   draw(Math.min(1, owed / FRAME_MS));
   drawTouch(pressed | (touched & MENU_BUTTON));
   requestAnimationFrame(frame);

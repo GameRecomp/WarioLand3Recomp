@@ -30,6 +30,8 @@ pub struct Quad {
     pub u1: f32,
     pub v0: f32,
     pub v1: f32,
+    /// An object's quad: its OAM index plus one (`rc_hw::tiles::object_slot`), else 0.
+    pub slot: u8,
 }
 
 /// A horizontal run on one line.
@@ -41,6 +43,8 @@ struct RunKey {
     /// The texel column at x0 and the direction (+1, -1).
     tx0: u8,
     dx: i8,
+    /// The object's OAM index plus one, 0 for none: one object's run only.
+    slot: u8,
 }
 
 struct Open {
@@ -81,6 +85,7 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
             w,
             h,
             tile: k.tile,
+            slot: k.slot,
             u0,
             u1,
             v0,
@@ -97,18 +102,27 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
                 continue;
             }
             let (tile, tx0, ty) = unpack(row[x]);
+            let slot = (row[x] >> 24) as u8;
             let mut end = x + 1;
             let mut dx: i8 = 1;
             if end < width && row[end] != NONE {
                 let (t2, tx2, ty2) = unpack(row[end]);
-                if t2 == tile && ty2 == ty && (tx2 as i8 - tx0 as i8).abs() == 1 {
+                if t2 == tile
+                    && ty2 == ty
+                    && (row[end] >> 24) as u8 == slot
+                    && (tx2 as i8 - tx0 as i8).abs() == 1
+                {
                     dx = tx2 as i8 - tx0 as i8;
                 }
             }
             while end < width && row[end] != NONE {
                 let (t2, tx2, ty2) = unpack(row[end]);
                 let want = tx0 as i16 + dx as i16 * (end - x) as i16;
-                if t2 != tile || ty2 != ty || i16::from(tx2) != want {
+                if t2 != tile
+                    || ty2 != ty
+                    || (row[end] >> 24) as u8 != slot
+                    || i16::from(tx2) != want
+                {
                     break;
                 }
                 end += 1;
@@ -119,6 +133,7 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
                 tile,
                 tx0,
                 dx,
+                slot,
             };
             // Extend the quad above when this run continues it a texel row further on.
             let entry = match open.remove(&key) {

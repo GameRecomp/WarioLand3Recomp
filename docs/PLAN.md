@@ -420,8 +420,20 @@ of a wider one; the game's state is never changed for the view, except by the op
       the middle again each refresh with every object between its last and its new place. Composed
       unmoved it is the picture in every frame of the first-level run and the attract demo
       (`runtime/tests/objects.rs`, `tests/wide.rs`); objects moved on the screen in 3 990 of the run's
-      frames. Plain picture only (not with tiles as textures or frame blending); **untested on a fast
-      display**, as the camera's
+      frames. **Untested on a fast display**, as the camera's
+- [x] Smoothing at 60 Hz and in fractions of a pixel (the maintainer: smooth scroll did nothing on a phone
+      or in the browser at 60 Hz, and sprites should move smoothly too): with one picture a frame, each
+      is drawn half way from the frame before (half a frame later), so a step of 1 and 2 in turn shows as
+      1.5 each and one pixel every other frame (the first level's enemies) as half a pixel each. Objects
+      are placed in fractions of a pixel: the screen composed four times finer
+      (`Objects::compose_scaled`, a unit test; unmoved it is the picture, the whole-run test), or with
+      tiles as textures each object's quads moved by its offset (`Atlas::corners_moved`; the OAM index in
+      the object layer, `pack_object`). Each object moves relative to the view (its step plus the
+      camera's, `view_steps`; before, the view's move came on top of the object's own). An object keeps
+      its step when its tile changes (a walk's frames; held to the same tile a fifth of the moves lost
+      it): the jerk of the objects' motion in three stretches of the run (the sum of their changes of
+      step) falls to about half the raw motion's, against 10–15 % with the old rule. Window captures
+      with tiles off and plain checked
 - [x] The middle of the view is the picture itself (copied, a unit test in `rc_hw::wide`); headless
       captures (`RC_VIEW`) of the first level checked by eye at 16:9 and zoom 50 %
 - [x] Tests over a whole run (`games/warioland3/tests/wide.rs`, a 16:9 view with the margin): the middle
@@ -638,6 +650,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. Version 2 (2026-12-03): every byte by name, the level too (Wario, the camera, each object slot, the map by rows of blocks); bytes whose meaning is open in named `open` places by address, not in `raw`; version 1 is not read (not needed, the maintainer). |
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |
+| 2026-12-04 | **Smoothing at 60 Hz by drawing half a frame late** (the maintainer: smooth scrolling and sprite motion on 60 Hz phones and browsers): a display no faster than the game shows one picture a frame, so smoothing can only come from where in the frame it is taken; half way from the frame before evens the game's uneven steps (1 and 2 pixels in turn, a pixel every other frame) for 8 ms of latency, and needs objects placed in fractions of a pixel (four times finer: half pixels at 60 Hz, quarters at 120 Hz). A filter over more frames could even out more (steps of 1, 1, 2) but lags further and overshoots where motion stops; not done. |
 | 2026-12-03 | **A font that comes with the program** (the maintainer's call: the font shipped, the setting only on or off): M PLUS Rounded 1c Bold, under the SIL Open Font License (shipping, subsetting and embedding allowed, no reserved name), rounded like the game's look and with Latin and kana in one font; the bold weight is closest to the game's heavy pixel letters. Cut down to the characters of the glyph table, so it adds 45 KB to the program and the browser module instead of 3.5 MB. A pack's `font.ttf` still takes its place. |
 | 2026-12-03 | **OmniScale for smoothing** (the maintainer's call: the 4× scaler looked pixelated on 4K): SameBoy's OmniScale, ported to Rust (Expat licence, its notice in the source and the README; xBRZ stays out, GPL-3). It draws any factor, so textures are made at the size the picture is shown at and the GPU enlarges nothing; the cost (about 0.85 ms a frame at 4K, more on a new screen) is the CPU's, on threads. Our own changes: the decisions once per quarter of a texel, transparency as a difference and premultiplied blends for objects, the picture's edge repeated. |
 | 2026-12-03 | **Wide enemies with the wider view, not a setting** (the maintainer's call): making objects as far beyond the screen as the view reaches comes with `view`/`zoom`; the `wide_objects` setting and its menu line are gone (an old file's line is read and ignored). The change to the game stays apart in the code only, by a constant (`rc_platform::WIDE_OBJECTS`) that nothing in the game can change. |

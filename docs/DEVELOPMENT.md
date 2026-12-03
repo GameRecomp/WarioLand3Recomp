@@ -250,15 +250,17 @@ fontTools: `pyftsubset MPLUSRounded1c-Bold.ttf --text-file=chars.txt --layout-fe
 ## Wider views (M6c)
 
 In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
-`zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (on a display faster
-than 60 Hz with vsync: the scrolling drawn smoothly between frames, one frame later). The picture stays as it
+`zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (the scrolling and the
+objects drawn smoothly between frames in fractions of a pixel: at 60 Hz each frame half way from the one
+before, half a frame later; on a faster display with vsync a picture each refresh, one frame later). The picture stays as it
 is in the middle; around it a level is drawn from its map, other screens continue their own background where
 it fits (the title's hills and sky), else get bars. With `tiles = smooth` or a pack
 the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
 whole. A wider view also makes enemies and items as far beyond the screen as the view reaches, where
 the game makes them 24 pixels beyond it: part of the view, no setting (`rc_platform::WIDE_OBJECTS`, a
-constant; only `games/warioland3/tests/levels.rs` compares both, `RC_WIDE_OBJECTS=1`). Interpolation needs the window and a fast display; it has not been tried on one yet.
+constant; only `games/warioland3/tests/levels.rs` compares both, `RC_WIDE_OBJECTS=1`). Interpolation needs the window or the page; at 60 Hz it is checked on window captures, on a faster
+display it has not been tried yet.
 
 ## Saves
 
