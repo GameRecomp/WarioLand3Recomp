@@ -347,7 +347,9 @@ of a wider one; the game's state is never changed for the view, except by the op
       game module draws objects beyond the screen from the game's table (OAM's x is 8 bits there)
 - [x] Objects followed beside the screen (screens without a map): each object's place carried on by
       the step OAM's 8-bit x took, so a cloud leaving to the right leaves (it stood at the edge) and,
-      once out of the view, comes in from the left (it popped up there); an object the game stops beside
+      once out of the view, comes in from the left (it popped up there), as a whole object (the
+      parts near each other moving alike) and only when all of it is out: the plane the game removes
+      while a part still shows never jumps to the left; an object the game stops beside
       the screen after moving drifts on at its speed (the title's clouds); one first seen there is
       where the hardware has it (the plane waiting to the right). Objects are matched by tile and
       nearness when the game moves them between OAM's slots

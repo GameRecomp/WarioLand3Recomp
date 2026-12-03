@@ -43,6 +43,8 @@ struct Track {
     tile: u8,
     speed: f32,
     still: u8,
+    /// How far it moved this frame (pixels).
+    moved: f32,
 }
 
 /// Frames an object that moved may stand beside the screen before the view takes it for left
@@ -54,21 +56,19 @@ const STILL_FRAMES: u8 = 4;
 ///
 /// - on the screen, the hardware's place;
 /// - beside it, the last place moved on by the step OAM's x took, so an object leaving the screen
-///   leaves and does not wrap to the other side; on the other side of OAM's 256 only once it is
-///   out of the view where it is and that side's place is in it and coming nearer (a cloud gone
-///   out to the right comes in from the left);
+///   leaves and does not wrap to the other side (that is [`switch_sides`]' business, for whole
+///   objects);
 /// - standing beside the screen after moving: drifting on at its speed (the game stops moving
 ///   what it cannot show; the title's clouds would stand at its edge);
 /// - first seen beside the screen: where the hardware has it (the plane waiting to the right).
-///
-/// `view`: the screen x the view shows, `left..right`.
-fn follow(last: Option<Track>, raw: i32, tile: u8, view: (i32, i32)) -> Track {
+fn follow(last: Option<Track>, raw: i32, tile: u8) -> Track {
     let fresh = Track {
         raw,
         x: raw as f32,
         tile,
         speed: 0.0,
         still: 0,
+        moved: 0.0,
     };
     let Some(t) = last.filter(|t| t.tile == tile) else {
         return fresh;
@@ -96,6 +96,7 @@ fn follow(last: Option<Track>, raw: i32, tile: u8, view: (i32, i32)) -> Track {
         tile,
         speed,
         still,
+        moved: x - t.x,
     };
     if raw < SCREEN_W as i32 && raw + 8 > 0 {
         return track(raw as f32);
@@ -105,18 +106,73 @@ fn follow(last: Option<Track>, raw: i32, tile: u8, view: (i32, i32)) -> Track {
     } else {
         step as f32
     };
-    let x = t.x + moved;
+    track(t.x + moved)
+}
+
+/// One object of OAM followed beside the screen, for [`switch_sides`]: its place and row.
+#[derive(Debug, Clone, Copy)]
+struct Part {
+    x: f32,
+    y: i32,
+    moved: f32,
+    on_screen: bool,
+}
+
+/// Puts whole objects on the other side of OAM's 256 where they belong there: an object (the
+/// parts near each other that move alike: a cloud is three, the plane thirteen) gone out of the
+/// view on one side, every part of it, comes in from the other if it moves that way (a cloud out
+/// to the right comes in from the left). Never one with a part on the screen: the intro's plane
+/// flying out to the right is removed by the game while a part still shows, and stays to the
+/// right until then. `view`: the screen x the view shows, `left..right`.
+fn switch_sides(parts: &mut [Part], view: (i32, i32)) {
+    let n = parts.len();
+    // Groups: parts within 16 pixels across and 24 down of each other, moving the same way.
+    let mut group: Vec<usize> = (0..n).collect();
+    fn root(g: &mut [usize], mut i: usize) -> usize {
+        while g[i] != i {
+            g[i] = g[g[i]];
+            i = g[i];
+        }
+        i
+    }
+    for a in 0..n {
+        for b in a + 1..n {
+            let (p, q) = (parts[a], parts[b]);
+            if (p.x - q.x).abs() <= 16.0
+                && (p.y - q.y).abs() <= 24
+                && p.moved.signum() == q.moved.signum()
+            {
+                let (ra, rb) = (root(&mut group, a), root(&mut group, b));
+                group[ra] = rb;
+            }
+        }
+    }
     let shown = |x: f32| x + 8.0 > view.0 as f32 && x < view.1 as f32;
-    let other = if x >= SCREEN_W as f32 {
-        x - 256.0
-    } else {
-        x + 256.0
+    let other = |x: f32| {
+        if x >= SCREEN_W as f32 {
+            x - 256.0
+        } else {
+            x + 256.0
+        }
     };
-    let nearing = (other < 0.0 && moved > 0.0) || (other >= SCREEN_W as f32 && moved < 0.0);
-    if !shown(x) && shown(other) && nearing && still == 0 {
-        track(other)
-    } else {
-        track(x)
+    let nearing = |p: &Part| {
+        let o = other(p.x);
+        (o < 0.0 && p.moved > 0.0) || (o >= SCREEN_W as f32 && p.moved < 0.0)
+    };
+    for g in 0..n {
+        let members: Vec<usize> = (0..n).filter(|&i| root(&mut group, i) == g).collect();
+        if members.is_empty() {
+            continue;
+        }
+        let switch = members.iter().all(|&i| {
+            let p = &parts[i];
+            !p.on_screen && !shown(p.x) && nearing(p)
+        });
+        if switch {
+            for &i in &members {
+                parts[i].x = other(parts[i].x);
+            }
+        }
     }
 }
 
@@ -346,6 +402,8 @@ impl Ppu {
         let last_tracks = std::mem::replace(&mut view.track, [None; 40]);
         let mut track = [None; 40];
         let mut claimed = [false; 40];
+        // Objects beside the screen (and across its edge), followed: drawn after the loop.
+        let mut beside: Vec<(usize, Part, (u8, u8))> = Vec::new();
         let shown_x = (
             -(view.inner_x as i32),
             view.width as i32 - view.inner_x as i32,
@@ -438,11 +496,29 @@ impl Ppu {
                 track[i] = None;
                 continue;
             }
-            let t = follow(last, raw, o[2], shown_x);
+            let t = follow(last, raw, o[2]);
             track[i] = Some(t);
             if across || !columns {
-                draw(t.x.round() as i32, sy, o[2], o[3]);
+                beside.push((
+                    i,
+                    Part {
+                        x: t.x,
+                        y: sy,
+                        moved: t.moved,
+                        on_screen: columns,
+                    },
+                    (o[2], o[3]),
+                ));
             }
+        }
+        // Whole objects to the other side where they belong there, then drawn in OAM's order.
+        let mut parts: Vec<Part> = beside.iter().map(|b| b.1).collect();
+        switch_sides(&mut parts, shown_x);
+        for ((i, _, (tile, attr)), p) in beside.iter().zip(&parts) {
+            if let Some(t) = &mut track[*i] {
+                t.x = p.x;
+            }
+            draw(p.x.round() as i32, p.y, *tile, *attr);
         }
         view.track = track;
         finish(view, layer);
@@ -475,30 +551,23 @@ mod tests {
 
     #[test]
     fn objects_followed_beside_the_screen() {
-        let view = (-48, 208);
         let run = |raws: &[i32], tile: u8| -> Vec<i32> {
             let mut t: Option<Track> = None;
             raws.iter()
                 .map(|&raw| {
-                    let n = follow(t, raw, tile, view);
+                    let n = follow(t, raw, tile);
                     t = Some(n);
                     n.x.round() as i32
                 })
                 .collect()
         };
-        // A cloud moving right leaves to the right, out of the view, and comes back from the
-        // left as OAM's x wraps (raw -8 is OAM's 0, after its 255).
+        // A cloud moving right leaves to the right, on and on (the other side is for whole
+        // objects, `switch_sides`), and is where the hardware has it once on the screen again.
         let raws: Vec<i32> = (150..=247).chain(-8..=4).collect();
         let xs = run(&raws, 86);
-        assert!(
-            xs.windows(2).all(|w| w[1] == w[0] + 1 || w[1] < -40),
-            "{xs:?}"
-        );
-        assert!(xs.contains(&207), "still to the right while in the view");
-        assert!(
-            xs.iter().any(|&x| (-48..-8).contains(&x)),
-            "coming in from the left"
-        );
+        // (Beside the screen up to raw -8, OAM's 0: 99 frames, the last at 248.)
+        assert!(xs[..99].windows(2).all(|w| w[1] == w[0] + 1), "{xs:?}");
+        assert_eq!(xs[98], 248);
         assert_eq!(
             *xs.last().unwrap(),
             4,
@@ -520,6 +589,44 @@ mod tests {
         let slow: Vec<i32> = (0..40).map(|i| 170 + i / 2).collect();
         let xs = run(&slow, 92);
         assert_eq!(*xs.last().unwrap(), 170 + 39 / 2);
+    }
+
+    #[test]
+    fn whole_objects_switch_sides() {
+        let view = (-48, 208);
+        let part = |x: f32, y: i32, on_screen: bool| Part {
+            x,
+            y,
+            moved: 1.0,
+            on_screen,
+        };
+        // A cloud of three, all out of the view to the right, moving right: in from the left.
+        let mut cloud = [
+            part(208.0, 20, false),
+            part(216.0, 20, false),
+            part(224.0, 20, false),
+        ];
+        switch_sides(&mut cloud, view);
+        assert_eq!(cloud.map(|p| p.x), [-48.0, -40.0, -32.0]);
+        // Two of three out of the view: the cloud stays to the right.
+        let mut half = [
+            part(200.0, 20, false),
+            part(208.0, 20, false),
+            part(216.0, 20, false),
+        ];
+        switch_sides(&mut half, view);
+        assert_eq!(half.map(|p| p.x), [200.0, 208.0, 216.0]);
+        // The plane flying out to the right (its parts side by side, two rows) with a part still
+        // on the screen: stays, all of it.
+        let mut plane: Vec<Part> = (0..9)
+            .flat_map(|k| {
+                let x = 152.0 + 8.0 * k as f32;
+                [part(x, 60, k == 0), part(x, 76, k == 0)]
+            })
+            .collect();
+        let before: Vec<f32> = plane.iter().map(|p| p.x).collect();
+        switch_sides(&mut plane, view);
+        assert_eq!(plane.iter().map(|p| p.x).collect::<Vec<_>>(), before);
     }
 
     #[test]
