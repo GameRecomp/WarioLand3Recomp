@@ -45,6 +45,8 @@ pub struct Window {
     touch_seen: bool,
     /// The on-screen pad's buttons at the last events, for presses that open and work the menu.
     touch_last: u8,
+    /// A finger on the menu's button at the last events.
+    menu_tap_last: bool,
     keys: [Vec<SDL_Scancode>; 9],
     options: Options,
     fullscreen: bool,
@@ -245,6 +247,7 @@ impl Window {
                 fingers: BTreeMap::new(),
                 touch_seen: false,
                 touch_last: 0,
+                menu_tap_last: false,
                 keys,
                 options: options.clone(),
                 fullscreen: set.fullscreen,
@@ -468,11 +471,12 @@ impl Window {
                 SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst);
             },
         }
-        if self.touch_shown() {
-            self.draw_touch(touched);
-        }
         if self.menu.is_some() {
             self.draw_menu();
+        }
+        // Over the menu too: on a touch screen the pad works it and the button closes it.
+        if self.touch_shown() {
+            self.draw_touch(touched);
         }
         if shot && self.shot.as_ref().is_some_and(|(n, _)| *n == self.frames) {
             self.save_shot();
@@ -769,7 +773,15 @@ impl Window {
         let now = self.touch_buttons();
         let (toggle, presses) = touch::menu_presses(self.touch_last, now, self.menu.is_some());
         self.touch_last = now;
-        if toggle && (self.options.settings.menu || self.menu.is_some()) {
+        // The menu's own button in the top right corner: a tap opens or closes it.
+        let tap = self.menu_button_shown() && {
+            let (w, h) = self.output_size();
+            let m = touch::menu_button(w, h);
+            self.fingers.values().any(|&(x, y)| touch::hits(&m, x, y))
+        };
+        let tapped = tap && !self.menu_tap_last;
+        self.menu_tap_last = tap;
+        if (toggle || tapped) && (self.options.settings.menu || self.menu.is_some()) {
             self.toggle_menu();
         }
         for p in presses {
@@ -973,6 +985,11 @@ impl Window {
         (out, fast)
     }
 
+    /// The menu's button is shown with the on-screen pad, while the menu can be opened.
+    fn menu_button_shown(&self) -> bool {
+        self.touch_shown() && (self.options.settings.menu || self.menu.is_some())
+    }
+
     fn touch_buttons(&self) -> u8 {
         if !self.touch_shown() {
             return 0;
@@ -1009,6 +1026,17 @@ impl Window {
                 vertices.push(v(x + r * a1.cos(), y + r * a1.sin()));
             }
         };
+        if self.menu_button_shown() {
+            // A circle with three lines (dots close together), lit while the menu is open.
+            let m = touch::menu_button(w, h);
+            circle(m.x, m.y, m.r, if self.menu.is_some() { 0.45 } else { 0.22 });
+            for row in [-0.3f32, 0.0, 0.3] {
+                for k in 0..9 {
+                    let dx = (k as f32 / 8.0 - 0.5) * m.r;
+                    circle(m.x + dx, m.y + row * m.r, m.r * 0.07, 0.6);
+                }
+            }
+        }
         for c in touch::layout(w, h) {
             let on = pressed & c.buttons != 0;
             circle(c.x, c.y, c.r, if on { 0.45 } else { 0.22 });

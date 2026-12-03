@@ -54,6 +54,24 @@ pub fn layout(w: f32, h: f32) -> [Control; 5] {
     ]
 }
 
+/// The settings menu's button, in the top right corner (as TechnoMageRecomp's pause button: a
+/// phone has no keys for F1, and iOS no back button). It presses no Game Boy button.
+pub fn menu_button(w: f32, h: f32) -> Control {
+    let u = h.min(w) / 8.0;
+    Control {
+        x: w - 1.2 * u,
+        y: 1.2 * u,
+        r: 0.5 * u,
+        buttons: 0,
+    }
+}
+
+/// Whether a finger at (x, y) is on control `c` (a little larger to the touch than drawn).
+pub fn hits(c: &Control, x: f32, y: f32) -> bool {
+    let (dx, dy) = (x - c.x, y - c.y);
+    (dx * dx + dy * dy).sqrt() <= c.r * 1.2
+}
+
 /// The buttons a finger at (x, y) presses. The pad has eight directions; its radius is a little
 /// larger to the touch than drawn, so a thumb sliding off its rim keeps walking.
 pub fn press(controls: &[Control], x: f32, y: f32) -> u8 {
@@ -116,6 +134,19 @@ pub fn menu_presses(last: u8, now: u8, open: bool) -> (bool, Vec<crate::menu::Pr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_button_is_apart_from_the_pad() {
+        let (w, h) = (2400.0, 1080.0);
+        let m = menu_button(w, h);
+        assert!(hits(&m, m.x, m.y) && !hits(&m, w / 2.0, h / 2.0));
+        // No other control there, and it presses no button.
+        assert_eq!(press(&layout(w, h), m.x, m.y), 0);
+        for c in layout(w, h) {
+            let d = ((c.x - m.x).powi(2) + (c.y - m.y).powi(2)).sqrt();
+            assert!(d > (c.r + m.r) * 1.2, "{c:?}");
+        }
+    }
 
     #[test]
     fn start_and_select_open_the_menu_and_the_pad_works_it() {
