@@ -31,7 +31,7 @@ cargo run -p rc-cli -- identify orig/*.gbc                              # which 
 cargo run -p warioland3                      # the shell: finds the dump in orig/, opens the window
 cargo run -p warioland3 -- --check           # identify and stop
 cargo run -p warioland3 -- --headless --frames 600
-tools/test-roms && cargo test -p rc-runtime -- --ignored   # public test ROMs on the interpreter
+tools/test-roms && cargo test --release -p rc-runtime -- --ignored   # Blargg, cgb-acid2, mooneye
 tools/audit.sh                               # what the pre-commit hook runs
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cargo check --target wasm32-unknown-unknown -p rc-platform -p warioland3-web -p rc-web   # the browser side
@@ -54,6 +54,7 @@ the next build of the shell includes it (16 s for a release build on 16 cores he
 cargo run --release -p rc-cli -- lift --trace traces/a.txt --trace traces/b.txt "orig/Wario Land 3 (World) (En,Ja).gbc"
 cargo build --release -p warioland3              # warns if game.toml changed since the lift
 RC_MODE=interp|lifted target/release/warioland3  # force one (default: lifted when built in)
+RC_CODE=generated/warioland3/code-x86_64-sysv.bin target/release/warioland3   # Cranelift's code (recomp native)
 RC_FRAMEHASH=/tmp/l.txt RC_MODE=lifted ...; RC_FRAMEHASH=/tmp/i.txt RC_MODE=interp ...; cmp /tmp/l.txt /tmp/i.txt
 cargo test -p rc-difftest                        # every instruction form, lifted against interpreted
 ```
@@ -74,7 +75,11 @@ Without input the game plays its attract demo, a session that needs no hands:
 ```sh
 RC_TRACE=code RC_TRACE_OUT=traces/attract-demo.txt target/release/warioland3 --headless --frames 30000
 for m in interp lifted; do RC_MODE=$m RC_FRAMEHASH=/tmp/demo-$m.txt target/release/warioland3 --headless --frames 30000; done
+RC_CODE=generated/warioland3/code-x86_64-sysv.bin RC_FRAMEHASH=/tmp/demo-native.txt target/release/warioland3 --headless --frames 30000
+node tools/play-node.mjs "orig/Wario Land 3 (World) (En,Ja).gbc" generated/warioland3/code.wasm 30000 - /tmp/demo-wasm.txt
 ```
+
+All four give the same hashes (checked 2026-12-03).
 
 The converter (M7), as the release page offers it, from the dump and a shell template:
 
@@ -107,9 +112,6 @@ python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS 
 `play.html?rom=URL&code=URL` takes the dump and the code module from URLs instead of the browser's storage
 (local tests; serve them only on your own machine).
 
-Planned (docs/PLAN.md):
-`recomp convert --system <s>` and `recomp template` (M7), `tools/build-web` (M8).
-
 ## Run options
 
 | Option | Meaning |
@@ -120,8 +122,12 @@ Planned (docs/PLAN.md):
 | `--scale N`, `--fullscreen`, `--integer-scale` | the window |
 | `--check` | identify the dump and stop |
 | `--any-rom` | run a cartridge the manifest does not pin (test ROMs) |
-| `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture of frame N as PNG (keep them out of the repository) |
-| `RC_INPUT=N:buttons:frames,...` | headless: hold buttons (`udlrabst`) from frame N for some frames |
+| `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture (or the wider view) of frame N as PNG (keep them out of the repository) |
+| `RC_INPUT=N:buttons:frames,...`, `RC_INPUT=@file` | hold buttons (`udlrabst`) from frame N for some frames, headless and in the window |
+| `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
+| `RC_WINDOW_SHOT=file.png@N` | the window: what it shows at frame N |
+| `RC_CODE=file` | run a native code blob (`recomp native`) instead of the lifted Rust |
+| `RC_PROFILE=1` | at exit, a frame's time split into PPU, APU, host and the rest |
 | `RC_USER_DIR` | where saves go (default: SDL's per-user directory; headless runs save only when this is set) |
 | `RC_FRAMEHASH=file` | each frame's picture hash, one per line (compare runs) |
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (default `traces/run-<pid>.txt`) |
@@ -132,7 +138,7 @@ Planned (docs/PLAN.md):
 | `RC_TRACE=misses` | the ROM addresses the dispatcher interpreted (headless summary always counts them) |
 | `RC_NO_GENERATED=1` (build) | build without `generated/`, as CI does |
 
-Planned: `RC_TRACE=io,fps`, `--bench N`, `--interp` (force the interpreter).
+Planned: `RC_TRACE=io,fps`, `--bench N`.
 
 `recomp disasm ROM BANK:ADDR [COUNT]` prints the code at an address. Disassembly is for looking only: never
 commit, paste or upload it (CONTRIBUTING.md).
@@ -163,8 +169,17 @@ pack wants them: copy the ones to replace into the pack, enlarge and edit them. 
 from them are the game's pictures: keep them out of the repository.
 
 `RC_WINDOW_SHOT=file.png@N` saves what the window shows at frame N (checking the renderer).
-`RC_INPUT` drives the window as it does a headless run (the same frames). `RC_VIEW=256x144` (or any
-`WxH`) gives a headless run the wider view of M6c; its screenshots show the whole view.
+`RC_INPUT` drives the window as it does a headless run (the same frames: a recorded session plays the same
+in both; without input the game plays its attract demo, not the session).
+
+## Wider views (M6c)
+
+In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
+`zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (on a display faster
+than 60 Hz with vsync: the scrolling drawn smoothly between frames, one frame later). The picture stays as it
+is in the middle; around it a level is drawn from its map, other screens get bars. Headless,
+`RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
+whole. Interpolation needs the window and a fast display; it has not been tried on one yet.
 
 ## Testing
 
@@ -172,5 +187,9 @@ from them are the game's pictures: keep them out of the repository.
 - Tests that need the dump or the test ROMs are `#[ignore]`d and read them from `orig/`:
   `cargo test --workspace -- --ignored`. `runtime/tests/tiles.rs` composes every frame from the tile layer
   and compares it with the picture (`RC_INPUT=@file RC_TILE_FRAMES=N` for a recorded session).
-- From M3: difftests of every instruction form (lifted against interpreted, random states) and frame-hash
-  comparisons of scripted runs (lifted against interpreted).
+- Difftests of every instruction form against the interpreter (random states): lifted Rust and native code
+  (`cargo test -p rc-difftest`), the WebAssembly module (`node tools/difftest-wasm.mjs`).
+- Frame-hash comparisons of whole runs against the interpreter: `tools/compare-runs` (a recorded session),
+  the attract demo (above), the browser's module in Node (`tools/play-node.mjs`).
+- `runtime/tests/tiles.rs` `smoothing_cost`: what `tiles = smooth` costs the CPU a frame over a session.
+- The page in Firefox: `node tools/test-web.mjs build/site ROM`.

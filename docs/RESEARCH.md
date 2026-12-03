@@ -71,6 +71,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
   frames): 126 KB of code (48 KB executed), 2 664 entries, 126 tables, no dynamic sites, no problems. Two
   tables had been read too far into code the new trace reached; the discovery now ends a table where code
   turns out to start and makes the map again.
+- The **attract demo** (no input: after the title screen waits, the game plays levels by itself) ran
+  code neither trace had reached: 4 867 places interpreted in 30 000 frames. Its trace adds 217 seeds; the
+  map grows to 142 KB of code (71 384 instructions, 3 014 entries, 138 tables), still no dynamic sites and
+  no problems, and the demo then runs without interpreted ROM code.
 
 ## Hardware accuracy
 
@@ -118,6 +122,8 @@ Headless and unpaced, release build, this machine (16 cores), the scripted run t
 
 | 2026-12-02 | native code (Cranelift), the common instructions inline | 12 300 |
 | 2026-12-02 | lifted Rust, the same run without `RC_FRAMEHASH` | 12 900 |
+| 2026-12-03 | lifted Rust, after mooneye's timing (accesses at the start of their cycle, OAM DMA held) | 13 400 |
+| 2026-12-03 | the same with a 16:9 view drawn every frame (`RC_VIEW=256x144`) | 7 100 |
 
 (The last two without picture hashes: a frame's hash costs about 10 µs.) The dispatcher enters
 compiled code 73 times a frame in either; the converter's native code is within 5 % of `rustc`'s.
@@ -133,4 +139,13 @@ the waiting than about the code; M5 measures per frame of guest work. The lifted
 code: about 210 instructions a frame (the routine at `0xFF80`, mostly).
 
 Building the lifted code (2 710 functions, 63 265 instructions, 12 MB of Rust in eight shards): 16 s for a
-release build on 16 cores, 400 MB at most.
+release build on 16 cores, 400 MB at most. Since the attract demo's seeds: 3 056 functions, 71 384
+instructions.
+
+Other back ends (2026-12-03, without picture hashes unless said): Cranelift's code runs the attract demo at
+8 900 frames a second with hashes; the WebAssembly module in Node about 6 500 frames a second without
+hashes (the recorded session; Node's own hashing of each picture brings it to about 370).
+
+`tiles = smooth` (tiles smoothed with their surroundings, cached): about 0.6 ms of CPU a frame on average over
+the recorded session, 15 to 20 ms on a frame where the whole screen is new (`smoothing_cost`). The scaler
+over a whole 160 × 144 picture would take 10 ms a frame on one core.

@@ -15,8 +15,8 @@
    its C API (`sdl3-sys`) behind a thin layer of our own (`platform/src/sdl.rs`). In the browser the page is the
    host (`web/player.js`), as in TechnoMageRecomp.
 5. **Performance as good as we can make it** (section "Performance"): native code from both `rustc` and
-   Cranelift, cycles counted per block, the hardware caught up lazily, idle time skipped, memory accesses
-   resolved at lift time where the address is known. Measured, not assumed.
+   Cranelift, the hardware caught up lazily, idle time skipped; exact first (cycles and the deadline per
+   instruction), then faster where a measurement asks for it. Measured, not assumed.
 6. **Same architecture and tooling as TechnoMageRecomp**: the workspace, the manifest, the converter with CLI and
    browser page, the shell templates, CI and packaging, the audit and the hooks, the conventions.
 7. **Faithful.** The game logic is the original code, frame for frame: the lifted program and the runtime's
@@ -40,11 +40,11 @@ link cable and the infrared port beyond what the game needs to run; save states 
 | Workspace, conventions, audit, hooks, CI layout | TechnoMageRecomp (`f22fa90`) | taken over in M0, renamed; the audit refuses cartridge files |
 | `rc-manifest` | TechnoMageRecomp | **rewritten**: ROM dumps by hash and header facts, discovery seeds as (bank, address) |
 | `rc-gb` | – | **new**: cartridge header, checksums, banks |
-| `rc-sm83`, `rc-ir`, `rc-discover` | – | **new**: the SM83 has nothing in common with x86; discovery must follow ROM banks |
-| `rc-emit-rust`, `rc-emit-native` (Cranelift), `rc-emit-wasm` | TechnoMageRecomp's design | **new back ends on the new IR**; the blob format, targets and loading taken over |
+| `rc-sm83`, `rc-discover` | – | **new**: the SM83 has nothing in common with x86; discovery must follow ROM banks (`rc-ir` stays an empty crate: decision log) |
+| `rc-emit-rust`, `rc-emit-native` (Cranelift), `rc-emit-wasm` | TechnoMageRecomp's design | **new back ends on `rc-sm83`'s decoded instructions**; the blob format, targets and loading taken over |
 | `rc-convert` (zip, AppImage/SquashFS, APK, Mach-O section, IPA), `rc-web` | TechnoMageRecomp | taken over in M7/M8; the templates carry SDL3 |
 | runtime: bus, MBC5, scheduler, interrupts, dispatcher, interpreter | – | **new** (`rc-runtime`, `rc-abi`) |
-| hardware: PPU, APU, timer, DMA/HDMA, joypad, serial | – | **new** (`rc-hw`) |
+| hardware: PPU, APU, timer (`rc-hw`); DMA/HDMA, joypad, serial (the runtime's bus) | – | **new** |
 | platform | TechnoMageRecomp's Bevy layer | **new on SDL3** |
 | web page, worker, player | TechnoMageRecomp | taken over in M8: no download, a file picker; a 2D canvas instead of WebGL Direct3D |
 
@@ -55,7 +55,7 @@ The cartridge, measured from the dump ([RESEARCH.md](RESEARCH.md)): 2 MiB in 128
 
 ```
  M0 ─ M1 interpreter + hardware (game playable, slowly) ─ M2 find the code ─ M3 lift ─ M4 in game ─ M5 speed ─ M9
-                                       └──────────── M6 platform polish (from M1 on, in parallel) ──────┘   │
+                                       └──── M6 platform polish, M6b tiles, M6c wider views (in parallel) ─┘   │
                                                                      M7 converter ─ M8 browser ─────────────┘
 ```
 
@@ -72,7 +72,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M0 | Foundation | ✅ | Plan and docs; workspace builds (stubs), also for `wasm32-unknown-unknown`; the manifest pins the dump; `recomp identify`/`info`; audit, hooks, CI; the shell opens an SDL3 window. |
 | M1 | Interpreter and hardware | 🔶 | The SM83 interpreter and the whole CGB (PPU, APU, timer, MBC5, DMA/HDMA, double speed) in the runtime; the test ROMs below pass; Wario Land 3 boots and plays its first level interpreted in the SDL3 window, with sound and saving. |
 | M2 | Find the code | 🔶 | `recomp discover`: a code map by (bank, address) with bank tracking, far-call and jump-table hints; together with run traces of a playthrough 100 % of executed ROM code is in the map. |
-| M3 | Lift and build | ✅ | `rc-sm83` semantics and `rc-ir`; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
+| M3 | Lift and build | ✅ | `rc-sm83` decoding and `rc_abi::ops` semantics; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
@@ -100,7 +100,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
 - [ ] CI green on GitHub (not pushed yet)
 - [x] SDL3 from source, linked statically (`--features sdl-static`), builds and runs here
-- [ ] Icon (`tools/icons/warioland3.svg`, a drawing of our own: no Nintendo artwork)
+- [x] Icon (`tools/icons/warioland3.svg`, a drawing of our own: no Nintendo artwork), used by the AppImage
+      and the page
 - [ ] `CMakeLists.txt` + `.vscode/` as the optional IDE front end (as TechnoMageRecomp), once there is
       something to lift and debug
 
@@ -124,7 +125,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       cycle (docs/RESEARCH.md)
 - [ ] PPU details still open: the LY=153 quirk, mode 3's exact length with objects and the window, VRAM
       refused in mode 3
-- [x] OAM DMA (at once), general and HBlank HDMA (CPU stalled for its cycles)
+- [x] OAM DMA (the bytes at once, OAM held from the CPU for a start cycle and 160 more), general and HBlank
+      HDMA (CPU stalled for its cycles)
 - [x] `timer` (closed form), joypad (and its interrupt), `serial` (no partner), KEY1, the undocumented
       `FF72..FF77`
 - [x] `apu`: four channels, frame sequencer, wave RAM, PCM12/PCM34, NR52; each sample the average over its
@@ -160,7 +162,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Run traces folded in (`recomp discover --trace traces/*.txt`)
 - [x] Bank-0 code that calls banked addresses with the bank its caller left (callbacks): the caller's bank
       is carried into it; sites with no known bank kept as dynamic (none left with the first trace)
-- [ ] Traces of a whole playthrough (by hand, `RC_TRACE=code`), and the seeds the manifest needs
+- [ ] Traces of a whole playthrough (by hand, `RC_TRACE=code`), and the seeds the manifest needs (so far:
+      the intro and the first level by script, and the attract demo; see M4)
 - [x] Code executed from RAM identified: transfers into RAM and RAM code the traces ran, listed
 - [ ] RAM routines: the interpreter runs them, or a recognised one gets a native stand-in
 - [x] Coverage report per bank (code found, code executed, entries, dynamic sites) and `codemap.json`,
@@ -169,7 +172,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 ### M3 – Lift and build
 
 - [x] Semantics: `rc-emit-rust` writes each decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which
-      mirror the interpreter cycle for cycle; `rc-ir` follows with the second back end (decision log)
+      mirror the interpreter cycle for cycle; no IR between them (decision log)
 - [x] Difftests (`runtime/difftest`): every instruction form (the 245 opcodes and 256 `CB` ones) lifted and
       interpreted from 40 random states each; registers, flags, cycles, the deadline and memory agree. A
       bug planted in one operation is caught (checked by hand)
@@ -190,7 +193,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Frame-hash comparison lifted against interpreted over long scripted runs: identical so far
 - [x] The attract demo (no input: the game plays levels by itself) traced and seeded: 217 new entries,
       the code map from 63 265 to 71 384 instructions; 30 000 frames of it without interpreted ROM code,
-      identical lifted and interpreted
+      the same frames from the interpreter, lifted Rust, Cranelift's code and the WebAssembly module
 - [x] Sessions recorded (`RC_RECORD`, the buttons of every frame) and replayed headless (`RC_INPUT=@file`)
       identically; `tools/compare-runs` replays one on both and compares the frames
 - [ ] The same comparison over a whole playthrough's recording (by hand)
@@ -217,7 +220,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       for fast forward
 - [x] Touch: a pad (eight directions) and A, B, Select, Start drawn translucent over the picture once a
       finger touches the screen (`touch = auto`), or always, or never; the layout and hit test in
-      `rc_platform::touch` (tested), shared with the browser later
+      `rc_platform::touch` (tested), which the page's player mirrors in `web/player.js`
 - [x] Sound: the stream's playback rate follows the queue (three frames' worth, at most one percent off),
       so pacing by the display and the Game Boy's clock never drift apart; volume
 - [x] Pacing by vsync when the display runs at 58.5 to 61.5 Hz, else by the clock; fast forward (Tab, the
@@ -281,14 +284,17 @@ of a wider one; the game's state is never changed for the view, except by the op
       edges, room transitions, the window layer when it shows
 - [ ] Optional, a gameplay change (as sml2-rs): objects activated in a wider window around the camera, so
       enemies at the sides are alive when seen; a patch of the game's activation bounds, off by default
-- [ ] Setting `interpolate = off | on`
-- [ ] Frame interpolation: on displays above 60 Hz, pictures between two frames drawn one frame behind,
-      from the tile layer of both: the BG's scroll per line and each object (by OAM slot) moved part of
-      the way, only where the step is small and the same tile (no blends across a cut, a teleport, a
-      scroll wrap or a palette change); read-only, the game runs at its own 59.73 Hz
-- [ ] Tests: with the view off, frames equal the plain picture; with it on, the middle 160 × 144 equals
-      the plain picture in every frame of the recorded session; interpolation at t = 0 and 1 equals the
-      frames themselves
+- [x] Setting `interpolate`; the camera's motion interpolated: with vsync and a display above 70 Hz the
+      view carries an 8-pixel margin and the world position, and a small step of the camera is drawn over
+      the frame's time, a picture each refresh, one frame behind (screens without a map, jumps and fast
+      forward as they are); the game runs at its own 59.73 Hz. **Untested on a display faster than 60 Hz**
+      (none here); the window says at start whether it interpolates
+- [ ] Objects interpolated too (by OAM slot, only where the step is small and the tile the same): now
+      objects moving on screen still step at 60 Hz
+- [x] The middle of the view is the picture itself (copied, a unit test in `rc_hw::wide`); headless
+      captures (`RC_VIEW`) of the first level checked by eye at 16:9 and zoom 50 %
+- [ ] Tests over the recorded session: the middle equals the plain picture in every frame with the view
+      on; interpolation at t = 1 equals the frame itself
 
 ### M7 – Converter and native platforms
 
@@ -300,7 +306,8 @@ of a wider one; the game's state is never changed for the view, except by the op
       ARM64), or run in place from the program's `__TEXT,__rcode` (iOS); the dispatcher runs native and
       Rust entries alike
 - [x] Discovery without traces: `games/warioland3/seeds.txt` (`recomp seeds`, addresses only) makes the
-      converter's map the same as the traced one (63 265 instructions, all executed code)
+      converter's map the same as the traced one (63 265 instructions, all executed code; 71 384 since the
+      attract demo's seeds)
 - [x] `rc-convert`: templates and packages as zip, AppImage (TechnoMageRecomp's SquashFS writer), signed
       APK and IPA (its APK and Mach-O writers); `recomp template`, `recomp convert`, `recomp native`
 - [x] End to end here: a shell built without lifted code (`RC_NO_GENERATED`, SDL3 static) as the Linux
@@ -353,7 +360,9 @@ of a wider one; the game's state is never changed for the view, except by the op
 
 The Game Boy Color is slow (8.4 MHz at double speed) and any modern machine runs it fast; the aim is to spend
 as little as possible anyway, so phones stay cool, the browser is smooth and fast forward is fast. The
-measures, roughly by their weight:
+measures, roughly by their weight. **Status:** 1, 4, 8 and 9 are in place; 2, 3, 5 and 6 are not, since the
+exact model (a deadline check per instruction) already costs only about 0.075 ms of a frame's 16.7 here
+(docs/RESEARCH.md, "Measurements"); they wait until a slower target needs them (M5).
 
 1. **Native code, no decoding.** Every ROM function lifted ahead of time; `rustc` for development builds
    (optimised, fat LTO in `dist`), Cranelift for the converter, WebAssembly in the browser.
@@ -374,7 +383,7 @@ measures, roughly by their weight:
    arithmetic never computes H or N.
 7. **Calls as calls.** Guest calls are host calls, `ret` a host return with one compare (the model in
    ARCHITECTURE.md); the dispatcher is needed only for indirect jumps, mismatched returns and interrupts, with
-   per-bank sorted tables and a direct-mapped cache in front.
+   one hash table of every block start.
 8. **The picture once a frame.** The PPU writes final `0x00RRGGBB` pixels through a palette cache (palettes
    change rarely); the platform uploads 92 KiB to one streaming texture; SDL's renderer scales on the GPU.
 9. **No threads to hand over between.** The guest runs on the main thread and is paced inside its VBlank:
@@ -388,17 +397,18 @@ column in it after flipping, its palette) and, if an object shows there, the obj
 effects need no special case: a scroll change in the middle of a line simply makes the pixels after it come from
 other tile columns.
 
-The platform turns that into textures. Each tile in use is identified by its contents (the hash of its 16
-bytes), so a tile copied elsewhere in VRAM or reloaded later is the same texture; its pixels with the palette's
+The platform turns that into textures. Each tile in use is identified by its contents (its 16 bytes and its
+four colours), so a tile copied elsewhere in VRAM or reloaded later is the same texture; its pixels with the palette's
 colours go into an atlas texture. The frame is drawn as quads: a run of pixels on a line from one tile row is
 one quad sampling that row, and equal runs on the following lines of the same tile merge into one quad, so a
 screen without raster effects is about 20×18 background quads plus the objects. Because a quad samples the
 tile's texture rather than copying its 8 pixels, the texture behind it can be anything of the same aspect:
 
 - **edited tiles** from a texture pack (a PNG per tile hash, larger than 8×8 if wanted, with alpha),
-- **enlarged tiles** from an edge-directed scaler, computed once per tile,
-- **text** drawn from an outline font: the manifest maps the font's tiles to characters, and those quads take
-  their glyph from a TrueType font rasterised at the window's resolution.
+- **enlarged tiles** from an edge-directed scaler, computed once per tile and its surroundings (so smoothed
+  edges run on across tile borders),
+- **text** drawn from an outline font: a pack's `glyphs.txt` maps tile shapes to characters, and those quads
+  take their glyph from the pack's TrueType font.
 
 Objects are drawn over the background in the same pass, with alpha, so smoothed or edited edges blend with
 whatever is behind them. The cost stays small: one pass over the frame's pixels to build the quads, and only
@@ -419,10 +429,10 @@ new tiles are uploaded.
 | Bank switching hides call targets | functions not found; the interpreter runs them (slow, but correct) | bank tracking, manifest hints for the game's far-call routines, run traces of a playthrough, misses logged |
 | Stack tricks (return address popped, inline data, computed returns) | host stack and guest stack disagree | the return check after every call and enterable block starts (ARCHITECTURE.md): correctness never depends on the host stack |
 | Mid-scanline effects (palette or scroll writes during mode 3) | wrong pictures in raster effects | the PPU replays mid-line writes at their dot; `cgb-acid2` and frame comparisons against the interpreter; hand-checked against hardware captures where needed |
-| Interrupt latency: checks only at block ends | an interrupt a few instructions late | blocks are short; checks also after writes to IE, IF and after `ei`; timing-sensitive spots get finer checks by manifest hint |
+| Interrupt latency, should checks move to block ends (M5) | an interrupt a few instructions late | today the deadline is checked before every instruction, so interrupts come at the interpreter's instruction; batching only with the frame comparisons unchanged |
 | SDL3 brings C (and Java on Android) | the "Rust only" rule | our sources stay Rust; SDL3 is a dependency built by its crate, and its Java classes are compiled by CI from SDL's source (decision log) |
 | `rustc` on lifted code | build times | shards per bank group, as TechnoMageRecomp (measured in M3); Cranelift for quick turns |
-| JSPI in browsers | Safari | JSPI is in Chrome and Firefox; Safari not a target for v1.0 (as TechnoMageRecomp) |
+| Browsers | Safari, phones | no JSPI needed (one frame per call); tested in Firefox only so far (`tools/test-web.mjs`) |
 | Copyright | the project's existence | no ROM, no code, no disassembly, no artwork in the repository or its downloads; the player converts their own dump on their own machine |
 
 ## Open questions
@@ -438,7 +448,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 6. Save states: lifted code keeps guest state on the host stack between calls, so a state can be saved only
    where the host stack is empty (the dispatcher's loop); is there such a point once a frame?
 7. Wider views (M6c): where is the level's tile map, how far has the game filled the BG map around the
-   screen, and how does it decide which objects live and are drawn?
+   screen, and how does it decide which objects live and are drawn? (The first two answered for the first
+   level.)
 
 ## Decision log
 
@@ -448,7 +459,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
 | 2026-12-02 | **"Rust only" means our sources**: no C, C++, assembly or Java in the repository, and no C compiled for our code. SDL3 is the one C dependency, built by its crate; on Android its `SDLActivity` Java classes are compiled by CI from SDL's source into the template (SDL has no NativeActivity backend). |
 | 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain exports for `web/player.js`. |
-| 2026-12-03 | **No JSPI**, unlike TechnoMageRecomp: the page runs one frame per call. The machine stops at the frame's end and lifted code unwinds to the dispatcher, which it may do at any instruction anyway; the next call carries on at `pc`, the guest's own stack holding what is still to return to. So the player needs nothing a browser may lack, runs in Node for tests, and keeps one thread. |
 | 2026-12-02 | **No download**: Wario Land 3 is Nintendo's and sold today, not abandonware. The converter (CLI and page) takes the player's own dump, checked by SHA-256 against the manifest; nothing in the project fetches or ships it. |
 | 2026-12-02 | **The interpreter first** (M1): an exact SM83 interpreter with the whole Color Game Boy runs the game before anything is lifted. It is the reference for difftests and frame comparisons, gives the run traces discovery needs, and stays as the fallback for code in RAM and for anything discovery missed. |
 | 2026-12-02 | **Calls as host calls with a return check, every block enterable**: lifted `call` is a host call; `ret` pops into `pc` and returns; the caller continues only when `pc` is its continuation, else it returns too and the dispatcher enters the code at `pc`. Since every block start is an entry, the guest stack alone decides where execution goes (stack tricks work), and a long chain of jumps between functions can always be cut by returning to the dispatcher. |
@@ -458,6 +468,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **Discovery trusts the traces first, then bank summaries, never a guess about the bank**: what a trace executed is code for certain and placed before any walk; the bank in bank-0 code is a set of possible banks, carried from callers and changed by what each called routine is known to leave mapped (a summary per routine); where it is not known, the site stays dynamic (the lifted code will dispatch on the mapped bank there) rather than being guessed. A wrong static target would run the wrong bank's code; a dynamic one only costs a lookup. |
 | 2026-12-02 | **Lifted code first exact, then fast**: generated code counts cycles as the interpreter does (each memory access on its cycle) and compares the deadline before every instruction; the runtime lowers the deadline whenever an interrupt is due or `ei` takes effect. So the lifted program takes every interrupt at the same instruction as the interpreter and gives the same frames, which is the main test. Batching cycles per block and checking once per block are M5's, each measured against the frame hashes. |
 | 2026-12-02 | **No IR yet**: `rc-emit-rust` writes the decoded instruction (`rc-sm83`) as calls to `rc_abi::ops`, which `rustc` inlines; the same operations as the interpreter's, held to them by the difftests. `rc-ir` comes with the second back end (Cranelift, M7) or the block-level optimisations (flag liveness, M5), whichever is first. |
-| 2026-12-02 | **Leaving through the dispatcher**: a lifted function makes a host call only for a guest `call` to lifted code, and checks the guest returned to the continuation; jumps into other functions, `jp hl`, banked targets of bank-0 code and every surprise set `pc` and return, up to the dispatcher, which enters the code at `pc` (every block start is in the table) or interprets. The host stack never holds a frame the guest abandoned, and interrupt handlers run nested inside the service. |
+| 2026-12-02 | **Leaving through the dispatcher**: a lifted function makes a host call only for a guest `call` to lifted code, and checks the guest returned to the continuation; jumps into other functions, `jp hl`, banked targets of bank-0 code and every surprise set `pc` and return, up to the dispatcher, which enters the code at `pc` (every block start is in the table) or interprets. The host stack never holds a frame the guest abandoned. An interrupt is entered by setting `pc` to its vector; its handler runs through the dispatcher like any other code. |
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |
-| 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from the BG map and, game-specifically, the level's map in WRAM; the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
+| 2026-12-03 | **No JSPI**, unlike TechnoMageRecomp: the page runs one frame per call. The machine stops at the frame's end and lifted code unwinds to the dispatcher, which it may do at any instruction anyway; the next call carries on at `pc`, the guest's own stack holding what is still to return to. So the player needs nothing a browser may lack, runs in Node for tests, and keeps one thread. |
+| 2026-12-03 | **No IR after all**: Cranelift (M7) and WebAssembly (M8) emit straight from `rc-sm83`'s decoded instructions, each with the common instructions inline and the rest through the runtime's `exec`, held to the interpreter by the same difftests. An IR would pay off only for block-level optimisations (flag liveness, cycle batching), which wait for a slower target (M5); `rc-ir` stays an empty crate until then. |
+| 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |

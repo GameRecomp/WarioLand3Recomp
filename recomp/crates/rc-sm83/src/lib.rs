@@ -4,9 +4,9 @@
 //! [`decode`] turns the bytes at an address into an [`Insn`]: its [`Op`] with operands, its
 //! length, its cycle counts (machine cycles, branch not taken and taken) and how control leaves
 //! it ([`Flow`]). The discovery, the lifter and the disassembler share it; the runtime's
-//! interpreter has its own table of cycle counts, and a test holds the two to each other.
-//!
-//! Planned (M3): `sem`, each form as `rc-ir` statements.
+//! interpreter has its own table of cycle counts, and a test holds the two to each other. The
+//! semantics are the runtime's (`rc_abi::ops`, the interpreter, the back ends' inline code), held
+//! together by the difftests (docs/PLAN.md, decision log: no IR).
 
 use std::fmt;
 

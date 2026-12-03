@@ -14,9 +14,11 @@ CPU and timing ROMs, `cgb-acid2` and 60 of mooneye's 67 CGB tests (`tools/test-r
 lifted to Rust, native code (Cranelift, the converter's) and WebAssembly (the browser's); each gives the
 interpreter's frames over the recorded session, and difftests hold every instruction form to it. The SDL3
 shell has sound, gamepads, touch, saves, and the tiles as textures (packs, seamless smoothing, outline
-font). `recomp convert` and the converter page (`web/`, `rc-web`) make packages for every system; the page
-plays in the browser (tested in Firefox with `tools/test-web.mjs`). Open: a playthrough by hand with traces
-(M4), device and CI runs (M7, M9), the wider views (M6c: widescreen, zoom-out, frame interpolation).
+font), widescreen and zoom-out around the unchanged picture (levels drawn from their map), and an
+interpolation of the camera's motion for fast displays (untested on one). `recomp convert` and the converter
+page (`web/`, `rc-web`) make packages for every system; the page plays in the browser (tested in Firefox
+with `tools/test-web.mjs`). Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9), the
+rest of M6c (objects interpolated, the tile layer as wide as the view, the opt-in wider object window).
 
 ```sh
 cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"
@@ -34,7 +36,9 @@ tools/audit.sh                            # what the pre-commit hook runs
 - Lifted `call` is a host call with a return check; every block start is enterable; the interpreter is the
   reference and the fallback (decision log).
 - The guest runs on the main thread and is paced inside VBlank (`rc_platform::Host::frame`); the browser
-  suspends there with JSPI.
+  runs one frame per call, lifted code unwinding to the dispatcher (no JSPI).
+- Every back end (lifted Rust, Cranelift's native code, the WebAssembly module) is held to the interpreter:
+  difftests of every instruction form and frame hashes of whole runs (a recorded session, the attract demo).
 
 ## Conventions (same as the sister projects)
 

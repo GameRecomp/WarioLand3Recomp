@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "rc-sm83"
-description = "SM83 (Game Boy CPU) decoder and instruction semantics into rc-ir"
+description = "SM83 (Game Boy CPU) decoder: lengths, operands, cycles, control flow"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

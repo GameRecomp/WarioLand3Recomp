@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 [package]
 name = "rc-ir"
-description = "The intermediate representation between SM83 semantics and the back ends"
+description = "Empty for now: an IR for block-level optimisations, should they be needed"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -33,8 +33,9 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
 ## Style
 
 - Rust: stable toolchain, `cargo fmt`, `cargo clippy --all-targets -- -D warnings`. `unsafe` only in `rc-abi`
-  and `rc-runtime` (memory map, executable memory) and in the platform layer (SDL), each block with a
-  `// SAFETY:` comment.
+  and `rc-runtime` (memory map, executable memory), the platform layer (SDL), the shells
+  (`games/warioland3`: Android's entry, iOS's code section; `warioland3-web`) and `rc-web` (plain exports),
+  each block with a `// SAFETY:` comment; every other crate forbids it.
 - Docs: English, short sentences, facts with sources. Open questions are marked **(open)** in
   [docs/RESEARCH.md](docs/RESEARCH.md).
 

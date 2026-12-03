@@ -23,18 +23,25 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 ## State
 
 **It runs.** The game's code is recompiled into Rust or native code (Cranelift) or WebAssembly, and each gives
-the same pictures as the runtime's own interpreter, frame for frame, through the intro and the first level so
-far. The SDL3 window has sound, gamepads, touch, saving, colour correction, and the tiles as textures (packs,
-smoothing, outline fonts). The converter makes packages for every system from your dump; the browser page
-plays it in the browser. Not yet played through, and the packages for Windows, macOS, Android and iOS and the
-page in a real browser are untested so far. See [docs/PLAN.md](docs/PLAN.md).
+the same pictures as the runtime's own interpreter, frame for frame, through the intro, the first level and
+the game's attract demo so far. The hardware around it passes Blargg's CPU and timing tests, `cgb-acid2` and
+60 of mooneye's 67 tests for the Color Game Boy. The SDL3 window has sound, gamepads, touch, saving, colour
+correction, the tiles as textures (packs, seamless smoothing, outline fonts), widescreen (16:9, 21:9) and
+zoom-out with the level drawn around the original picture, and smoothed scrolling on displays faster than
+60 Hz. The converter makes packages for every system from your dump; the browser page plays it in the
+browser (tested in Firefox). Not yet played through; the packages for Windows, macOS, Android and iOS, the
+page in other browsers and the smoothed scrolling are untested so far. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Playing (once it is ready)
 
 1. Download the converter for your system from the releases, or open the converter page.
 2. `recomp convert "Wario Land 3 (World) (En,Ja).gbc" --system linux` (or `windows`, `macos`, `android`,
    `ios`, `linux-arm64`, `windows-arm64`) writes the game ready to run.
-3. Or choose "Browser" on the page: the game is converted and stored in your browser and runs there.
+3. Or choose "Play in this browser" on the page: the game is converted and stored in your browser and runs
+   there.
+4. Options (window size, colours, gamepad layout, tiles and packs, widescreen, zoom, smoothed scrolling) are
+   in `WarioLand3Recomp.cfg`, written with explanations on the first start
+   ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Keys and settings").
 
 ## For developers
 
