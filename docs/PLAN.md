@@ -254,7 +254,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       colour correction (`colors = lcd`), frame blending
 - [ ] Gamepads, touch, vsync pacing and the sound's rate control tried by hand on devices (none here)
 - [x] An in-game overlay menu for the settings (`rc_platform::menu`, F1 or Back + Start; on a touch screen
-      Start + Select on the on-screen pad, which then works it; Android's back button): the file's
+      the on-screen pad's menu button (top right, as TechnoMageRecomp's) or Start + Select, the pad drawn
+      over the menu and working it; Android's back button): the file's
       settings with their values, a pixel font of our own, changes at once where the window can make them
       (size, full screen, view, zoom, volume, pad, touch, blending, smooth scrolling), vsync, colours and
       tiles at the next start; saved to the file. Checked on a window capture; keys and gamepad by hand
