@@ -90,7 +90,7 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
 | Blargg `cpu_instrs`, `instr_timing`, `mem_timing`, `halt_bug` | pass |
 | `cgb-acid2` | pass, identical to the reference image pixel for pixel |
 | Blargg `cgb_sound` | 8 of 12: **(open)** 03 (trigger), 05 (sweep details), 09 (wave RAM read while playing), 12 (wave RAM write while playing) |
-| mooneye-test-suite (CGB's: no suffix, or `C`/`cgb`; MBC5 only) | 60 of 67. **(open)**: `oam_dma_start` (the bus conflicts while OAM DMA runs), `intr_2_mode0_timing_sprites` (mode 3's length with objects, to the dot); and five that test a CGB running a DMG cartridge (`unused_hwio-C`, `boot_div-cgb0`, `boot_div-cgbABCDE`, `boot_hwio-C`, `boot_regs-cgb`: compatibility mode, which the machine never enters) |
+| mooneye-test-suite (CGB's: no suffix, or `C`/`cgb`; MBC5 only) | 61 of 67. **(open)**: `oam_dma_start` (the bus conflicts while OAM DMA runs); and five that test a CGB running a DMG cartridge (`unused_hwio-C`, `boot_div-cgb0`, `boot_div-cgbABCDE`, `boot_hwio-C`, `boot_regs-cgb`: compatibility mode, which the machine never enters) |
 
 What mooneye taught (2026-12-03), each now in the runtime:
 
@@ -114,6 +114,12 @@ What mooneye taught (2026-12-03), each now in the runtime:
 - In the game: 51 of the recorded session's 18 400 frames change (two bursts where a coin springs from a
   block another way: the game draws on DIV or LY for chance, read a cycle earlier now); interpreter and
   lifted code stay identical.
+
+- Mode 3 (2026-12-03): 169 dots after STAT shows it (172 of fetching from dot 81) plus SCX mod 8, 6 for the
+  window where it begins, and per object (in x order) 6 plus the wait for the background tile under its
+  left edge (its pixels right of the edge less 2, once per tile; the first at OAM x 0 waits 5). Fitted
+  to mooneye's 105 sprite cases at once; the game never touches VRAM in mode 3 (the pictures with VRAM
+  refused are the same).
 
 ## Measurements
 

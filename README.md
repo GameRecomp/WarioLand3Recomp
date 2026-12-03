@@ -25,7 +25,7 @@ Pinned by its checksum ([docs/TARGETS.md](docs/TARGETS.md)); the converter refus
 **It runs.** The game's code is recompiled into Rust or native code (Cranelift) or WebAssembly, and each gives
 the same pictures as the runtime's own interpreter, frame for frame, through the intro, the first level and
 the game's attract demo so far. The hardware around it passes Blargg's CPU and timing tests, `cgb-acid2` and
-60 of mooneye's 67 tests for the Color Game Boy. The SDL3 window has sound, gamepads, touch, saving, colour
+61 of mooneye's 67 tests for the Color Game Boy. The SDL3 window has sound, gamepads, touch, saving, colour
 correction, the tiles as textures (packs, seamless smoothing, outline fonts), widescreen (16:9, 21:9) and
 zoom-out with the level drawn around the original picture, and smoothed scrolling on displays faster than
 60 Hz. The converter makes packages for every system from your dump; the browser page plays it in the
