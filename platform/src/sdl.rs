@@ -899,7 +899,12 @@ impl Host for Window {
         let (keys, key_fast) = self.keyboard();
         let (pad, pad_fast) = self.gamepad();
         let touched = self.touch_buttons();
-        let fast_forward = key_fast || pad_fast;
+        // `RC_WINDOW_SHOT`: the frames before the shot's run unpaced (but the last few).
+        let to_shot = self
+            .shot
+            .as_ref()
+            .is_some_and(|(n, _)| self.frames + 4 < *n);
+        let fast_forward = key_fast || pad_fast || to_shot;
         // The camera's step since the last frame, when it is one to draw smoothly (small: not a
         // jump to another room).
         let origin = wide.and_then(|w| w.origin);
