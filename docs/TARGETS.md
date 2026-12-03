@@ -1,5 +1,7 @@
 # Targets
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 The cartridge images the project runs, pinned by hash in `games/warioland3/game.toml`. Only these are accepted:
 the recompiler's seeds and hints are addresses in exactly this code.
 

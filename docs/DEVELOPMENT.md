@@ -1,5 +1,7 @@
 # Development
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 ## Setup
 
 ```sh
@@ -112,6 +114,12 @@ python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS 
 `play.html?rom=URL&code=URL` takes the dump and the code module from URLs instead of the browser's storage
 (local tests; serve them only on your own machine).
 
+## Systems
+
+`platforms.json` lists the systems packages are made for. macOS and iOS are `false` (switched off): the
+converter page leaves them out and `recomp convert`/`template` refuse them. To switch one on, set it `true`
+and bring back its job in `.github/workflows/release.yml` (and `macos-latest` in `ci.yml`).
+
 ## VS Code (optional)
 
 `CMakeLists.txt` is a front end over cargo for IDEs (CMake Tools; nothing is compiled by CMake itself):
@@ -168,6 +176,9 @@ trigger for fast forward. A touch screen gets an on-screen pad.
 Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, else SDL's per-user
 directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
 first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
+
+Everything that is not the original is a setting, off unless the README's table ("As the original") says
+otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu.
 
 **F1** (or Back and Start together on a gamepad) opens the settings menu over the game, which waits: up
 and down choose, left and right (or Enter / A) change, "save and close" writes the file, Escape / B closes

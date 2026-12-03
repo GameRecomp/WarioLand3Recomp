@@ -1,5 +1,7 @@
 # Architecture
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 ## Overview
 
 ```

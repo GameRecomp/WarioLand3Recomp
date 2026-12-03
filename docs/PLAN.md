@@ -1,5 +1,7 @@
 # Plan
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 ## Goals
 
 1. **Wario Land 3 runs natively** from the player's own cartridge dump: *Wario Land 3* (Nintendo, 2000, Game
@@ -7,6 +9,7 @@
    game's code is translated ahead of time ("static recompilation") into native code; around it runs a
    replacement for the Color Game Boy's hardware. No emulator core and no interpreter on the hot path.
 2. **Platforms as TechnoMageRecomp: Windows and Linux (x86-64 and ARM64), macOS, Android, iOS and the browser.**
+   macOS and iOS are switched off for now (decision log, 2026-12-03).
    `platforms.json` lists them; the converter (CLI and page) builds a package for each.
 3. **Our code is Rust only.** The recompiler, the runtime, the hardware, the platform layer, the converter and
    the lifted game code are Rust. No C, C++, assembly or Java sources in the repository; `tools/audit.sh`
@@ -75,10 +78,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M3 | Lift and build | ✅ | `rc-sm83` decoding and `rc_abi::ops` semantics; difftests of every instruction form against the interpreter; `rc-emit-rust` output compiles warning-free in shards; the lifted program runs the intro with the interpreter as fallback. |
 | M4 | In game | 🔶 | The game plays through lifted; no interpreter fallback in ROM code during a playthrough (misses logged and seeded); scripted runs give the same frames lifted and interpreted. |
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
-| M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows, Linux, macOS. |
+| M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows and Linux. Everything not original behind a setting. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
-| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
+| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
 
@@ -250,7 +253,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (size, full screen, view, zoom, volume, pad, touch, blending, smooth scrolling), vsync, colours and
       tiles at the next start; saved to the file. Checked on a window capture; keys and gamepad by hand
       still to do
-- [ ] Windows, Linux, macOS checked by hand
+- [ ] Windows and Linux checked by hand (macOS switched off)
+- [x] Everything that is not the original behind a setting, the original by default (README, "As the
+      original"): `fast_forward` and `menu` added (on by default; neither changes the game), the browser
+      player's fast forward a switch in its bar
 
 ### M6b – Tiles as textures
 
@@ -368,7 +374,10 @@ of a wider one; the game's state is never changed for the view, except by the op
       `classes.dex` (no Java here); the shell reads the dump and its code from the APK's assets through
       SDL. **Untested**: no SDK, NDK or device here
 - [ ] The release workflow run and fixed until green
-- [ ] Each package started on its system by hand (Windows, macOS, ARM64, Android, iOS: none here)
+- [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
+- [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
+      jobs in the release workflow and CI off); their code (Mach-O, the universal shell, iOS's code
+      section) stays for switching them on again
 
 ### M8 – Browser
 
@@ -521,3 +530,5 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
+| 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
+| 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |

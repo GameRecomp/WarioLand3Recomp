@@ -1,7 +1,9 @@
 # WarioLand3Recomp
 
-**Play *Wario Land 3* (Game Boy Color) natively on Windows, Linux (x86-64 and ARM64), macOS, Android and iOS,
-or right in your browser, from your own cartridge dump.**
+<p align="center"><img src="tools/icons/warioland3.svg" width="128" height="128" alt=""></p>
+
+**Play *Wario Land 3* (Game Boy Color) natively on Windows, Linux (x86-64 and ARM64) and Android, or right in
+your browser, from your own cartridge dump.** (macOS and iOS are switched off for now.)
 
 WarioLand3Recomp is an unofficial project that rebuilds the game as a native program: no emulator. The game's
 own code is translated ahead of time ("static recompilation") into native code and runs on a small Rust
@@ -29,19 +31,39 @@ the game's attract demo so far. The hardware around it passes Blargg's CPU and t
 correction, the tiles as textures (packs, seamless smoothing, outline fonts), widescreen (16:9, 21:9) and
 zoom-out with the level drawn around the original picture, and smoothed scrolling on displays faster than
 60 Hz. The converter makes packages for every system from your dump; the browser page plays it in the
-browser (tested in Firefox). Not yet played through; the packages for Windows, macOS, Android and iOS, the
+browser (tested in Firefox). Not yet played through; the packages for Windows and Android, the
 page in other browsers and the smoothed scrolling are untested so far. See [docs/PLAN.md](docs/PLAN.md).
 
 ## Playing (once it is ready)
 
 1. Download the converter for your system from the releases, or open the converter page.
-2. `recomp convert "Wario Land 3 (World) (En,Ja).gbc" --system linux` (or `windows`, `macos`, `android`,
-   `ios`, `linux-arm64`, `windows-arm64`) writes the game ready to run.
+2. `recomp convert "Wario Land 3 (World) (En,Ja).gbc" --system linux` (or `windows`, `android`,
+   `linux-arm64`, `windows-arm64`) writes the game ready to run.
 3. Or choose "Play in this browser" on the page: the game is converted and stored in your browser and runs
    there.
 4. Options (window size, colours, gamepad layout, tiles and packs, widescreen, zoom, smoothed scrolling) are
    in `WarioLand3Recomp.cfg`, written with explanations on the first start, or in the menu (F1)
    ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Keys and settings").
+
+## As the original, unless you choose otherwise
+
+Out of the box the game looks, sounds and plays as on a Color Game Boy: the 160 × 144 picture, the game's own
+colours, no smoothing, no wider view. Everything that is not the original is a setting (in
+`WarioLand3Recomp.cfg` or the menu, F1), and off unless noted:
+
+| Setting | What it changes | Default |
+|---|---|---|
+| `colors = lcd` | colours closer to the Color Game Boy's screen | raw (the game's own) |
+| `frame_blend` | each picture blended with the one before | off |
+| `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | off |
+| `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture | original, 100 |
+| `interpolate` | on displays above 60 Hz the camera and objects drawn between the game's frames | off |
+| `fast_forward` | fast forward while Tab or the right trigger is held | on |
+| `menu` | the settings menu over the game (F1, Back + Start) | on |
+| `touch` | the on-screen pad on touch screens | auto (when touched) |
+
+The browser player has a switch for fast forward in its bar. What the runtime does to run faster (lifted code,
+skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
 
 ## Saves
 

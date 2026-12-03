@@ -1,5 +1,7 @@
 # Research
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 Findings about the game and the hardware, in our own words, with addresses where they help. Unknowns are marked
 **(open)**. No disassembly, no listings, no game text.
 

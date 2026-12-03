@@ -1,5 +1,7 @@
 # Wario Land 3's saves
 
+<img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
+
 The 32 KiB battery RAM (MBC5, four banks of 8 KiB), as found by watching the game save and load and by
 following where it copies from (2026-12-03). The editor `wl3save` (`games/warioland3-save`) reads and
 writes all of it; its in-game test loads an edited save in the game and checks every value.
