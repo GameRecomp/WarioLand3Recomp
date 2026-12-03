@@ -260,6 +260,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (size, full screen, view, zoom, volume, pad, touch, blending, smooth scrolling), vsync, colours and
       tiles at the next start; saved to the file. Checked on a window capture; keys and gamepad by hand
       still to do
+- [x] The menu scrolls (16 lines in sight, a bar at the right edge; a unit test); `show_fps`, the game's
+      frames a second in the top left corner, in the window (the menu's letters) and the browser
+      (`tools/test-web.mjs` reads it); checked on window captures
 - [ ] Windows and Linux checked by hand (macOS switched off)
 - [x] Everything that is not the original behind a setting, the original by default (README, "As the
       original"): `fast_forward` and `menu` added (on by default; neither changes the game), the browser

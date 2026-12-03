@@ -60,11 +60,12 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `interpolate` | on displays above 60 Hz the camera and objects drawn between the game's frames | off |
 | `wide_objects` | with a wider view, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels) rather than 24 pixels beyond it, so they are alive where they are seen: a change to the game | on (only with a wider view) |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
+| `show_fps` | the game's frames a second in the top left corner | off |
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 
 The browser player has the same in its Settings button (or F1): colours, frame blending, whole pixels, volume,
-the on-screen pad and fast forward, remembered by the browser. What the runtime does to run faster (lifted code,
+the on-screen pad, fast forward and the frames a second, remembered by the browser. What the runtime does to run faster (lifted code,
 skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
 
 ## Saves

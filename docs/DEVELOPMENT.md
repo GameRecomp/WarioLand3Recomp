@@ -182,14 +182,15 @@ directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written
 first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
 
 Everything that is not the original is a setting, off unless the README's table ("As the original") says
-otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu.
+otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu, and
+`show_fps = true` shows the game's frames a second in the top left corner (window and browser).
 
 **F1** (or Back and Start together on a gamepad; on a touch screen the on-screen pad's menu button in the
 top right corner, or Start and Select together; Android's back button) opens the settings menu over the game, which waits: up and down choose, left and right (or
 Enter / A) change, "save and close" writes the file, Escape / B closes
-without saving. Most changes show at once; vsync, colours and tiles take effect at the next start (the
+without saving. It shows 16 lines at a time and scrolls with the chosen one (a bar at the right edge). Most changes show at once; vsync, colours and tiles take effect at the next start (the
 menu says so). `RC_MENU=N` opens it at frame N, for `RC_WINDOW_SHOT`. The browser player has a Settings button in its bar (or F1, or Start and Select on its on-screen pad) with
-the settings that apply there (colours, frame blending, whole pixels, volume, on-screen pad, fast forward),
+the settings that apply there (colours, frame blending, whole pixels, volume, on-screen pad, fast forward, frames a second),
 kept in the browser's local storage.
 
 ## Tiles as textures and packs
