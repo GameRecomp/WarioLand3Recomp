@@ -142,8 +142,10 @@ pub fn corners(
         let (ox, oy) = (ox as f32 / SIZE as f32, oy as f32 / SIZE as f32);
         let x0 = dst.0 + f32::from(q.x) * sx;
         let y0 = dst.1 + f32::from(q.y) * sy;
-        let x1 = x0 + f32::from(q.w) * sx;
-        let y1 = y0 + f32::from(q.h) * sy;
+        // From the far edge's own place, not x0 + w: neighbours then share their edge to the bit,
+        // and no row or column of pixels falls between them.
+        let x1 = dst.0 + f32::from(q.x + q.w) * sx;
+        let y1 = dst.1 + f32::from(q.y + q.h) * sy;
         let (u0, u1) = (ox + q.u0 * texel, ox + q.u1 * texel);
         let (v0, v1) = (oy + q.v0 * texel, oy + q.v1 * texel);
         out.extend([
@@ -154,4 +156,32 @@ pub fn corners(
         ]);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbouring_quads_share_their_edges_to_the_bit() {
+        // A picture drawn at an uneven size (a full screen at 125 %, say): the bottom of one row
+        // of runs is the top of the next, exactly, else a line of pixels falls between them.
+        let quad = |x, y| Quad { x, y, w: 1, h: 1, tile: 0, u0: 0.0, u1: 8.0, v0: 0.0, v1: 8.0 };
+        let mut quads = Vec::new();
+        for y in 0..144 {
+            for x in 0..160 {
+                quads.push((quad(x, y), 0));
+            }
+        }
+        let c = corners(&quads, (0.3, 17.7, 1199.9, 1079.6), 160, 144);
+        for (i, q) in c.chunks(4).enumerate() {
+            let (x, y) = (i % 160, i / 160);
+            if x + 1 < 160 {
+                assert_eq!(q[1][0].to_bits(), c[(i + 1) * 4][0].to_bits(), "column {x}");
+            }
+            if y + 1 < 144 {
+                assert_eq!(q[2][1].to_bits(), c[(i + 160) * 4][1].to_bits(), "row {y}");
+            }
+        }
+    }
 }
