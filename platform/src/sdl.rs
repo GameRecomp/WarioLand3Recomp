@@ -42,13 +42,21 @@ pub struct Window {
     volume: f32,
     /// Tiles as textures: the atlas, where each tile sits in it, and where textures come from.
     atlas: *mut SDL_Texture,
-    slots: std::collections::HashMap<TileKey, u32>,
-    next_slot: u32,
+    /// By tile and, when smoothed in context, the hash of its patch (0 without).
+    slots: std::collections::HashMap<TextureId, u32>,
+    /// Per slot: what it holds, and the last frame that drew it.
+    slot_ids: Vec<Option<TextureId>>,
+    slot_used: Vec<u64>,
+    free_slots: Vec<u32>,
+    tile_frames: u64,
     textures: Option<Textures>,
     /// `RC_WINDOW_SHOT=file.png@N`: the window's picture of frame N (checking the renderer).
     shot: Option<(u64, String)>,
     frames: u64,
 }
+
+/// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
+type TextureId = (TileKey, u64);
 
 /// The atlas: 64 × 64 slots of `SLOT` pixels.
 const ATLAS: usize = 64 * SLOT;
@@ -196,7 +204,10 @@ impl Window {
                 volume: set.volume.min(100) as f32 / 100.0,
                 atlas,
                 slots: Default::default(),
-                next_slot: 0,
+                slot_ids: vec![None; ATLAS_SLOTS as usize],
+                slot_used: vec![0; ATLAS_SLOTS as usize],
+                free_slots: (0..ATLAS_SLOTS).rev().collect(),
+                tile_frames: 0,
                 textures,
                 shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
                     let (path, n) = v.rsplit_once('@')?;
@@ -232,43 +243,94 @@ impl Window {
         }
     }
 
-    /// The tile's slot in the atlas, its texture made and uploaded the first time.
-    fn slot(&mut self, key: &TileKey) -> u32 {
-        if let Some(&s) = self.slots.get(key) {
-            return s;
-        }
-        if self.next_slot == ATLAS_SLOTS {
-            // Full: start over (the textures are made again as they are needed).
-            self.slots.clear();
-            self.next_slot = 0;
-        }
-        let s = self.next_slot;
-        self.next_slot += 1;
-        let t = self.textures.as_mut().map(|t| t.make(key));
-        if let Some(t) = t {
-            let rect = SDL_Rect {
-                x: ((s % 64) as usize * SLOT) as i32,
-                y: ((s / 64) as usize * SLOT) as i32,
-                w: SLOT as i32,
-                h: SLOT as i32,
-            };
-            // SAFETY: `t.pixels` holds SLOT × SLOT RGBA pixels, the rectangle's size.
-            unsafe {
-                SDL_UpdateTexture(
-                    self.atlas,
-                    &rect,
-                    t.pixels.as_ptr().cast(),
-                    (SLOT * 4) as i32,
-                );
+    /// A free slot in the atlas. When there is none, the slots no quad of this frame or the one
+    /// before drew are given up (their textures are made again if they come back), so a slot
+    /// this frame uses stays.
+    fn free_slot(&mut self) -> u32 {
+        if self.free_slots.is_empty() {
+            for s in 0..ATLAS_SLOTS {
+                if self.slot_used[s as usize] + 1 < self.tile_frames {
+                    if let Some(id) = self.slot_ids[s as usize].take() {
+                        self.slots.remove(&id);
+                    }
+                    self.free_slots.push(s);
+                }
             }
         }
-        self.slots.insert(*key, s);
-        s
+        // A frame needs far fewer slots than there are.
+        self.free_slots.pop().expect("a free slot in the atlas")
+    }
+
+    /// Uploads a texture into a slot.
+    fn upload(&mut self, s: u32, t: &tiles::Texture) {
+        let rect = SDL_Rect {
+            x: ((s % 64) as usize * SLOT) as i32,
+            y: ((s / 64) as usize * SLOT) as i32,
+            w: SLOT as i32,
+            h: SLOT as i32,
+        };
+        // SAFETY: `t.pixels` holds SLOT × SLOT RGBA pixels, the rectangle's size.
+        unsafe {
+            SDL_UpdateTexture(
+                self.atlas,
+                &rect,
+                t.pixels.as_ptr().cast(),
+                (SLOT * 4) as i32,
+            );
+        }
     }
 
     /// The picture drawn from its tiles: the background's quads, then the objects' over them.
     fn draw_tiles(&mut self, frame: &TileFrame, dst: &SDL_FRect) {
-        let slots: Vec<u32> = frame.tiles.iter().map(|k| self.slot(k)).collect();
+        // Smoothing: whole tiles with their surroundings in their layer, so no seams.
+        let smooth = self
+            .textures
+            .as_ref()
+            .is_some_and(|t| t.mode() == tiles::Mode::Smooth);
+        self.tile_frames += 1;
+        // Each quad's texture: whole tiles smoothed with their surroundings in their layer (so
+        // no seams), the others as the tile alone.
+        let mut wanted: Vec<(tiles::Quad, TextureId, Option<Vec<tiles::Px>>)> = Vec::new();
+        for layer in [&frame.bg, &frame.obj] {
+            let pixels = smooth.then(|| tiles::layer_pixels(frame, layer));
+            for q in tiles::quads(layer) {
+                let key = frame.tiles[usize::from(q.tile)];
+                let patch = pixels.as_deref().and_then(|p| tiles::patch(&q, p));
+                let id = (key, patch.as_deref().map_or(0, tiles::patch_hash));
+                wanted.push((q, id, patch));
+            }
+        }
+        // The slots this frame keeps, then the textures it lacks, made together.
+        let mut missing: Vec<(TileKey, Option<Vec<tiles::Px>>)> = Vec::new();
+        let mut missing_ids = std::collections::HashSet::new();
+        for (_, id, patch) in &mut wanted {
+            match self.slots.get(id) {
+                Some(&s) => self.slot_used[s as usize] = self.tile_frames,
+                None => {
+                    if missing_ids.insert(*id) {
+                        missing.push((id.0, patch.take()));
+                    }
+                }
+            }
+        }
+        if !missing.is_empty() {
+            let made = match self.textures.as_mut() {
+                Some(t) => t.make_many(&missing),
+                None => return,
+            };
+            for ((key, patch), t) in missing.iter().zip(&made) {
+                let id = (*key, patch.as_deref().map_or(0, tiles::patch_hash));
+                let s = self.free_slot();
+                self.upload(s, t);
+                self.slots.insert(id, s);
+                self.slot_ids[s as usize] = Some(id);
+                self.slot_used[s as usize] = self.tile_frames;
+            }
+        }
+        let placed: Vec<(tiles::Quad, u32)> = wanted
+            .iter()
+            .map(|(q, id, _)| (*q, self.slots[id]))
+            .collect();
         let sx = dst.w / SCREEN_W as f32;
         let sy = dst.h / SCREEN_H as f32;
         let texel = SLOT as f32 / 8.0 / ATLAS as f32;
@@ -280,34 +342,31 @@ impl Window {
         };
         let mut vertices: Vec<SDL_Vertex> = Vec::new();
         let mut indices: Vec<i32> = Vec::new();
-        for layer in [&frame.bg, &frame.obj] {
-            for q in tiles::quads(layer) {
-                let s = slots[usize::from(q.tile)];
-                let (ox, oy) = (
-                    (s % 64) as f32 * SLOT as f32 / ATLAS as f32,
-                    (s / 64) as f32 * SLOT as f32 / ATLAS as f32,
-                );
-                let x0 = dst.x + f32::from(q.x) * sx;
-                let y0 = dst.y + f32::from(q.y) * sy;
-                let x1 = x0 + f32::from(q.w) * sx;
-                let y1 = y0 + f32::from(q.h) * sy;
-                let (u0, u1) = (ox + q.u0 * texel, ox + q.u1 * texel);
-                let (v0, v1) = (oy + q.v0 * texel, oy + q.v1 * texel);
-                let base = vertices.len() as i32;
-                for (x, y, u, v) in [
-                    (x0, y0, u0, v0),
-                    (x1, y0, u1, v0),
-                    (x1, y1, u1, v1),
-                    (x0, y1, u0, v1),
-                ] {
-                    vertices.push(SDL_Vertex {
-                        position: SDL_FPoint { x, y },
-                        color: white,
-                        tex_coord: SDL_FPoint { x: u, y: v },
-                    });
-                }
-                indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        for &(q, s) in &placed {
+            let (ox, oy) = (
+                (s % 64) as f32 * SLOT as f32 / ATLAS as f32,
+                (s / 64) as f32 * SLOT as f32 / ATLAS as f32,
+            );
+            let x0 = dst.x + f32::from(q.x) * sx;
+            let y0 = dst.y + f32::from(q.y) * sy;
+            let x1 = x0 + f32::from(q.w) * sx;
+            let y1 = y0 + f32::from(q.h) * sy;
+            let (u0, u1) = (ox + q.u0 * texel, ox + q.u1 * texel);
+            let (v0, v1) = (oy + q.v0 * texel, oy + q.v1 * texel);
+            let base = vertices.len() as i32;
+            for (x, y, u, v) in [
+                (x0, y0, u0, v0),
+                (x1, y0, u1, v0),
+                (x1, y1, u1, v1),
+                (x0, y1, u0, v1),
+            ] {
+                vertices.push(SDL_Vertex {
+                    position: SDL_FPoint { x, y },
+                    color: white,
+                    tex_coord: SDL_FPoint { x: u, y: v },
+                });
             }
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
         }
         // SAFETY: the vertices and indices are plain data that live through the call.
         unsafe {
