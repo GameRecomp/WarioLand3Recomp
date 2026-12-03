@@ -88,7 +88,7 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      of the block is cleared. When the game removes an object it sets bit 7 again, so it is made
      anew the next time its column comes into reach. Nothing is made while 0xCED4 is set. So
      objects appear about 24 pixels beyond the screen; a wider view saw those ahead only from there
-     (the `wide_objects` setting makes them as far as the view reaches, decision log).
+     (a wider view makes them as far as it reaches, `WIDE_OBJECTS`, decision log).
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
      row of boxes below), so the view gets bars there; the wider view's tests need a run that plays a
      level (`tools/first-level-input`).

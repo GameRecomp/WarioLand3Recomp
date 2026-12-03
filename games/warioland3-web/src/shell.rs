@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 17] = [
+const ITEMS: [Item; 16] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -31,7 +31,6 @@ const ITEMS: [Item; 17] = [
     Item::View,
     Item::Zoom,
     Item::Interpolate,
-    Item::WideObjects,
     Item::FastForward,
     Item::ShowFps,
     Item::Save,
@@ -209,10 +208,6 @@ pub fn wants_objects() -> bool {
         let s = s.borrow();
         s.interpolating() && s.settings.tiles == "off" && !s.settings.frame_blend
     })
-}
-
-pub fn wide_objects() -> bool {
-    SHELL.with(|s| s.borrow().settings.wide_objects)
 }
 
 fn text_of(p: *const u8, len: usize) -> String {

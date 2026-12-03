@@ -1174,10 +1174,6 @@ impl Host for Window {
         self.interpolating() && self.textures.is_none() && !set.frame_blend
     }
 
-    fn wide_objects(&self) -> bool {
-        self.options.settings.wide_objects
-    }
-
     fn view(&self) -> Option<(usize, usize)> {
         let set = &self.options.settings;
         let original = set.view == "original" && set.zoom == 100;

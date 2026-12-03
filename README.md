@@ -56,9 +56,8 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `colors = lcd` | colours closer to the Color Game Boy's screen | raw (the game's own) |
 | `frame_blend` | each picture blended with the one before | off |
 | `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | off |
-| `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture | original, 100 |
+| `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture; with it, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | original, 100 |
 | `interpolate` | on displays above 60 Hz the camera and objects drawn between the game's frames | off |
-| `wide_objects` | with a wider view, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels) rather than 24 pixels beyond it, so they are alive where they are seen: a change to the game | on (only with a wider view) |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
 | `show_fps` | the game's frames a second in the top left corner | off |
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |

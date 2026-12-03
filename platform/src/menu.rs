@@ -43,14 +43,13 @@ pub enum Item {
     View,
     Zoom,
     Interpolate,
-    WideObjects,
     FastForward,
     ShowFps,
     Save,
     Close,
 }
 
-pub const ITEMS: [Item; 19] = [
+pub const ITEMS: [Item; 18] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -65,7 +64,6 @@ pub const ITEMS: [Item; 19] = [
     Item::View,
     Item::Zoom,
     Item::Interpolate,
-    Item::WideObjects,
     Item::FastForward,
     Item::ShowFps,
     Item::Save,
@@ -136,7 +134,6 @@ impl Item {
             Item::View => "VIEW",
             Item::Zoom => "ZOOM",
             Item::Interpolate => "SMOOTH SCROLL",
-            Item::WideObjects => "WIDE ENEMIES",
             Item::FastForward => "FAST FORWARD",
             Item::ShowFps => "SHOW FPS",
             Item::Save => "SAVE AND CLOSE",
@@ -170,7 +167,6 @@ impl Item {
             Item::View => s.view.to_uppercase(),
             Item::Zoom => format!("{}%", s.zoom),
             Item::Interpolate => b(s.interpolate),
-            Item::WideObjects => b(s.wide_objects),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
             Item::Save | Item::Close => String::new(),
@@ -230,10 +226,6 @@ impl Item {
             }
             Item::Interpolate => {
                 s.interpolate = !s.interpolate;
-                Effect::Live
-            }
-            Item::WideObjects => {
-                s.wide_objects = !s.wide_objects;
                 Effect::Live
             }
             Item::FastForward => {

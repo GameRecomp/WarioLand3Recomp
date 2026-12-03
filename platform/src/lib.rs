@@ -103,9 +103,9 @@ pub trait Host {
     }
 
     /// Whether the game's objects should be made as far beyond the screen as the wider view
-    /// reaches (a change to the game; the `wide_objects` setting).
+    /// reaches: part of the wider view, [`WIDE_OBJECTS`] (only tests ask otherwise).
     fn wide_objects(&self) -> bool {
-        false
+        WIDE_OBJECTS
     }
 
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
@@ -121,6 +121,12 @@ pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> 
     let _ = (options, headless);
     Ok(Box::new(null::Null::default()))
 }
+
+/// Whether a wider view (docs/PLAN.md M6c) has the game make enemies and items as far beyond the
+/// screen as the view reaches, so they are alive where they are seen (the game makes them 24
+/// pixels beyond the screen). A change to the game, but part of the wider view: not a setting,
+/// fixed here (the maintainer's call).
+pub const WIDE_OBJECTS: bool = true;
 
 /// The sample rate of [`Host::audio`].
 pub const AUDIO_RATE: u32 = 48_000;

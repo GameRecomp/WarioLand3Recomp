@@ -87,10 +87,6 @@ impl Host for WebHost {
         shell::wants_objects()
     }
 
-    fn wide_objects(&self) -> bool {
-        shell::wide_objects()
-    }
-
     fn audio(&mut self, samples: &[i16]) {
         IO.with(|io| io.borrow_mut().audio.extend_from_slice(samples));
     }
