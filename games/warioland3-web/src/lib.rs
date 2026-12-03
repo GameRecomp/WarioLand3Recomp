@@ -249,6 +249,34 @@ pub extern "C" fn wl3_save_json(now: f64) -> *const u8 {
     })
 }
 
+/// A save the player brings (the JSON save, or a cartridge's raw `.sav`) as the JSON save the
+/// page keeps, written at `now`; its length is [`wl3_save_json_len`]. Null for one that is
+/// neither (the page keeps its own then).
+#[no_mangle]
+pub extern "C" fn wl3_import_save(p: *const u8, len: usize, now: f64) -> *const u8 {
+    let given = bytes(p, len);
+    let found = if json::is_json(given) {
+        std::str::from_utf8(given)
+            .ok()
+            .and_then(|t| json::from_json(t).ok())
+    } else {
+        wl3save::Save::new(given.to_vec())
+            .ok()
+            .map(|s| (s, json::Extra::default()))
+    };
+    let Some((save, mut extra)) = found else {
+        return std::ptr::null();
+    };
+    if extra.written.is_none() {
+        extra.written = Some(json::utc(now as u64));
+    }
+    EXTRA.with(|e| {
+        let out = &mut e.borrow_mut().1;
+        *out = json::to_json(&save, &extra).into_bytes();
+        out.as_ptr()
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn wl3_save_json_len() -> usize {
     EXTRA.with(|e| e.borrow().1.len())

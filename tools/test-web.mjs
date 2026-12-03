@@ -11,6 +11,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 
 const [siteArg, romArg] = process.argv.slice(2);
@@ -232,6 +233,62 @@ try {
   await change(LINE.tiles + 1);
   const chosen = await settingsText();
   check(chosen.includes('pack = test'), 'a pack in the storage is chosen in the menu');
+  // The sound button (a real click, as the browser wants one for sound): off, on, off; the bar
+  // hidden after a few seconds without the mouse, shown again when it moves.
+  const soundLabel = () => js("return document.getElementById('sound').textContent");
+  const moveMouse = () => wd('POST', `${S}/actions`, { actions: [{ type: 'pointer', id: 'mouse', actions: [
+    { type: 'pointerMove', x: 40, y: 40, duration: 0 }, { type: 'pointerMove', x: 80, y: 60, duration: 50 }] }] });
+  const clickSound = async () => {
+    await moveMouse();
+    const el = await wd('POST', `${S}/element`, { using: 'css selector', value: '#sound' });
+    await wd('POST', `${S}/element/${Object.values(el)[0]}/click`, {});
+  };
+  // (Keys have started it already, as a key or click does.)
+  const before = await soundLabel();
+  await clickSound();
+  const flipped = before === 'Sound: on' ? 'Sound: off' : 'Sound: on';
+  const once = await until(async () => (await soundLabel()) === flipped, 5);
+  await clickSound();
+  const back = await until(async () => (await soundLabel()) === before, 5);
+  check(!!once && !!back, `the sound button turns the sound off and on (${before}, ${flipped}, ${before})`);
+  const hidden = await until(() => js("return document.body.classList.contains('idle')"), 6);
+  await moveMouse();
+  const shown = await until(() => js("return !document.body.classList.contains('idle')"), 3);
+  check(!!hidden && !!shown, 'the buttons hide when the mouse rests and come back when it moves');
+  // A save from a file: a cartridge's raw .sav (an empty one) replaces the browser's, then the
+  // JSON save kept before comes back the same way.
+  const keptJson = await jsAsync(`const done = arguments[0];
+    (async () => {
+      const d = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3');
+      done(await (await (await d.getFileHandle('WarioLand3.json')).getFile()).text());
+    })().catch(() => done(null));`);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wl3-web-'));
+  const blank = path.join(tmp, 'blank.sav');
+  fs.writeFileSync(blank, Buffer.alloc(32768, 0xff));
+  const backFile = path.join(tmp, 'WarioLand3.json');
+  fs.writeFileSync(backFile, keptJson || '');
+  async function importSave(file) {
+    const el = await wd('POST', `${S}/element`, { using: 'css selector', value: '#save-input' });
+    await js("document.getElementById('save-input').hidden = false");
+    await wd('POST', `${S}/element/${Object.values(el)[0]}/value`, { text: file });
+    await until(() => wd('GET', `${S}/alert/text`).then(() => true, () => false), 5);
+    await wd('POST', `${S}/alert/accept`, {});
+    await sleep(1500);
+    await watchErrors();
+    await until(async () => (await colours()) > 4, 20);
+  }
+  await importSave(blank);
+  const emptied = await progress();
+  check(JSON.stringify(emptied) !== JSON.stringify(keptJson && JSON.parse(keptJson).progress), 'a raw .sav is imported (the save replaced)');
+  const was = keptJson && JSON.parse(keptJson).progress;
+  await importSave(backFile);
+  // (Compared with the keys sorted: the page writes them in its own order.)
+  const same = (a, b) => {
+    const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
+    return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+  };
+  check(!!was && same(await progress(), was), 'the exported JSON save comes back by import');
   const e3 = await errors();
   check(e3.length === 0, `no errors with the pack ${e3.length ? JSON.stringify(e3) : ''}`);
   await js("localStorage.removeItem('warioland3.cfg')");

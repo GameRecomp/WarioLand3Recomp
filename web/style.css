@@ -20,7 +20,13 @@ code { background: #0003; padding: 1px 4px; border-radius: 4px; }
 body.play { background: #000; overflow: hidden; height: 100vh; display: flex; align-items: center; justify-content: center; }
 #screen { position: fixed; inset: 0; width: 100vw; height: 100vh; touch-action: none; }
 #overlay { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
-#bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.6; }
+#bar { position: fixed; top: 8px; right: 8px; display: flex; gap: 6px; opacity: 0.6; transition: opacity 0.4s; }
+#save-menu { position: fixed; top: 52px; right: 8px; display: flex; flex-direction: column; gap: 6px; opacity: 0.9; }
+#save-menu[hidden] { display: none; }
+#save-menu button { padding: 6px 10px; font-size: 14px; }
+body.idle #bar, body.idle #message, body.idle #save-menu { opacity: 0; pointer-events: none; }
+body.idle { cursor: none; }
+#message { transition: opacity 0.4s; }
 #bar button { padding: 6px 10px; font-size: 14px; }
 #fps { position: fixed; top: 6px; left: 6px; padding: 2px 6px; background: rgba(16, 16, 32, 0.7); color: #f0f0f0; font: 14px monospace; pointer-events: none; }
 #message { position: fixed; bottom: 12px; left: 0; right: 0; text-align: center; color: #ccc; font-size: 14px; pointer-events: none; }

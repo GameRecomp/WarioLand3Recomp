@@ -10,7 +10,12 @@ const KEYS = {
   ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down',
   KeyX: 'a', KeyZ: 'b', Enter: 'start', Backspace: 'select', ShiftRight: 'select',
 };
-const message = (t) => { document.getElementById('message').textContent = t; };
+const IDLE_MS = 3000;
+let idleTimer = 0;
+const message = (t) => {
+  document.getElementById('message').textContent = t;
+  if (t) wake();
+};
 
 const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('warioland3', { create: true });
 const readFile = async (name) => {
@@ -274,18 +279,70 @@ function drawTouch(pressed) {
   }
 }
 
-// Sound: started by a click or key (browsers allow it only then).
+// Sound: started by a click or key (browsers allow it only then); the button turns it off and on
+// (kept in the browser).
+const MUTED = 'warioland3.muted';
+let muted = localStorage.getItem(MUTED) === '1';
 let sound = null;
-async function startSound() {
-  if (sound) return;
-  const ctx = new AudioContext({ sampleRate: 48000 });
-  await ctx.audioWorklet.addModule('audio-worklet.js');
-  const node = new AudioWorkletNode(ctx, 'game-sound', { outputChannelCount: [2] });
-  node.connect(ctx.destination);
-  sound = node;
+let soundCtx = null;
+let soundStarting = null;
+const soundButton = document.getElementById('sound');
+function showSound() {
+  const on = soundCtx && soundCtx.state === 'running' && !muted;
+  soundButton.textContent = on ? 'Sound: on' : 'Sound: off';
 }
-for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, startSound, { once: true });
-document.getElementById('sound').onclick = startSound;
+function startSound() {
+  if (soundStarting) return soundStarting;
+  // The context is made in the click or key's own handler, before any await.
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  soundCtx = ctx;
+  ctx.onstatechange = showSound;
+  soundStarting = (async () => {
+    await ctx.audioWorklet.addModule('audio-worklet.js');
+    const node = new AudioWorkletNode(ctx, 'game-sound', { outputChannelCount: [2] });
+    node.connect(ctx.destination);
+    sound = node;
+    if (muted) await ctx.suspend(); else await ctx.resume();
+    showSound();
+  })().catch((e) => {
+    message(`No sound: ${e.message || e}`);
+  });
+  return soundStarting;
+}
+function firstGesture(e) {
+  if (e.target === soundButton) return; // the button decides itself
+  if (!muted && !soundCtx) startSound();
+  else if (!muted && soundCtx.state !== 'running') soundCtx.resume();
+}
+for (const ev of ['keydown', 'pointerdown', 'touchstart']) addEventListener(ev, firstGesture, { once: true });
+soundButton.onclick = async () => {
+  // Off when it plays; on when it does not (muted, or not started yet).
+  muted = !muted && soundCtx !== null && soundCtx.state === 'running';
+  localStorage.setItem(MUTED, muted ? '1' : '0');
+  if (!soundCtx) await startSound();
+  else if (muted) await soundCtx.suspend();
+  else await soundCtx.resume();
+  showSound();
+};
+showSound();
+
+// The buttons and the line of keys: hidden (with the pointer) after a few seconds without the
+// mouse moving; shown again by moving it, or by a tap outside the touch controls.
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), IDLE_MS);
+}
+addEventListener('mousemove', wake);
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse') wake();
+});
+addEventListener('touchstart', (e) => {
+  const k = devicePixelRatio;
+  const t = e.changedTouches[0];
+  if (e.target.tagName === 'BUTTON' || !touchShown() || (t && press(t.clientX * k, t.clientY * k) === 0)) wake();
+});
+wake();
 
 // Drawing: WebGL 2, textured rectangles and the atlas's quads in the page's pixels.
 const canvas = document.getElementById('screen');
@@ -355,9 +412,19 @@ function rect(tex, [x, y, w, h], [u0, v0, u1, v1]) {
   gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0);
 }
 let lastScene = null;
+// The canvas in the screen's own pixels, as the browser lays it out: from innerWidth times the
+// pixel ratio (a fraction at 125 % or 150 %) it may be a pixel or two off, and the browser then
+// stretches the picture, doubling a row here and there (lines across smoothed tiles).
+let devicePixels = null;
+try {
+  new ResizeObserver((entries) => {
+    const b = entries[0].devicePixelContentBoxSize;
+    if (b && b[0]) devicePixels = [b[0].inlineSize, b[0].blockSize];
+  }).observe(canvas, { box: 'device-pixel-content-box' });
+} catch (_) { /* older browsers: the estimate below */ }
 function draw(t) {
-  const W = Math.round(innerWidth * devicePixelRatio);
-  const H = Math.round(innerHeight * devicePixelRatio);
+  const [W, H] = devicePixels
+    || [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)];
   if (canvas.width !== W || canvas.height !== H) {
     canvas.width = W;
     canvas.height = H;
@@ -448,6 +515,7 @@ function countFps(runs) {
 let saving = false;
 let again = false;
 function keep() {
+  if (replaced) return;
   if (saving) {
     again = true;
     return;
@@ -463,6 +531,51 @@ function keep() {
     }
   });
 }
+
+// The save as a file: exported as the JSON save; imported from the JSON save or a cartridge's raw
+// .sav (another emulator's), which then replaces the browser's and starts the game again.
+const saveMenu = document.getElementById('save-menu');
+const saveInput = document.getElementById('save-input');
+let replaced = false;
+document.getElementById('save-file').onclick = () => { saveMenu.hidden = !saveMenu.hidden; };
+document.getElementById('save-export').onclick = async () => {
+  saveMenu.hidden = true;
+  let data = await readFile('WarioLand3.json');
+  if (!data) {
+    const p = rt.wl3_save_json(Date.now() / 1000);
+    data = p ? new Uint8Array(rt.memory.buffer, p, rt.wl3_save_json_len()).slice() : null;
+  }
+  if (!data) {
+    message('There is no save to export yet.');
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = 'WarioLand3.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+};
+document.getElementById('save-import').onclick = () => {
+  saveMenu.hidden = true;
+  saveInput.value = '';
+  saveInput.click();
+};
+saveInput.onchange = async () => {
+  const f = saveInput.files[0];
+  if (!f) return;
+  const given = new Uint8Array(await f.arrayBuffer());
+  const p = rt.wl3_import_save(copyIn(given), given.length, Date.now() / 1000);
+  if (!p) {
+    message(`"${f.name}" is no Wario Land 3 save (WarioLand3.json, or 32 KiB of cartridge RAM).`);
+    return;
+  }
+  if (!confirm(`Replace the save in this browser with "${f.name}"? The game starts again.`)) return;
+  const json = new Uint8Array(rt.memory.buffer, p, rt.wl3_save_json_len()).slice();
+  replaced = true; // the running game keeps no more over it
+  while (saving) await new Promise((r) => setTimeout(r, 20));
+  await writeFile('WarioLand3.json', json);
+  location.reload();
+};
 
 // The loop.
 applySettings();
@@ -514,7 +627,7 @@ function frame(now) {
     countFps(runs);
     for (let i = 0; i < runs; i++) {
       rt.wl3_frame(pressed, fast ? 1 : 0);
-      if (sound && !fast) {
+      if (sound && !muted && !fast) {
         const n = rt.wl3_audio_len();
         if (n > 0) {
           const p = rt.wl3_audio();
