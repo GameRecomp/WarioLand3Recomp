@@ -178,8 +178,6 @@ fn mooneye_passes(bytes: &[u8]) -> bool {
 const MOONEYE_OPEN: &[&str] = &[
     // OAM DMA's start, in detail (the bus conflicts while it runs are not modelled).
     "acceptance/oam_dma_start",
-    // Mode 3's length with objects, to the dot.
-    "acceptance/ppu/intr_2_mode0_timing_sprites",
     // A CGB running a DMG cartridge (compatibility mode, its boot state and registers): the
     // machine runs every cartridge in CGB mode.
     "misc/bits/unused_hwio-C",

@@ -46,6 +46,8 @@ pub struct Bus {
 
     vbk: u8,
     svbk: u8,
+    /// The VRAM pages are left out of the page tables (the PPU holds VRAM: mode 3).
+    vram_unmapped: bool,
     pub ie: u8,
     pub iflag: u8,
     hram: [u8; 127],
@@ -124,6 +126,7 @@ impl Bus {
             mem_len,
             rom_len,
             vram_off,
+            vram_unmapped: false,
             wram_off,
             sram_off,
             sram_len: if ram_size == 0 { 0 } else { sram_len },
@@ -215,7 +218,6 @@ impl Bus {
     /// Points the page tables at the memory mapped now.
     pub fn map(&self, cpu: &mut Cpu) {
         let romx = self.rom_off(usize::from(self.rom_bank));
-        let vram = self.vram_off + usize::from(self.vbk & 1) * 0x2000;
         let wram_n = usize::from(self.svbk & 7).max(1);
         let wramx = self.wram_off + wram_n * 0x1000;
         let sram = self.sram_bank_off();
@@ -223,8 +225,11 @@ impl Bus {
             let (r, w): (Option<usize>, Option<usize>) = match i {
                 0..=3 => (Some(i * 0x1000), None),
                 4..=7 => (Some(romx + (i - 4) * 0x1000), None),
+                // While the PPU draws (mode 3) VRAM goes through the bus, which refuses it; the
+                // pages come and go with the mode, whose changes are events.
+                8 | 9 if self.vram_unmapped => (None, None),
                 8 | 9 => {
-                    let o = vram + (i - 8) * 0x1000;
+                    let o = self.vram_off + usize::from(self.vbk & 1) * 0x2000 + (i - 8) * 0x1000;
                     (Some(o), Some(o))
                 }
                 // Cartridge RAM writes go through the bus, which notes them for saving.
@@ -247,6 +252,12 @@ impl Bus {
         }
         self.sync(cpu);
         self.ppu.oam_locked()
+    }
+
+    /// Whether the PPU holds VRAM in this cycle (mode 3).
+    fn vram_locked(&mut self, cpu: &mut Cpu) -> bool {
+        self.sync(cpu);
+        self.ppu.vram_locked()
     }
 
     /// Whether OAM DMA holds OAM at cycle `c`.
@@ -323,7 +334,26 @@ impl Bus {
                 self.hdma_block(cpu);
             }
         }
+        self.remap_vram(cpu);
         self.set_deadline(cpu);
+    }
+
+    /// Takes the VRAM pages out of the page tables while the PPU holds VRAM, and back after.
+    fn remap_vram(&mut self, cpu: &mut Cpu) {
+        let locked = self.ppu.vram_locked();
+        if locked != self.vram_unmapped {
+            self.vram_unmapped = locked;
+            for i in 8..10 {
+                if locked {
+                    cpu.read_page[i] = std::ptr::null();
+                    cpu.write_page[i] = std::ptr::null_mut();
+                } else {
+                    let o = self.vram_off + usize::from(self.vbk & 1) * 0x2000 + (i - 8) * 0x1000;
+                    cpu.read_page[i] = self.ptr(o) as *const u8;
+                    cpu.write_page[i] = self.ptr(o);
+                }
+            }
+        }
     }
 
     /// The next event: the PPU's next mode change, the timer's overflow, the end of a serial
@@ -398,6 +428,8 @@ impl Bus {
         match a {
             0xa000..=0xbfff => self.peek(a),
             0xf000..=0xfdff => self.peek(a),
+            0x8000..=0x9fff if self.vram_locked(cpu) => 0xff,
+            0x8000..=0x9fff => self.peek(a),
             0xfe00..=0xfe9f if self.oam_locked(cpu) => 0xff,
             0xfe00..=0xfe9f => self.ppu.oam[usize::from(a - 0xfe00)],
             0xfea0..=0xfeff => 0,
@@ -451,6 +483,13 @@ impl Bus {
                 let n = usize::from(self.svbk & 7).max(1);
                 // SAFETY: inside WRAM bank n.
                 unsafe { *self.ptr(self.wram_off + n * 0x1000 + usize::from(a & 0xfff)) = v };
+            }
+            0x8000..=0x9fff if self.vram_locked(cpu) => {}
+            0x8000..=0x9fff => {
+                let o =
+                    self.vram_off + usize::from(self.vbk & 1) * 0x2000 + usize::from(a - 0x8000);
+                // SAFETY: inside the selected 8 KiB bank of VRAM.
+                unsafe { *self.ptr(o) = v };
             }
             0xfe00..=0xfe9f if self.oam_locked(cpu) => {}
             0xfe00..=0xfe9f => self.ppu.oam[usize::from(a - 0xfe00)] = v,
@@ -578,6 +617,7 @@ impl Bus {
                 let ev = self.ppu.write_lcdc(v, now, vram);
                 self.iflag |= ev.irq;
                 self.frame_ready |= ev.frame;
+                self.remap_vram(cpu);
             }
             0xff41 => self.iflag |= self.ppu.write_stat(v).irq,
             0xff42 => {

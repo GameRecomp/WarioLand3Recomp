@@ -17,6 +17,12 @@ pub const IRQ_VBLANK: u8 = 1;
 pub const IRQ_STAT: u8 = 2;
 
 const MODE2_DOTS: u64 = 84;
+/// How long LY reads 153 on the last line before it reads 0 (Pan Docs, "LY = 153 quirk").
+const LY153_DOTS: u64 = 4;
+/// Mode 3's length without scrolling, objects or the window: 172 dots of fetching that began at
+/// dot 81, so it ends 169 dots after STAT shows mode 3 (to the dot: mooneye's
+/// `intr_2_mode0_timing_sprites` pins it, the other timing tests allow it).
+const MODE3_DOTS: u64 = 169;
 
 /// What a catch-up produced besides interrupts.
 #[derive(Debug, Default, Clone, Copy)]
@@ -62,6 +68,8 @@ pub struct Ppu {
     first_line: bool,
     /// Whether line 143's early STAT event (mode 2's source at VBlank, 4 dots before it) is done.
     vblank_stat_done: bool,
+    /// Line 153 past its first dots: LY reads 0 already (and compares as 0 with LYC).
+    ly_wrapped: bool,
     /// The STAT interrupt line (its rising edge raises the interrupt).
     stat_line: bool,
     /// Mode 3 of this line ends this many dots after the line's start.
@@ -117,9 +125,10 @@ impl Default for Ppu {
             ly: 0,
             mode: 2,
             vblank_stat_done: false,
+            ly_wrapped: false,
             first_line: false,
             stat_line: false,
-            mode3_end: MODE2_DOTS + 172,
+            mode3_end: MODE2_DOTS + MODE3_DOTS,
             drawn_x: 0,
             window_line: 0,
             window_drawn: false,
@@ -201,13 +210,19 @@ impl Ppu {
         0x80 | self.stat_enable | coincidence | if self.on() { self.mode } else { 0 }
     }
 
-    /// LY as the CPU reads it.
+    /// LY as the CPU reads it (and LYC compares): 0 with the screen off, and from a few dots
+    /// into line 153 on.
     pub fn ly_read(&self) -> u8 {
-        if self.on() {
+        if self.on() && !self.ly_wrapped {
             self.ly
         } else {
             0
         }
+    }
+
+    /// Whether the PPU holds VRAM (mode 3): the CPU reads 0xFF and its writes are lost.
+    pub fn vram_locked(&self) -> bool {
+        self.on() && self.mode == 3
     }
 
     /// Whether the PPU holds OAM (modes 2 and 3).
@@ -230,7 +245,7 @@ impl Ppu {
     /// Re-evaluates the STAT line; a rising edge raises the interrupt.
     fn update_stat(&mut self, ev: &mut Events) {
         if self.on() {
-            self.coincidence = self.ly == self.lyc;
+            self.coincidence = self.ly_read() == self.lyc;
         }
         let line = self.compute_stat_line();
         if line && !self.stat_line {
@@ -256,6 +271,9 @@ impl Ppu {
         }
         if self.ly == SCREEN_H as u8 - 1 && !self.vblank_stat_done {
             return self.line_start + u64::from(DOTS_PER_LINE) - 4;
+        }
+        if self.ly == 153 && !self.ly_wrapped {
+            return self.line_start + LY153_DOTS;
         }
         self.line_start + u64::from(DOTS_PER_LINE)
     }
@@ -316,9 +334,14 @@ impl Ppu {
                 }
                 return;
             }
+            1 if self.ly == 153 && !self.ly_wrapped => {
+                // LY turns 0 early on the last line.
+                self.ly_wrapped = true;
+            }
             _ => {
                 // The next line.
                 self.vblank_stat_done = false;
+                self.ly_wrapped = false;
                 self.line_start = self.now;
                 self.ly += 1;
                 if self.ly == 154 {
@@ -348,6 +371,7 @@ impl Ppu {
         self.lcdc = v;
         if was_on && !self.on() {
             self.ly = 0;
+            self.ly_wrapped = false;
             self.mode = 0;
             self.update_stat(&mut ev);
             self.off_frame_at = now + u64::from(DOTS_PER_FRAME);
@@ -361,6 +385,7 @@ impl Ppu {
             self.now = now;
             self.line_start = now;
             self.ly = 0;
+            self.ly_wrapped = false;
             self.mode = 0;
             self.first_line = true;
             self.window_line = 0;
@@ -424,6 +449,57 @@ impl Ppu {
         }
     }
 
+    /// The dots objects and the window add to mode 3 (Pan Docs, "Mode 3 length"): the window 6
+    /// where it begins on this line; an object 6 for its tile, and the wait for the background
+    /// fetch under its left edge to finish (the pixels of that tile right of it, less 2), once per
+    /// background tile; the first object at OAM x 0 11 whatever the scroll. Objects count with
+    /// the layer on only, in the order of their x. All 105 cases of mooneye's
+    /// `intr_2_mode0_timing_sprites` agree.
+    fn mode3_extra(&self, picked: &[usize]) -> u64 {
+        let ly = self.ly;
+        let window_on = self.lcdc & 0x20 != 0 && ly >= self.wy && self.wx <= 166;
+        let mut extra = if window_on { 6 } else { 0 };
+        if self.lcdc & 2 == 0 {
+            return extra;
+        }
+        let wx_start = i32::from(self.wx) - 7;
+        // At most ten objects: sorted by x (then OAM index) in place, no allocation per line.
+        let mut xs = [(0u8, 0usize); 10];
+        let mut n = 0;
+        for &i in picked {
+            let x = self.oam[i * 4 + 1];
+            if x < 168 {
+                xs[n] = (x, i);
+                n += 1;
+            }
+        }
+        let xs = &mut xs[..n];
+        xs.sort_unstable();
+        let mut seen = [0i32; 10];
+        let mut seen_n = 0;
+        for &(x, _) in xs.iter() {
+            let sx = i32::from(x) - 8;
+            // The background or window tile under the object's left edge, and its pixels right
+            // of it. One at OAM x 0 waits for a whole fetch whatever the scroll, once.
+            let (tile, right) = if x == 0 {
+                (-1000, 7)
+            } else if window_on && sx >= wx_start {
+                let wxp = sx - wx_start;
+                (1000 + wxp.div_euclid(8), 7 - wxp.rem_euclid(8))
+            } else {
+                let bx = sx + i32::from(self.scx);
+                (bx.div_euclid(8), 7 - bx.rem_euclid(8))
+            };
+            extra += 6;
+            if !seen[..seen_n].contains(&tile) {
+                seen[seen_n] = tile;
+                seen_n += 1;
+                extra += (right - 2).max(0) as u64;
+            }
+        }
+        extra
+    }
+
     /// Mode 3 begins: pick this line's objects, draw them into the line buffers, and set the
     /// length of mode 3.
     fn start_line(&mut self, vram: &Vram) {
@@ -446,7 +522,8 @@ impl Ppu {
                 }
             }
         }
-        self.mode3_end = MODE2_DOTS + 172 + u64::from(self.scx & 7) + 6 * n as u64;
+        self.mode3_end =
+            MODE2_DOTS + MODE3_DOTS + u64::from(self.scx & 7) + self.mode3_extra(&picked[..n]);
         if self.lcdc & 2 == 0 {
             return;
         }
