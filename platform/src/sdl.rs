@@ -91,9 +91,6 @@ pub struct Window {
     fps_since: Instant,
     fps: f32,
     fps_texture: *mut SDL_Texture,
-    /// Pictures shown since `fps_since` and their rate (the display's, when smoothing).
-    pictures: u32,
-    hz: f32,
     /// The display's refresh measured: when the last picture was presented, whether the next
     /// follows it directly (vsync waited for, no sleep between), and the gaps so measured.
     present_at: Option<Instant>,
@@ -102,9 +99,6 @@ pub struct Window {
     /// The frame rate asked of Android for the window's surface, and for which surface.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     rate_asked: (usize, u32),
-    /// What Android answered the frame rate asked (shown under the frames a second; empty
-    /// elsewhere).
-    rate_status: String,
 }
 
 /// The atlas texture's side until the first frame with tiles sets it.
@@ -307,13 +301,10 @@ impl Window {
                 fps_since: Instant::now(),
                 fps: 0.0,
                 fps_texture: std::ptr::null_mut(),
-                pictures: 0,
-                hz: 0.0,
                 present_at: None,
                 measure_next: false,
                 present_gaps: Vec::new(),
                 rate_asked: (0, 0),
-                rate_status: String::new(),
             })
         }
     }
@@ -580,13 +571,12 @@ impl Window {
         self.presented();
     }
 
-    /// After a present: the pictures counted, and the display's refresh measured where the
+    /// After a present: the display's refresh measured where the
     /// present followed the last one directly (Android reports a rate switched to later, as
     /// smoothing asks, only when the surface changes; a display taken for 60 Hz while it runs at
     /// 120 would pace the game twice as fast).
     fn presented(&mut self) {
         let now = Instant::now();
-        self.pictures += 1;
         if let (true, Some(p)) = (self.measure_next, self.present_at) {
             self.present_gaps.push((now - p).as_secs_f32());
         }
@@ -632,7 +622,6 @@ impl Window {
             );
             let asked = (native as usize, rate.to_bits());
             if native.is_null() {
-                self.rate_status = "NO SURFACE".into();
                 return;
             }
             // Again every ten seconds too: a request made before the window shows may be lost.
@@ -642,7 +631,7 @@ impl Window {
             self.rate_asked = asked;
             let lib = dlopen(c"libandroid.so".as_ptr(), 2);
             if lib.is_null() {
-                self.rate_status = "NO LIBANDROID".into();
+                eprintln!("display: no libandroid");
                 return;
             }
             // Android 12 on: the change asked for always (strategy 1), not only where the switch
@@ -658,18 +647,13 @@ impl Window {
             } else {
                 let f = dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr());
                 if f.is_null() {
-                    self.rate_status = "ANDROID TOO OLD".into();
+                    eprintln!("display: no frame rate before Android 11");
                     return;
                 }
                 let set: extern "C" fn(*mut c_void, f32, i8) -> i32 = std::mem::transmute(f);
                 set(native, rate, 0)
             };
             eprintln!("display: asked for {rate:.0} Hz ({r})");
-            self.rate_status = match (rate, r) {
-                (0.0, _) => "ASK NONE".into(),
-                (_, 0) => format!("ASK {rate:.0} OK"),
-                (_, e) => format!("ASK {rate:.0} ERR {}", e.unsigned_abs()),
-            };
         }
     }
 
@@ -1052,9 +1036,7 @@ impl Window {
         let t = self.fps_since.elapsed().as_secs_f32();
         if t >= 0.5 {
             self.fps = self.fps_frames as f32 / t;
-            self.hz = self.pictures as f32 / t;
             self.fps_frames = 0;
-            self.pictures = 0;
             self.fps_since = Instant::now();
         }
     }
@@ -1062,24 +1044,15 @@ impl Window {
     /// The frames a second in the window's top left corner, in the menu's letters at the
     /// picture's scale.
     fn draw_fps(&mut self) {
-        // The game's frames a second, and the pictures shown (more when smoothing on a fast
-        // display).
-        // On Android a second line: the display's rate as measured, and what the system
-        // answered the rate asked of it.
+        // The game's frames a second and the display's rate (as measured from the pictures
+        // shown).
         const W: usize = 6 * 20 + 3;
-        const H: usize = 18;
-        let text = format!("{:.0} FPS {:.0} HZ", self.fps, self.hz);
-        let second = (!self.rate_status.is_empty())
-            .then(|| format!("{:.0} HZ {}", self.refresh, self.rate_status));
-        let lines = 1 + usize::from(second.is_some());
-        let h = 9 * lines;
-        let mut px = vec![[0, 0, 0, 0]; W * H];
-        px[..W * h].fill([16, 16, 32, 180]);
+        const H: usize = 9;
+        let text = format!("{:.0} FPS {:.0} HZ", self.fps, self.refresh);
+        let h = H;
+        let mut px = vec![[16, 16, 32, 180]; W * H];
         crate::menu::text_in(&mut px, W, 2, 1, &text, [240, 240, 240, 255]);
-        if let Some(t) = &second {
-            crate::menu::text_in(&mut px, W, 2, 10, t, [240, 240, 240, 255]);
-        }
-        let longest = text.len().max(second.as_ref().map_or(0, String::len));
+        let longest = text.len();
         let scale = self.picture_rect().w / SCREEN_W as f32;
         // SAFETY: the renderer is alive; the texture is W × H RGBA, filled with as many pixels.
         unsafe {
