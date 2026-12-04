@@ -491,7 +491,11 @@ impl Ctx {
             origin.map_or(0, |o| o.0),
             sides,
         );
-        let border = if blank { picture[0] } else { 0 };
+        let border = if blank {
+            picture[0]
+        } else {
+            fade_border(&picture[..])
+        };
         bus.ppu
             .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, border);
         // The objects, when the host wants them and the PPU recorded this whole frame for them
@@ -684,6 +688,27 @@ fn cell_shape(vram: &rc_hw::ppu::Vram, lcdc: u8, (tile, attr): (u8, u8)) -> u64 
 fn ring(vram: &rc_hw::ppu::Vram, map: usize, cx: i32, cy: i32) -> (u8, u8) {
     let at = map + (cy.rem_euclid(32) * 32 + cx.rem_euclid(32)) as usize;
     (vram[at], vram[0x2000 + at])
+}
+
+/// The bars' colour where the view has no world (beside a room narrower than the view, around a
+/// screen without a map): black, as the black of the picture is during a fade. A fade to white or
+/// from black takes the whole palette along, black too; the picture's darkest colour, when it is
+/// a grey, is what black has become, and the bars follow it, so they fade with the picture
+/// instead of leaving a 4:3 box of it in black. A picture whose darkest colour is not grey has
+/// no black to follow: black bars.
+fn fade_border(picture: &[u32]) -> u32 {
+    let lum = |p: u32| 3 * ((p >> 16) & 0xff) + 6 * ((p >> 8) & 0xff) + (p & 0xff);
+    let darkest = picture.iter().copied().min_by_key(|&p| lum(p)).unwrap_or(0);
+    let (r, g, b) = (
+        (darkest >> 16) & 0xff,
+        (darkest >> 8) & 0xff,
+        darkest & 0xff,
+    );
+    if r.abs_diff(g) <= 8 && g.abs_diff(b) <= 8 && r.abs_diff(b) <= 8 {
+        darkest
+    } else {
+        0
+    }
 }
 
 /// At an instruction boundary whose deadline passed, the same for the interpreter and lifted

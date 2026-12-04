@@ -334,6 +334,13 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] Clean transitions (the maintainer: darker squares, a 4:3 box at doors): the texture standing in
+      for a fade's step showed the step before's colours, so tiles not yet smoothed were squares of
+      another shade across the fade; now it is recoloured (each channel mapped through the two
+      colour sets, between them in proportion) to the step's own colours, within six levels a channel
+      (`recolour` in `atlas.rs`). Bars where the view has no world (beside a room narrower than the
+      view, as the temple's) were black while the picture faded to white, a 4:3 box; they now take
+      the colour black has in the picture (its darkest colour, when grey) and fade with it
 - [x] Smoothing in the background, a fade's step stood in for, the textures kept (2026-12-04): what a
       frame's 2 ms leave goes to worker threads (the page: web workers) and comes back a frame or so
       later; a texture of the same shape in colours within three of the CGB's 32 levels stands in until
