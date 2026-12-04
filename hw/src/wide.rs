@@ -281,6 +281,26 @@ fn tile_key(vram: &Vram, base: usize, attr: u8, colors: &[u32], transparent: boo
     }
 }
 
+/// The cells of a line kept for the lines after (a view up to 8 × 256 pixels wide keeps all).
+const CELLS: usize = 256;
+
+/// A cell looked up: its place (x, y) and its tile, attributes and the layer's number for it
+/// (none: no world there).
+type KnownCell = (i32, i32, Option<(u8, u8, u16)>);
+
+/// What the view's drawing keeps per pixel outside the screen for the objects drawn over it.
+#[derive(Default)]
+struct Scratch {
+    bg_index: Vec<u8>,
+    bg_first: Vec<bool>,
+    bar: Vec<bool>,
+}
+
+thread_local! {
+    /// The buffers of the last view drawn, used again (a view is drawn each frame).
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::default();
+}
+
 /// A cell of the view looked at: (its place, texel row), its attributes, its decoded row and
 /// the tile layer's number for it.
 type LastCell = ((i32, i32, usize), u8, [u8; 8], u16);
@@ -348,101 +368,161 @@ impl Ppu {
         } else {
             None
         };
-        // Per pixel outside the screen: the BG colour index and whether the BG takes priority.
-        let mut bg_index = vec![0u8; view.width * view.height];
-        let mut bg_first = vec![false; view.width * view.height];
-        // The bars (no world there): nothing is drawn over them, no object, no tile.
-        let mut bar = vec![false; view.width * view.height];
+        // Per pixel outside the screen: the BG colour index and whether the BG takes priority,
+        // and the bars (no world there: nothing is drawn over them, no object, no tile). Kept
+        // between frames (no allocation): every pixel outside the screen is written below, and
+        // the objects read only those.
+        let mut scratch = SCRATCH.with(|s| std::mem::take(&mut *s.borrow_mut()));
+        let n = view.width * view.height;
+        scratch.bg_index.resize(n, 0);
+        scratch.bg_first.resize(n, false);
+        scratch.bar.resize(n, false);
+        let Scratch {
+            bg_index,
+            bg_first,
+            bar,
+        } = &mut scratch;
         // The cell last looked at (its place and texel row), its attributes, decoded row
         // and the layer's number for it: a cell is 8 pixels of a line, so most pixels reuse it.
         let mut last: Option<LastCell> = None;
+        // The cells of the lines being drawn, by their x (the world's cell rows change every 8
+        // lines, or where lines scroll apart: then a cell is looked up again).
+        let mut cells: [Option<KnownCell>; CELLS] = [None; CELLS];
+        let (width, ix, iy) = (view.width, view.inner_x, view.inner_y);
         for y in 0..view.height {
-            for x in 0..view.width {
-                let at = y * view.width + x;
-                if view.inside(x, y) {
-                    let (sx, sy) = (x - view.inner_x, y - view.inner_y);
-                    view.pixels[at] = self.picture[sy * SCREEN_W + sx];
-                    if let Some((l, screen)) = &mut layer {
-                        l.bg[at] = screen.bg[sy * SCREEN_W + sx];
-                        l.obj[at] = screen.obj[sy * SCREEN_W + sx];
-                    }
-                    continue;
+            let row_at = y * width;
+            let sy = y as i32 - iy as i32;
+            // The screen's part of the line, as it is.
+            let on_screen = (0..SCREEN_H as i32).contains(&sy);
+            if on_screen {
+                let sy = sy as usize;
+                view.pixels[row_at + ix..row_at + ix + SCREEN_W]
+                    .copy_from_slice(&self.picture[sy * SCREEN_W..(sy + 1) * SCREEN_W]);
+                if let Some((l, screen)) = &mut layer {
+                    l.bg[row_at + ix..row_at + ix + SCREEN_W]
+                        .copy_from_slice(&screen.bg[sy * SCREEN_W..(sy + 1) * SCREEN_W]);
+                    l.obj[row_at + ix..row_at + ix + SCREEN_W]
+                        .copy_from_slice(&screen.obj[sy * SCREEN_W..(sy + 1) * SCREEN_W]);
                 }
-                let sy = y as i32 - view.inner_y as i32;
-                let Some((ox, oy)) = origin.filter(|_| window_top.is_none_or(|t| sy < t)) else {
-                    view.pixels[at] = border;
-                    bar[at] = true;
+            }
+            // The rest of the line: all of it, or left and right of the screen.
+            let parts = if on_screen {
+                [(0, ix), (ix + SCREEN_W, width)]
+            } else {
+                [(0, width), (width, width)]
+            };
+            let Some((ox, oy)) = origin.filter(|_| window_top.is_none_or(|t| sy < t)) else {
+                for &(from, to) in &parts {
+                    view.pixels[row_at + from..row_at + to].fill(border);
+                    bar[row_at + from..row_at + to].fill(true);
                     // No tile here: the bar under the layer shows.
                     if let Some((l, _)) = &mut layer {
-                        l.bg[at] = tiles::NONE;
+                        l.bg[row_at + from..row_at + to].fill(tiles::NONE);
                     }
-                    continue;
-                };
-                // The line's own scroll against the frame's (raster effects scroll lines apart,
-                // the title's sky, hills and forest each at its speed): the nearest line's, at
-                // its start to the left, its end to the right.
-                let (start, end, line_y) =
-                    self.line_scroll(sy.clamp(0, SCREEN_H as i32 - 1) as usize);
-                let left = (x as i32) < view.inner_x as i32 + SCREEN_W as i32 / 2;
-                let dx = i32::from((if left { start } else { end }).wrapping_sub(self.scx) as i8);
-                let dy = i32::from(line_y.wrapping_sub(self.scy) as i8);
-                let wx = ox + dx + x as i32 - view.inner_x as i32;
-                let wy = oy + dy + y as i32 - view.inner_y as i32;
-                let place = (
-                    wx.div_euclid(8),
-                    wy.div_euclid(8),
-                    wy.rem_euclid(8) as usize,
-                );
-                let (attr, texels, id) = match last {
-                    Some((p, attr, texels, id)) if p == place => (attr, texels, id),
-                    _ => {
-                        let Some((tile, attr)) = cell(place.0, place.1) else {
-                            last = None;
-                            view.pixels[at] = border;
-                            bar[at] = true;
-                            if let Some((l, _)) = &mut layer {
-                                l.bg[at] = tiles::NONE;
-                            }
-                            continue;
-                        };
-                        let base = tile_base(signed, tile);
+                }
+                continue;
+            };
+            // The line's own scroll against the frame's (raster effects scroll lines apart,
+            // the title's sky, hills and forest each at its speed): the nearest line's, at
+            // its start to the left, its end to the right.
+            let (start, end, line_y) = self.line_scroll(sy.clamp(0, SCREEN_H as i32 - 1) as usize);
+            let dx_left = i32::from(start.wrapping_sub(self.scx) as i8);
+            let dx_right = i32::from(end.wrapping_sub(self.scx) as i8);
+            let half = ix as i32 + SCREEN_W as i32 / 2;
+            let dy = i32::from(line_y.wrapping_sub(self.scy) as i8);
+            let wy = oy + dy + sy;
+            let (cell_y, texel_y) = (wy.div_euclid(8), wy.rem_euclid(8) as usize);
+            for &(from, to) in &parts {
+                // A run of pixels at a time: those of one cell (and one side's scroll).
+                let mut x = from;
+                while x < to {
+                    let dx = if (x as i32) < half { dx_left } else { dx_right };
+                    let wx = ox + dx + x as i32 - ix as i32;
+                    let col = wx.rem_euclid(8) as usize;
+                    let mut len = (8 - col).min(to - x);
+                    if (x as i32) < half {
+                        len = len.min((half - x as i32) as usize);
+                    }
+                    let at = row_at + x;
+                    x += len;
+                    let place = (wx.div_euclid(8), cell_y, texel_y);
+                    let (attr, texels, id) = match last {
+                        Some((p, attr, texels, id)) if p == place => (attr, texels, id),
+                        _ => {
+                            // The cell and its tile's number, once for its 8 lines.
+                            let slot = place.0.rem_euclid(CELLS as i32) as usize;
+                            let known = match cells[slot] {
+                                Some((cx, cy, c)) if (cx, cy) == (place.0, place.1) => c,
+                                _ => {
+                                    let c = cell(place.0, place.1).map(|(tile, attr)| {
+                                        let base = tile_base(signed, tile);
+                                        let pal = usize::from(attr & 7) * 4;
+                                        let id = match &mut layer {
+                                            Some((l, _)) => l.id(tile_key(
+                                                vram,
+                                                base,
+                                                attr,
+                                                &bg_rgb[pal..],
+                                                false,
+                                            )),
+                                            None => 0,
+                                        };
+                                        (tile, attr, id)
+                                    });
+                                    cells[slot] = Some((place.0, place.1, c));
+                                    c
+                                }
+                            };
+                            let Some((tile, attr, id)) = known else {
+                                last = None;
+                                view.pixels[at..at + len].fill(border);
+                                bar[at..at + len].fill(true);
+                                if let Some((l, _)) = &mut layer {
+                                    l.bg[at..at + len].fill(tiles::NONE);
+                                }
+                                continue;
+                            };
+                            let base = tile_base(signed, tile);
+                            let row = if attr & 0x40 != 0 {
+                                7 - place.2
+                            } else {
+                                place.2
+                            };
+                            let texels = tile_row(vram, base, attr, row);
+                            last = Some((place, attr, texels, id));
+                            (attr, texels, id)
+                        }
+                    };
+                    let pal = &bg_rgb[usize::from(attr & 7) * 4..][..4];
+                    let first = attr & 0x80 != 0;
+                    let texels = &texels[col..col + len];
+                    for (k, &i) in texels.iter().enumerate() {
+                        view.pixels[at + k] = pal[usize::from(i)];
+                        bg_index[at + k] = i;
+                    }
+                    bar[at..at + len].fill(false);
+                    bg_first[at..at + len].fill(first);
+                    if let Some((l, _)) = &mut layer {
                         let row = if attr & 0x40 != 0 {
                             7 - place.2
                         } else {
                             place.2
                         };
-                        let texels = tile_row(vram, base, attr, row);
-                        let pal = usize::from(attr & 7) * 4;
-                        let id = match &mut layer {
-                            Some((l, _)) => l.id(tile_key(vram, base, attr, &bg_rgb[pal..], false)),
-                            None => 0,
-                        };
-                        last = Some((place, attr, texels, id));
-                        (attr, texels, id)
+                        for k in 0..len {
+                            let c = col + k;
+                            let tx = if attr & 0x20 != 0 { 7 - c } else { c };
+                            l.bg[at + k] = tiles::pack(id, tx as u8, row as u8);
+                        }
                     }
-                };
-                let row = if attr & 0x40 != 0 {
-                    7 - place.2
-                } else {
-                    place.2
-                };
-                let col = wx.rem_euclid(8) as usize;
-                let i = texels[col];
-                let pal = usize::from(attr & 7) * 4;
-                view.pixels[at] = bg_rgb[pal + usize::from(i)];
-                if let Some((l, _)) = &mut layer {
-                    let tx = if attr & 0x20 != 0 { 7 - col } else { col };
-                    l.bg[at] = tiles::pack(id, tx as u8, row as u8);
                 }
-                bg_index[at] = i;
-                bg_first[at] = attr & 0x80 != 0;
             }
         }
-        let finish = |view: &mut Wide, layer: Option<(TileFrame, &TileFrame)>| {
+        let finish = |view: &mut Wide, layer: Option<(TileFrame, &TileFrame)>, scratch: Scratch| {
             view.tiles = layer.map(|(l, _)| l);
+            SCRATCH.with(|s| *s.borrow_mut() = scratch);
         };
         if self.lcdc & 2 == 0 {
-            finish(view, layer);
+            finish(view, layer, scratch);
             return;
         }
         let height = if self.lcdc & 4 != 0 { 16 } else { 8 };
@@ -570,7 +650,7 @@ impl Ppu {
             draw(p.x.round() as i32, p.y, *tile, *attr);
         }
         view.track = track;
-        finish(view, layer);
+        finish(view, layer, scratch);
     }
 }
 
