@@ -81,6 +81,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows and Linux. Everything not original behind a setting. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
+| M6d | Music by instruments | ⬜ | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; off by default. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -481,6 +482,70 @@ of a wider one; the game's state is never changed for the view, except by the op
       before (99 % of the pixels shown alike over `tools/first-level-input`: 19 000 frames, 5 450 in the
       level, 1 257 steps; the rest is what moved)
 
+### M6d – Music played again by instruments (planned)
+
+The game's music, its notes read as the game plays them, played by a SoundFont's instruments instead of the
+Color Game Boy's four channels: a setting (`music = original | instruments`, off: the original), the APU stays
+the reference and plays whatever is not understood. Sound effects and Wario's voice stay the chip's.
+
+**How it works, in layers** (generic where the hardware tells, game-specific where it does not):
+
+1. **Capture (`rc-hw`, generic).** The APU records its register writes with their cycle when asked (an event
+   tap, nothing when off): NR10–NR44 per channel, wave RAM, NR50 (master volume), NR51 (panning), NR52
+   (power). Each write is already a point in time the samples are made from, so events land on the sample
+   they belong to.
+2. **Notes from the hardware (generic decoder).** Per channel a timeline: a trigger (NRx4 bit 7) starts a note;
+   its pitch from the 11-bit frequency (squares 131 072 / (2048 − x) Hz, wave 65 536 / (2048 − x) Hz), as a
+   MIDI note and cents; a change of frequency without a trigger is a bend (vibrato, a slide) below a
+   threshold and a new note above it; the same two or three pitches changing every frame an arpeggio, kept
+   as a chord. Loudness from the envelope (NRx2: start volume, direction, pace) and NR50; a note ends when
+   its envelope reaches 0, its DAC is switched off (NRx2's top five bits 0), its length runs out, NR52 cuts
+   the power, or the channel is triggered again. The timbre class from the duty (12.5, 25, 50, 75 %), the
+   wave channel's 32 samples (their harmonics) and the noise's NR43 (clock, width: a kick, a snare, a hat).
+   Panning from NR51.
+3. **Notes from the game (`games/warioland3`).** The register level guesses where the sound engine (bank
+   0x0C) knows: which song plays, each channel's note before it became a frequency, its instrument, the
+   tempo, and whether a channel plays music or an effect at the moment (an effect takes a channel over for
+   a while). Found as Wario's place was, by searching WRAM for what follows the registers (docs/RESEARCH.md,
+   "The sound engine", **(open)**). With it the mapping is per song and instrument, and effects are never
+   played as music.
+4. **Instruments (a map per game, a file).** For each song and instrument (else each timbre class): a
+   General MIDI program or a SoundFont preset, an octave shift, a loudness curve, the drum for a noise
+   setting (General MIDI channel 10). A default map by timbre (12.5 % reed, 25 % square lead, 50 % flute or
+   organ, the wave channel by its shape: bass, strings, a pad), and per song in
+   `assets/music/warioland3.toml` (ours, no game data: ids and program numbers), to be tuned by ear; a pack
+   may bring its own map and SoundFont (`packs/<name>/music/`).
+5. **Synthesis.** `rustysynth` (pure Rust, MIT; a SoundFont 2 synthesizer, builds for WebAssembly) renders
+   the notes at 48 kHz into the same stream as the APU, scheduled by the events' cycles. Each channel the
+   instruments play is muted in the APU (a per-channel mask); the others and every effect stay the chip's.
+   The SoundFont is the player's (a file in the user directory or a pack) unless one with a licence that
+   allows shipping is found (**(open)**: GeneralUser GS's terms, FluidR3's size).
+6. **Falling back.** Per channel and per song: what the decoder cannot place (no trigger seen, a pitch out of
+   range, a wave that changes while it plays: Wario's voice and other samples) stays the chip's; the menu
+   switches between both at once, to compare.
+
+**Steps**
+
+- [ ] Research: the sound engine's state in WRAM (the song playing, each channel's note, instrument, volume and
+      whether an effect holds it), by the same search as Wario's place (docs/RESEARCH.md)
+- [ ] The APU's event tap and per-channel mute (unit tests: a trigger, a frequency change, a muted channel's
+      silence; the samples unchanged with the tap on)
+- [ ] The generic decoder: events to notes, bends, chords, drums (unit tests from made-up register writes:
+      a scale, a vibrato, an arpeggio, a slide, an envelope fading to silence)
+- [ ] Headless output to check by ear and eye: `RC_MUSIC_MIDI=file.mid` (the notes as MIDI) and
+      `RC_MUSIC_WAV=file.wav` (both renderings side by side); never committed or shared (the game's music)
+- [ ] `rustysynth` in `rc-platform` behind the setting, the SoundFont from the user directory, the window's and
+      the page's audio paths; the cost measured (a phone, the browser's one thread)
+- [ ] The game's knowledge plugged in: per-song maps, effects left to the chip
+- [ ] The default map tuned by ear over the 25 levels, the map file documented (README, docs/DEVELOPMENT.md)
+- [ ] Tests over a recorded session: every music note the engine plays is decoded (no channel left silent
+      that the original sounds in), the original's samples unchanged with the setting off
+
+**Risks.** Effects and music share channels (without the engine's state an effect could play as a note);
+vibrato, slides and the wave channel's own timbres may sound flat as General MIDI programs; samples on the
+wave channel must be recognised and left alone; a SoundFont costs memory (tens of MB) and CPU on a phone;
+how good it sounds is a matter of taste, so the original stays the default.
+
 ### M7 – Converter and native platforms
 
 - [x] `rc-emit-native`: Cranelift for `x86_64-sysv`, `x86_64-windows`, `arm64-linux`, `arm64-apple`,
@@ -679,6 +744,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 7. Wider views (M6c): where is the level's tile map, how far has the game filled the BG map around the
    screen, and how does it decide which objects live and are drawn? (The first two answered for the first
    level.)
+8. The sound engine (M6d): where does it keep the song, each channel's note, instrument and volume, and
+   whether an effect holds a channel?
 
 ## Decision log
 
@@ -726,3 +793,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-04 | **Objects of several entries move as one between frames** (the maintainer: Wario not smooth when he moves): matching OAM entries by index gave Wario's parts each other's steps whenever his next animation frame ordered them otherwise (11.6 % of his moving frames: stalls, parts torn apart, 8-pixel slides while standing). The game module now names each entry's group with its place in the world (`Surroundings::anchors`: an object of the table by the entry it draws, Wario by WRAM 0xCA61/0xCA63 for the entries around him in his palette), and `view_steps` moves a group's entries by its step; entries of no group keep the index's. Objects by their world place, not their screen place (that missed 12 % against 1 %). |
 | 2026-12-04 | **The map's object mark is no part of a block** (the maintainer: a ghost beyond the screen showed as a box until it came onto the screen; before, now and then a wrong tile where an enemy appears): a block byte's bit 7 marks an object still to be made, and the wider view drew the block with it, another block's tiles, wherever an object was not made yet or had been removed. The level test now compares every cell under the screen, from the map, with the background the game shows (77 million cells in the 25 levels; without the fix levels 8 and 9 fail). |
 | 2026-12-04 | **A developer page in the menu, with a way into any level** (the maintainer: a submenu, ENABLED first, then a teleport into any level, then the time of day and START): the menu got pages (`Menu::lines`); ENABLED is a setting (`developer`), the level and the time of day only the page's. Going there is the level test's way, live: the save changed as the save editor does (`teleport::save_for`), the console started again with it (`Machine::reset`: a new bus and CPU, the host and the battery kept) and driven by A presses (`buttons_override`) while the host runs unpaced (`Host::hurry`) until the level's place is found; in the browser the frame call does the same over several calls. The game in progress is dropped (the save as written after). `RC_TELEPORT` does it headless. |
+| 2026-12-04 | **Music played again by instruments: planned (M6d)** (the maintainer asked for the plan): the notes from the APU's register writes (generic) and from the sound engine's state (the game's, to tell songs, instruments and effects apart), played by `rustysynth` with a SoundFont into the same stream; per channel, so whatever is not understood (effects, Wario's voice, samples) stays the chip's. A setting, off by default; the SoundFont the player's unless a freely shippable one is found. Not started. |

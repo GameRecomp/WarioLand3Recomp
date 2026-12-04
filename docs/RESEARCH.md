@@ -148,6 +148,12 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    flags of 0xCA3C (zero or constant in every save so far; a save from later in the game would show them);
    25 bytes at 0x0FE0 outside every record, written by the time a game in progress is continued.
 
+9. **The sound engine (docs/PLAN.md M6d).** It runs from bank 0x0C (entered through `00:3f4e`, the old bank
+   kept in `0xD001`). **(open)**: where it keeps the song playing, each channel's note (before it becomes a
+   frequency), instrument, volume and pace, whether a sound effect holds a channel, and the tempo: to be
+   found as Wario's place was, by searching WRAM for values that follow the APU's register writes (a note's
+   frequency, a trigger) over a session; and which songs use the wave channel for samples (Wario's voice).
+
 ## The game on the interpreter
 
 - 2026-12-02: boots, shows the copyright screen and runs its intro (Wario in the forest) interpreted, with
