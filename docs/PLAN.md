@@ -581,6 +581,20 @@ exact model (a deadline check per instruction) already costs only about 0.075 ms
    change rarely); the platform uploads 92 KiB to one streaming texture; SDL's renderer scales on the GPU.
 9. **No threads to hand over between.** The guest runs on the main thread and is paced inside its VBlank:
    no locks, no copies of the frame between threads.
+10. **The wider view by lines and cells** (2026-12-04): what a line shares (its scroll, its world row,
+    whether the window covers it) once a line, the screen's part copied as a block, the pixels of one cell
+    as a run, each cell looked up once for its 8 lines (the map and the tile layer's number), the buffers
+    kept between frames; the tile layer's lookups with a fast hash (Fx's) instead of SipHash. Headless, the
+    first level (`tools/first-level-input`, 19 000 frames), a frame's time for the view (the host's part):
+
+    | View | before | after | with the tile layer: before | after |
+    |---|---|---|---|---|
+    | 256 × 144 (16:9) | 274 µs | 73 µs | 331 µs | 103 µs |
+    | 448 × 192 (21:9, zoom 75 %) | 812 µs | 210 µs | 955 µs | 279 µs |
+
+    The PPU's own tile layer (any view, tiles as textures) fell from 250 to 160 µs a frame (103 without
+    it). Every frame's view, its pixels and its tile layer, is the same as before to the bit
+    (`RC_VIEWHASH`, the title and demo and the first level at three view sizes).
 
 ## Tiles as textures
 

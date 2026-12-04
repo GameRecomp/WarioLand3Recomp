@@ -157,6 +157,8 @@ Studio debugger.
 | `RC_PROFILE=1` | at exit, a frame's time split into PPU, APU, host and the rest |
 | `RC_USER_DIR` | where saves go (default: SDL's per-user directory; headless runs save only when this is set) |
 | `RC_FRAMEHASH=file` | each frame's picture hash, one per line (compare runs) |
+| `RC_VIEWHASH=file` | headless: each frame's wider view hashed (its pixels, the screen's place in it, its tile layer, which this turns on), one per line: to hold the view's drawing to an earlier build's |
+| `RC_TILE_LAYER=1` | headless: the tile layer recorded (to time it with `RC_PROFILE`) |
 | `RC_TRACE=code`, `RC_TRACE_OUT=file` | the run trace for the discovery (default `traces/run-<pid>.txt`) |
 | `RC_TRACE=pc`, `RC_TRACE_FROM=N`, `RC_TRACE_TOP=N` | the most executed addresses (from frame N on) |
 | `RC_WATCH=c09c,d548@N` | print these bytes every N frames |
