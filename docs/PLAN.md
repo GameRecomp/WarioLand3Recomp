@@ -332,6 +332,14 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] Smoothing in the background, a fade's step stood in for, the textures kept (2026-12-04): what a
+      frame's 2 ms leave goes to worker threads (the page: web workers) and comes back a frame or so
+      later; a texture of the same shape in colours within three of the CGB's 32 levels stands in until
+      then (a fade no longer shows plain tiles); what is shown in more than one frame is kept on disk.
+      The first level in the window (16:9, factor 6, offscreen): the cache holds 17 600 textures in
+      5.3 MB after the first run (keeping every texture made: 92 700 in 27 MB, mostly a fade's steps),
+      and the second run takes 33 s of CPU instead of 41 s. In Firefox four workers did 267 jobs in
+      three seconds, none dropped.
 - [x] The wider view drawn a cell at a time: the map's cell, its decoded row and the layer's tile
       number are looked up once for the 8 pixels of a line it covers, not for each (the game's frame
       with a phone's view 1.03 ms → 0.59 ms here, the view's part 0.55 → 0.12)
@@ -708,3 +716,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-04 | **Wide view: an object's place far from its world position is not drawn** (the maintainer: an enemy still shows wrong tiles now and then beyond the screen): besides a slot taken since the frame before, an object beyond the game's window is left out while its place (0x0D/0x0E) lies more than 16 pixels from its world position less the camera's (at most 8 for every object drawn in the 25 level runs; a slot's stale first frame lies further off). The view hashes of the demo and the first level are unchanged. |
 | 2026-12-04 | **Smoothing: the objects' textures first** (the maintainer: Wario shown unsmoothed while climbing a ladder): the 2 ms a frame smooth the objects' missing textures before the background's, which a scrolling view brings by the row. Without the time limit the picture is the same (`tiles_cost`'s new picture hash, wherever the textures lie in the atlas). |
 | 2026-12-04 | **The pause menu's checks continued in a wider view** (the maintainer: as on the other screens): its border tile is a frame texture now, so the red and green checks fill the view around the menu instead of bars. The view hashes of the demo and the first level are unchanged. |
+| 2026-12-04 | **Smoothing in the background, with a cache; a fade's step stood in for** (the maintainer: smooth sprites ahead of need, in the browser too; fades rather first than last; a cache): prediction was measured first and given up (in the first level the plain sprites left were mostly a fade's steps, each new colours for one frame, and textures of sprites touching others, neither foreseeable). Instead the textures a frame's 2 ms leave are jobs for other threads: the window's `Pool` (every core but one, at most 8, on Android 4), the page's web workers running the player's own module (no shared memory needed), the objects' first and the newest first, older than 120 frames dropped. Until a job comes back a smoothed texture of the same shape (the patch's colour pattern) in colours at most 24 apart a channel stands in, so a fade shows its step before, smoothed, rather than plain tiles. Textures shown in more than one frame are kept (`tiles.cache`, deflated, keyed by FNV-1a of version, factor, tile and patch, at most 256 MiB; IndexedDB in the browser): a fade's steps, a frame each, are not worth the room. Without the time limit the picture is unchanged (`tiles_cost`'s picture hash). |

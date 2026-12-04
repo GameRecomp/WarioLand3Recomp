@@ -212,7 +212,11 @@ with WebGL 2.
 ## Tiles as textures and packs
 
 `tiles = plain` or `smooth` in the settings draws the picture from its tiles; `smooth` enlarges them with
-OmniScale to the size they are shown at (on a 4K display 15 times; the browser at most 8). A pack is a folder in
+OmniScale to the size they are shown at (on a 4K display 15 times; the browser at most 8). A frame smooths
+what 2 ms allow; the rest is smoothed on other threads (every core but one, at most 8, on Android 4; in
+the browser up to 4 web workers) and kept, when shown in more than one frame, in `tiles.cache` in the user
+directory (at most 256 MiB; deleting it is safe, it is made again) or the browser's IndexedDB
+(`warioland3-tiles`), so the next run reads them back. A pack is a folder in
 `packs/` in the user directory, named by `pack = <folder>`:
 
 - `<shape>.png`: replaces the tile in every colour; `<shape>_<colours>.png` only in those colours. Square,

@@ -137,8 +137,12 @@ A small API between the runtime and the host; nothing above it names SDL.
   textures of the tiles in use (quads through `SDL_RenderGeometry` on an atlas of 64 × 64 slots) instead of
   the plain picture, so tiles can come from texture packs, OmniScale (`omniscale`, from SameBoy, at the
   factor the picture is shown at; whole tiles smoothed with their surroundings, so without seams, as many a
-  frame as 2 ms allow, the plain picture under the tiles until the rest are made) or an outline font
-  (ab_glyph). A frame's quads are prepared once and drawn again, moved, for the pictures between frames.
+  frame as 2 ms allow, the objects' first) or an outline font (ab_glyph). The rest go out as jobs
+  (`background`): the window's worker threads (`Pool`) or the page's web workers (`web/tile-worker.js`, the
+  player's module again) smooth them, or read them from the cache of textures shown before (`tiles.cache` in
+  the user directory, IndexedDB in the browser), and hand them back to the atlas; meanwhile a smoothed
+  texture of the same shape in colours close by stands in (a fade's step before), else the tile plain. A
+  frame's quads are prepared once and drawn again, moved, for the pictures between frames.
 - **Wider views** (M6c): with `view` or `zoom` set the window asks for a wider view and draws it, the tiles
   (when on) over its middle; with `interpolate` it carries an 8-pixel margin and moves the view along the
   camera's step between two frames, and each object along its own: the screen composed again four times
@@ -191,7 +195,8 @@ docs/                PLAN, ARCHITECTURE, DEVELOPMENT, TARGETS, RESEARCH
 games/warioland3/    game.toml, seeds.txt, the shell crate, the lifted-code shards
 games/warioland3-web/ the browser player's runtime module
 hw/                  PPU, APU, timer, colours, tile layer, wider view (crate rc-hw)
-platform/            SDL3 window, null backend, settings, tiles, atlas, OmniScale, menu, touch (rc-platform)
+platform/            SDL3 window, null backend, settings, tiles, atlas, background smoothing and its cache,
+                     OmniScale, menu, touch (rc-platform)
 platforms.json       the systems the converter builds for
 recomp/crates/       the recompiler, the converter and the `recomp` CLI
 runtime/             bus (memory map, MBC5, DMA, I/O), clock, machine, interpreter, dispatcher (rc-runtime)
