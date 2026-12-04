@@ -296,4 +296,9 @@ cargo run --release -p warioland3-save -- convert WarioLand3.json emulator.sav  
   the attract demo (above), the browser's module in Node (`tools/play-node.mjs`).
 - `runtime/tests/tiles.rs` `smoothing_cost`: what `tiles = smooth` costs the CPU a frame over a session
   (`RC_SMOOTH_FACTOR=15`, the default, is a 4K display).
+- `games/warioland3/tests/wide.rs` `tiles_cost`: what drawing the view from its tiles costs a frame as the
+  window does it (the atlas, the smoothing budget, the corners), beside the game's own frame:
+  `RC_INPUT=@file RC_WIDE_FRAMES=19000 cargo test --release -p warioland3 --no-default-features --test wide
+  -- --ignored tiles_cost --nocapture`; `RC_BENCH_VIEW=aspect,zoom,factor` (default `2.17,100,8`, a phone),
+  `RC_BENCH_FONT=1` with the outline font.
 - The page in Firefox: `node tools/test-web.mjs build/site ROM`.

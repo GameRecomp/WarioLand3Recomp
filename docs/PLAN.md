@@ -278,7 +278,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The reference compositor equals the PPU's picture at one texel a pixel: in a unit test (flips, a
       scroll change inside a line, objects) and on the game, every frame of the recorded session through
       the first level (`runtime/tests/tiles.rs`, 18 400 frames)
-- [x] SDL renderer: an atlas texture (slots of 8 × the factor, at least 32 a row, up to 4096²), textures made once per tile, the frame
+- [x] SDL renderer: an atlas texture (slots of 8 × the factor, up to 64 a row, up to 4096²), textures made once per tile, the frame
       as indexed quads through `SDL_RenderGeometry`; `tiles = plain` gives the window the same pixels as
       the plain picture (compared on a window capture, `RC_WINDOW_SHOT`)
 - [x] `tiles = smooth`: OmniScale (ported from SameBoy, Expat licence; `platform/src/omniscale.rs`) at the
@@ -319,6 +319,19 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       most 27 ms on a frame where the whole screen is new; at 8× 0.6 ms and 16 ms
       (`runtime/tests/tiles.rs`, `smoothing_cost`, `RC_SMOOTH_FACTOR`). The browser smooths on one
       thread and stops at 8×
+- [x] Smoothing on a phone (40–60 frames a second on a fast phone with `tiles = smooth`): measured
+      over the first level at a phone's view (`games/warioland3/tests/wide.rs`, `tiles_cost`: 19.5:9, 8×,
+      the atlas as the window uses it). A smoothed texture costs about 0.1 ms, and a fade gives every
+      tile new colours each step (40 000 tile looks in the run), so whole screens were smoothed in one
+      frame. Now a frame smooths what 2 ms allow at the cost measured (12 a frame in the browser); the
+      rest is drawn next frames, the plain picture under the tiles showing meanwhile. Tiles cut by the
+      view's edge are smoothed with their own texels beyond it (one texture wherever the edge cuts them),
+      patches are hashed without copies, the quads found by one walk through two lines (no hash map a
+      line), the map's text looked for again only when the background changed, the atlas has 4 096
+      slots at 8× (fewer textures made again), and the window and the page prepare a frame's quads once,
+      not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
+      average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
+      143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
 
 ### M6c – Wider views
 
@@ -649,6 +662,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-02 | **Cycles in machine cycles in lifted code, dots in the hardware**: lifted code adds constant machine cycles; the runtime converts with the speed in effect (4 dots, 2 in double speed). Speed changes only at `stop`, which always enters the runtime. |
 | 2026-12-03 | **No JSPI**, unlike TechnoMageRecomp: the page runs one frame per call. The machine stops at the frame's end and lifted code unwinds to the dispatcher, which it may do at any instruction anyway; the next call carries on at `pc`, the guest's own stack holding what is still to return to. So the player needs nothing a browser may lack, runs in Node for tests, and keeps one thread. |
 | 2026-12-03 | **No IR after all**: Cranelift (M7) and WebAssembly (M8) emit straight from `rc-sm83`'s decoded instructions, each with the common instructions inline and the rest through the runtime's `exec`, held to the interpreter by the same difftests. An IR would pay off only for block-level optimisations (flag liveness, cycle batching), which wait for a slower target (M5); `rc-ir` stays an empty crate until then. |
+| 2026-12-04 | **Smoothing on a time budget** (the maintainer: a fast phone ran at 40–60 frames a second with smoothed tiles): a frame smooths the textures it lacks only as far as 2 ms allow (measured; a fixed 12 in the browser, which has no clock and one thread), the others wait for the frames after while the plain picture under the tiles shows there. A new screen or a fade comes in over a few frames instead of holding one up for tens of milliseconds; the textures are the same once made. |
 | 2026-12-03 | **Wider views as an option of the PPU, not of the game**: widescreen, zoom-out and interpolation (as sml2-rs) are drawn by the runtime around the unchanged 160 × 144 picture, from a map the game module gives (for Wario Land 3 the level's block map in cartridge RAM); the game's own state is changed only by an opt-in (objects active in a wider window), off by default. Interpolation draws between two finished frames one frame behind and never feeds back. |
 | 2026-12-03 | **Saves are edited with a tool of our own** (`wl3save`, the maintainer's request): the format is described in our words (docs/SAVES.md), the chests' table is read from the player's dump at run time, nothing of the game is kept. The tool writes every copy and all three sums of each, as the game does, since the game clears a record whose sum is wrong. |
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |

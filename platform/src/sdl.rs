@@ -68,6 +68,10 @@ pub struct Window {
     /// The atlas texture's side (it is made again when the atlas changes its size).
     atlas_size: usize,
     tile_atlas: crate::atlas::Atlas,
+    /// The quads prepared for this frame (the frame's number, the textures' side, the tile
+    /// layer's address): the pictures between two frames draw them again, only moved.
+    prepared: Vec<(tiles::Quad, u32)>,
+    prepared_for: Option<(u64, usize, usize)>,
     textures: Option<Textures>,
     /// `RC_WINDOW_SHOT=file.png@N`: the window's picture of frame N (checking the renderer).
     shot: Option<(u64, String)>,
@@ -280,6 +284,8 @@ impl Window {
                 atlas,
                 atlas_size: ATLAS_START,
                 tile_atlas: Default::default(),
+                prepared: Vec::new(),
+                prepared_for: None,
                 textures,
                 shot: std::env::var("RC_WINDOW_SHOT").ok().and_then(|v| {
                     let (path, n) = v.rsplit_once('@')?;
@@ -508,6 +514,14 @@ impl Window {
                     w: clip.w.round() as i32,
                     h: clip.h.round() as i32,
                 };
+                // Without a wider view under them, the plain picture: it shows where a tile's
+                // texture is still to be made (a new screen smoothed over a few frames).
+                if wide.is_none() {
+                    // SAFETY: the renderer and texture are alive.
+                    unsafe {
+                        SDL_RenderTexture(self.renderer, self.texture, std::ptr::null(), &dst)
+                    };
+                }
                 // SAFETY: the renderer is alive; the clip keeps moved tiles inside the view.
                 unsafe { SDL_SetRenderClipRect(self.renderer, &rect) };
                 self.draw_tiles(f, &dst);
@@ -689,12 +703,23 @@ impl Window {
         };
         // Textures made at the size they are shown at: a screen pixel's size here, rounded up.
         textures.set_factor(Textures::factor_for(dst.w / frame.width as f32));
-        let prepared = self.tile_atlas.prepare(frame, textures);
-        if !self.fit_atlas_texture() {
-            return;
-        }
-        for (s, t) in &prepared.uploads {
-            self.upload(*s, t);
+        // Once a frame: its quads and the textures they lack (a picture between two frames
+        // draws the same quads, moved).
+        let key = (
+            self.frames,
+            textures.slot(),
+            std::ptr::from_ref(frame) as usize,
+        );
+        if self.prepared_for != Some(key) {
+            let prepared = self.tile_atlas.prepare(frame, textures);
+            if !self.fit_atlas_texture() {
+                return;
+            }
+            for (s, t) in &prepared.uploads {
+                self.upload(*s, t);
+            }
+            self.prepared = prepared.quads;
+            self.prepared_for = Some(key);
         }
         let white = SDL_FColor {
             r: 1.0,
@@ -703,7 +728,7 @@ impl Window {
             a: 1.0,
         };
         let corners = self.tile_atlas.corners_moved(
-            &prepared.quads,
+            &self.prepared,
             (dst.x, dst.y, dst.w, dst.h),
             frame.width,
             frame.height,
@@ -717,7 +742,7 @@ impl Window {
                 tex_coord: SDL_FPoint { x: u, y: v },
             })
             .collect();
-        let indices: Vec<i32> = (0..prepared.quads.len() as i32)
+        let indices: Vec<i32> = (0..self.prepared.len() as i32)
             .flat_map(|q| {
                 let b = q * 4;
                 [b, b + 1, b + 2, b, b + 2, b + 3]

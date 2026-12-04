@@ -254,6 +254,26 @@ pub fn find(frame: &TileFrame, table: &LineTable) -> HashMap<Place, TileText> {
     out
 }
 
+/// A short name for what [`find`] looks at: the background layer and its tiles (their pixels
+/// and colours).
+pub fn layer_hash(frame: &TileFrame) -> u64 {
+    let mut h = (frame.width as u64) << 32 | frame.height as u64;
+    let mut add = |w: u64| h = (h.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    for pair in frame.bg.chunks(2) {
+        add(u64::from(pair[0]) | pair.get(1).map_or(0, |&v| u64::from(v) << 32));
+    }
+    for k in &frame.tiles {
+        for d in k.data.chunks(8) {
+            add(u64::from_le_bytes(d.try_into().expect("8 bytes")));
+        }
+        for c in k.colors.chunks(2) {
+            add(u64::from(c[0]) | u64::from(c[1]) << 32);
+        }
+        add(u64::from(k.transparent));
+    }
+    h
+}
+
 /// The background's colour at `at` (objects over it do not count).
 fn bg_colour(frame: &TileFrame, at: usize) -> Option<u32> {
     let v = frame.bg[at];

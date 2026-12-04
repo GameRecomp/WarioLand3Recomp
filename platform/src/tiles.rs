@@ -59,7 +59,10 @@ struct Open {
 pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
     let height = layer.len() / width;
     let mut out = Vec::new();
-    let mut open: HashMap<RunKey, Open> = HashMap::new();
+    // The runs still open from the line before, and this line's, in the order of x (runs on a
+    // line do not overlap, so one walk through both pairs them).
+    let mut open: Vec<(RunKey, Open)> = Vec::new();
+    let mut next: Vec<(RunKey, Open)> = Vec::new();
     let close = |k: RunKey, o: Open, y_end: u16, out: &mut Vec<Quad>| {
         let w = k.x1 - k.x0;
         let (u0, u1) = if k.dx >= 0 {
@@ -94,7 +97,8 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
     };
     for y in 0..height {
         let row = &layer[y * width..(y + 1) * width];
-        let mut next: HashMap<RunKey, Open> = HashMap::new();
+        next.clear();
+        let mut before = open.drain(..).peekable();
         let mut x = 0;
         while x < width {
             if row[x] == NONE {
@@ -136,7 +140,19 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
                 slot,
             };
             // Extend the quad above when this run continues it a texel row further on.
-            let entry = match open.remove(&key) {
+            // Runs above that end before this one starts continue nowhere.
+            while let Some((k, _)) = before.peek() {
+                if k.x0 >= key.x0 {
+                    break;
+                }
+                let (k, o) = before.next().expect("peeked");
+                close(k, o, y as u16, &mut out);
+            }
+            let above = match before.peek() {
+                Some((k, _)) if *k == key => before.next().map(|(_, o)| o),
+                _ => None,
+            };
+            let entry = match above {
                 Some(o) => {
                     let step = ty as i8 - o.ty_last as i8;
                     if (step == 1 || step == -1) && (o.dy == 0 || o.dy == step) {
@@ -162,15 +178,15 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
                     dy: 0,
                 },
             };
-            next.insert(key, entry);
+            next.push((key, entry));
             x = end;
         }
-        for (k, o) in open.drain() {
+        for (k, o) in before {
             close(k, o, y as u16, &mut out);
         }
-        open = next;
+        std::mem::swap(&mut open, &mut next);
     }
-    for (k, o) in open.drain() {
+    for (k, o) in open.drain(..) {
         close(k, o, height as u16, &mut out);
     }
     // A fixed order, so the same picture gives the same list.
@@ -233,7 +249,16 @@ pub const PATCH: usize = 8 + 2 * CONTEXT;
 /// The pixels a layer shows: per pixel its tile's colour, transparent where the layer has none
 /// (objects) or the tile's colour 0 is transparent.
 pub fn layer_pixels(frame: &TileFrame, layer: &[u32]) -> Vec<Px> {
-    let tiles: Vec<[Px; 64]> = frame.tiles.iter().map(TileKey::rgba).collect();
+    layer_pixels_of(&tile_pixels(frame), layer)
+}
+
+/// Every tile's texels of the frame ([`TileKey::rgba`]), by the tile's number in the frame.
+pub fn tile_pixels(frame: &TileFrame) -> Vec<[Px; 64]> {
+    frame.tiles.iter().map(TileKey::rgba).collect()
+}
+
+/// [`layer_pixels`] with the tiles' texels already at hand ([`tile_pixels`]).
+pub fn layer_pixels_of(tiles: &[[Px; 64]], layer: &[u32]) -> Vec<Px> {
     layer
         .iter()
         .map(|&v| {
@@ -246,34 +271,48 @@ pub fn layer_pixels(frame: &TileFrame, layer: &[u32]) -> Vec<Px> {
         .collect()
 }
 
+/// A tile with its surroundings ([`patch`]).
+pub type Patch = [Px; PATCH * PATCH];
+
 /// The quad's whole tile with its surroundings from `pixels` (a layer's, [`layer_pixels`]): also
-/// for a quad that shows only part of the tile (an object's transparent pixels, the screen's
-/// edge, a raster effect split it), so every part of one tile gets the same texture and no seam
-/// runs through it. At the picture's edges the outermost pixels repeat, as when the whole
-/// picture is scaled. `width`: the layer's pixels a line.
-pub fn patch(q: &Quad, pixels: &[Px], width: usize) -> Option<Vec<Px>> {
+/// for a quad that shows only part of the tile (an object's transparent pixels, a raster effect
+/// split it), so every part of one tile gets the same texture and no seam runs through it.
+/// Beyond the picture's edges the tile's own texels stand in (`tile`, [`TileKey::rgba`]), its
+/// outermost ones repeated past it: so a tile at the edge has the same patch wherever the view's
+/// edge cuts it (no new texture for each pixel the view scrolls). `width`: the layer's pixels a
+/// line.
+pub fn patch(q: &Quad, pixels: &[Px], width: usize, tile: &[Px; 64]) -> Option<Vec<Px>> {
+    let mut out = [[0u8; 4]; PATCH * PATCH];
+    patch_into(q, pixels, width, tile, &mut out).then(|| out.to_vec())
+}
+
+/// [`patch`] into `out`; whether the quad has one (one texel a pixel).
+pub fn patch_into(q: &Quad, pixels: &[Px], width: usize, tile: &[Px; 64], out: &mut Patch) -> bool {
     let height = pixels.len() / width;
     // One texel a pixel, as the layer's quads are.
     if (q.u1 - q.u0).abs() != f32::from(q.w) || (q.v1 - q.v0).abs() != f32::from(q.h) {
-        return None;
+        return false;
     }
     let (flip_x, flip_y) = (q.u1 < q.u0, q.v1 < q.v0);
     // The picture pixel showing texel 0 (mirrored: the one showing texel 7, counting back).
     let (u0, v0) = (q.u0 as i32, q.v0 as i32);
-    let mut out = vec![[0u8; 4]; PATCH * PATCH];
+    let c = CONTEXT as i32;
     for py in 0..PATCH {
-        for px in 0..PATCH {
-            // Texel (tx, ty) of the tile, -CONTEXT..8+CONTEXT, sits at this picture pixel.
-            let tx = px as i32 - CONTEXT as i32;
-            let ty = py as i32 - CONTEXT as i32;
+        // Texel (tx, ty) of the tile, -CONTEXT..8+CONTEXT, sits at this picture pixel.
+        let ty = py as i32 - c;
+        let y = i32::from(q.y) + if flip_y { v0 - 1 - ty } else { ty - v0 };
+        let row = &mut out[py * PATCH..(py + 1) * PATCH];
+        for (px, o) in row.iter_mut().enumerate() {
+            let tx = px as i32 - c;
             let x = i32::from(q.x) + if flip_x { u0 - 1 - tx } else { tx - u0 };
-            let y = i32::from(q.y) + if flip_y { v0 - 1 - ty } else { ty - v0 };
-            let x = x.clamp(0, width as i32 - 1) as usize;
-            let y = y.clamp(0, height as i32 - 1) as usize;
-            out[py * PATCH + px] = pixels[y * width + x];
+            *o = if x >= 0 && y >= 0 && (x as usize) < width && (y as usize) < height {
+                pixels[y as usize * width + x as usize]
+            } else {
+                tile[ty.clamp(0, 7) as usize * 8 + tx.clamp(0, 7) as usize]
+            };
         }
     }
-    Some(out)
+    true
 }
 
 /// A short name for a patch (the tile is part of it), for caching its texture: two pixels a
@@ -322,15 +361,33 @@ impl Pack {
             Pack::Files(f) => f.get(name).cloned(),
         }
     }
+
+    /// The names of the pack's files.
+    fn names(&self) -> std::collections::HashSet<String> {
+        match self {
+            Pack::Dir(d) => std::fs::read_dir(d)
+                .map(|r| {
+                    r.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            Pack::Files(f) => f.keys().cloned().collect(),
+        }
+    }
 }
 
 /// Where tile textures come from: the pack, the outline font, the scaler.
 pub struct Textures {
     mode: Mode,
     pack: Option<Pack>,
+    /// The pack's files, read once: a tile it does not replace costs no look at the disk.
+    pack_names: std::collections::HashSet<String>,
     glyphs: HashMap<String, char>,
     /// Proportional text's pieces (`lines.txt`).
     lines: crate::text::LineTable,
+    /// The last frame's text (by the hash of its background), and none.
+    found_lines: Option<(u64, HashMap<crate::text::Place, crate::text::TileText>)>,
+    no_lines: HashMap<crate::text::Place, crate::text::TileText>,
     font: Option<ab_glyph::FontVec>,
     dump: Option<PathBuf>,
     dumped: std::collections::HashSet<String>,
@@ -381,9 +438,12 @@ impl Textures {
         }
         Textures {
             mode,
+            pack_names: pack.as_ref().map(Pack::names).unwrap_or_default(),
             pack,
             glyphs,
             lines,
+            found_lines: None,
+            no_lines: HashMap::new(),
             font,
             dump: dump.map(Path::to_path_buf),
             dumped: Default::default(),
@@ -441,13 +501,19 @@ impl Textures {
     /// The frame's tiles that show proportional text drawn again from the outline font (none
     /// without a font).
     pub fn text_lines(
-        &self,
+        &mut self,
         frame: &TileFrame,
-    ) -> HashMap<crate::text::Place, crate::text::TileText> {
-        match &self.font {
-            Some(_) => crate::text::find(frame, &self.lines),
-            None => HashMap::new(),
+    ) -> &HashMap<crate::text::Place, crate::text::TileText> {
+        if self.font.is_none() || self.lines.is_empty() {
+            self.found_lines = None;
+            return &self.no_lines;
         }
+        // Looked for again only when the background changed (a still screen, a dialog: once).
+        let h = crate::text::layer_hash(frame);
+        if self.found_lines.as_ref().is_none_or(|(k, _)| *k != h) {
+            self.found_lines = Some((h, crate::text::find(frame, &self.lines)));
+        }
+        &self.found_lines.as_ref().expect("just found").1
     }
 
     /// A tile of a line of proportional text: its background, the pieces drawn from the font.
@@ -490,19 +556,39 @@ impl Textures {
     /// Several textures at once ([`Textures::make_in`] each), the smoothing spread over threads
     /// when there are many (a new screen).
     pub fn make_many(&mut self, items: &[(TileKey, Option<Vec<Px>>)]) -> Vec<Texture> {
+        self.make_some(items, usize::MAX)
+            .into_iter()
+            .map(|t| t.expect("every texture made"))
+            .collect()
+    }
+
+    /// As [`Textures::make_many`], but at most `budget` of them smoothed, in their order; the
+    /// rest are not made (none), to be asked for again. A pack's pictures and the font's glyphs
+    /// cost little and are always made.
+    pub fn make_some(
+        &mut self,
+        items: &[(TileKey, Option<Vec<Px>>)],
+        budget: usize,
+    ) -> Vec<Option<Texture>> {
         let mut out: Vec<Option<Texture>> = items.iter().map(|(k, _)| self.replaced(k)).collect();
         let todo: Vec<usize> = (0..items.len()).filter(|&i| out[i].is_none()).collect();
         let (mode, factor) = (self.mode, self.factor);
+        let smooth = mode == Mode::Smooth;
+        let now = &todo[..if smooth {
+            budget.min(todo.len())
+        } else {
+            todo.len()
+        }];
         let make = |i: usize| (i, own(mode, factor, &items[i].0, items[i].1.as_deref()));
-        let threads = if mode == Mode::Smooth && todo.len() >= 16 {
+        let threads = if smooth && now.len() >= 16 {
             threads()
         } else {
             1
         };
         let made: Vec<(usize, Texture)> = if threads > 1 {
             std::thread::scope(|s| {
-                let handles: Vec<_> = todo
-                    .chunks(todo.len().div_ceil(threads))
+                let handles: Vec<_> = now
+                    .chunks(now.len().div_ceil(threads))
                     .map(|chunk| {
                         s.spawn(move || chunk.iter().map(|&i| make(i)).collect::<Vec<_>>())
                     })
@@ -513,19 +599,20 @@ impl Textures {
                     .collect()
             })
         } else {
-            todo.into_iter().map(make).collect()
+            now.iter().map(|&i| make(i)).collect()
         };
         for (i, t) in made {
             out[i] = Some(t);
         }
-        out.into_iter()
-            .map(|t| t.expect("every texture made"))
-            .collect()
+        out
     }
 
     /// The pack's picture or the font's glyph for the tile, if there is one (and the tile
     /// dumped, the first time).
     fn replaced(&mut self, k: &TileKey) -> Option<Texture> {
+        if self.dump.is_none() && self.pack.is_none() && self.font.is_none() {
+            return None;
+        }
         let shape = k.shape_hash();
         let colors = colors_hash(k);
         if let Some(d) = &self.dump {
@@ -540,6 +627,9 @@ impl Textures {
         }
         if let Some(p) = &self.pack {
             for name in [format!("{shape}_{colors}.png"), format!("{shape}.png")] {
+                if !self.pack_names.contains(&name) {
+                    continue;
+                }
                 if let Some(t) = p.read(&name).and_then(|b| load_png(&b, &name, self.slot())) {
                     return Some(t);
                 }
@@ -620,11 +710,20 @@ fn nearest(t: &Texture, size: usize) -> Texture {
     if t.size == size {
         return t.clone();
     }
-    let mut pixels = Vec::with_capacity(size * size);
+    let mut pixels = vec![[0u8; 4]; size * size];
+    // Each source row's line once, then copied to the lines below that show it too.
+    let mut done = usize::MAX;
     for y in 0..size {
-        for x in 0..size {
-            pixels.push(t.pixels[(y * t.size / size) * t.size + x * t.size / size]);
+        let sy = y * t.size / size;
+        if sy == done {
+            pixels.copy_within((y - 1) * size..y * size, y * size);
+            continue;
         }
+        let src = &t.pixels[sy * t.size..(sy + 1) * t.size];
+        for (x, p) in pixels[y * size..(y + 1) * size].iter_mut().enumerate() {
+            *p = src[x * t.size / size];
+        }
+        done = sy;
     }
     Texture { size, pixels }
 }
@@ -911,9 +1010,9 @@ mod tests {
         // Every background quad, its whole tile smoothed with the surroundings (also where the
         // quad shows only part of it), is exactly that part of the whole picture smoothed at
         // once: no seams at tile borders or inside tiles, mirrored tiles too, at an even and an
-        // odd factor. (At an odd factor a pixel in the very middle of a texel
-        // belongs to its left or top quarter, as in the original; a mirrored tile may differ
-        // there, inside its texels, never at a border.)
+        // odd factor; but next to the picture's edge. (At an odd factor a pixel in the very
+        // middle of a texel belongs to its left or top quarter, as in the original; a mirrored
+        // tile may differ there, inside its texels, never at a border.)
         let (f, _) = frame_and_picture();
         let pixels = layer_pixels(&f, &f.bg);
         for factor in [4, 5] {
@@ -923,7 +1022,8 @@ mod tests {
             let side = 8 * factor;
             let mut checked = 0;
             for q in quads(&f.bg, f.width) {
-                let Some(p) = patch(&q, &pixels, SCREEN_W) else {
+                let Some(p) = patch(&q, &pixels, SCREEN_W, &f.tiles[usize::from(q.tile)].rgba())
+                else {
                     continue;
                 };
                 let t = textures.make_in(&f.tiles[usize::from(q.tile)], Some(&p));
@@ -939,6 +1039,17 @@ mod tests {
                             factor % 2 == 1 && flip && k % factor == factor / 2
                         };
                         if tie(q.u1 < q.u0, tx) || tie(q.v1 < q.v0, ty) {
+                            continue;
+                        }
+                        // Beyond the picture's edge a tile has its own texels (the whole
+                        // picture repeats its edge): they differ next to that edge only.
+                        let (px, py) =
+                            (usize::from(q.x) + i / factor, usize::from(q.y) + j / factor);
+                        if px < CONTEXT
+                            || py < CONTEXT
+                            || px + CONTEXT >= SCREEN_W
+                            || py + CONTEXT >= SCREEN_H
+                        {
                             continue;
                         }
                         let at = (factor * usize::from(q.y) + j) * factor * SCREEN_W
@@ -959,7 +1070,10 @@ mod tests {
         let pixels = layer_pixels(&f, &f.bg);
         let items: Vec<(TileKey, Option<Vec<Px>>)> = quads(&f.bg, f.width)
             .iter()
-            .map(|q| (f.tiles[usize::from(q.tile)], patch(q, &pixels, SCREEN_W)))
+            .map(|q| {
+                let k = f.tiles[usize::from(q.tile)];
+                (k, patch(q, &pixels, SCREEN_W, &k.rgba()))
+            })
             .collect();
         let mut t = Textures::new(Mode::Smooth, None, None);
         let many = t.make_many(&items);

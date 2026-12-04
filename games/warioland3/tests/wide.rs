@@ -243,7 +243,7 @@ impl Host for LayerChecker {
             for layer in [&t.bg, &t.obj] {
                 let pixels = layer_pixels(t, layer);
                 for q in quads(layer, t.width) {
-                    let p = patch(&q, &pixels, t.width);
+                    let p = patch(&q, &pixels, t.width, &t.tiles[usize::from(q.tile)].rgba());
                     made.insert((
                         t.tiles[usize::from(q.tile)],
                         p.as_deref().map_or(0, patch_hash),
@@ -416,4 +416,159 @@ fn research_font_sheet() {
     )
     .unwrap();
     std::fs::write(format!("{out}/hashes.txt"), hashes).unwrap();
+}
+
+/// What drawing the view from its tiles costs the CPU a frame, as the window does it (the atlas,
+/// its slots, the textures it lacks made, the corners), apart from the game's own frame:
+/// `RC_INPUT=@file RC_WIDE_FRAMES=19000 cargo test --release -p warioland3 --no-default-features
+/// --test wide -- --ignored tiles_cost --nocapture`. `RC_BENCH_VIEW=aspect,zoom,factor` (default
+/// `2.17,100,8`: a phone's 19.5:9 screen, 1080 pixels high), `RC_BENCH_FONT=1` the outline font.
+#[test]
+#[ignore]
+fn tiles_cost() {
+    use rc_platform::atlas::Atlas;
+    use rc_platform::tiles::{Mode, Textures};
+    use std::time::{Duration, Instant};
+
+    struct Bench {
+        input: rc_platform::null::Null,
+        view: (usize, usize),
+        atlas: Atlas,
+        textures: Textures,
+        /// Time in the game's frames (between two calls) and in drawing, a frame each.
+        game: Vec<Duration>,
+        draw: Vec<Duration>,
+        uploads: usize,
+        left: Option<Instant>,
+    }
+    impl Host for Bench {
+        fn frame(
+            &mut self,
+            picture: &Picture,
+            tiles: Option<&rc_runtime::hw::tiles::TileFrame>,
+            wide: Option<&Wide>,
+        ) -> Input {
+            if let Some(t) = self.left {
+                self.game.push(t.elapsed());
+            }
+            if let Some(f) = wide.and_then(|w| w.tiles.as_ref()).filter(|t| t.valid) {
+                let t0 = Instant::now();
+                let p = self.atlas.prepare(f, &mut self.textures);
+                let c = self.atlas.corners_moved(
+                    &p.quads,
+                    (0.0, 0.0, 2340.0, 1080.0),
+                    f.width,
+                    f.height,
+                    None,
+                );
+                std::hint::black_box(c);
+                self.draw.push(t0.elapsed());
+                self.uploads += p.uploads.len();
+            }
+            let input = self.input.frame(picture, tiles, None);
+            self.left = Some(Instant::now());
+            input
+        }
+        fn view(&self) -> Option<(usize, usize)> {
+            Some(self.view)
+        }
+        fn wants_objects(&self) -> bool {
+            true
+        }
+    }
+
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    );
+    let Ok(rom) = std::fs::read(path) else {
+        eprintln!("{path} missing");
+        return;
+    };
+    let frames: u64 = std::env::var("RC_WIDE_FRAMES")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(6000);
+    let spec: Vec<f32> = std::env::var("RC_BENCH_VIEW")
+        .unwrap_or_else(|_| "2.17,100,8".into())
+        .split(',')
+        .filter_map(|v| v.parse().ok())
+        .collect();
+    let (aspect, zoom, factor) = (spec[0], spec[1] / 100.0, spec[2] as usize);
+    let (w, h) = Wide::size_for(aspect, zoom);
+    let mut textures = Textures::new(Mode::Smooth, None, None);
+    if std::env::var_os("RC_BENCH_FONT").is_some() {
+        textures.use_outline_font();
+    }
+    textures.set_factor(factor);
+    let stats = Rc::new(RefCell::new(None));
+    struct Done(Rc<RefCell<Option<Bench>>>, Option<Bench>);
+    let bench = Bench {
+        input: rc_platform::null::Null::default(),
+        view: (w + 2 * MARGIN, h + 2 * MARGIN),
+        atlas: Atlas::default(),
+        textures,
+        game: Vec::new(),
+        draw: Vec::new(),
+        uploads: 0,
+        left: None,
+    };
+    // The host goes into the machine; its numbers come back through a shared cell on drop.
+    impl Drop for Done {
+        fn drop(&mut self) {
+            *self.0.borrow_mut() = self.1.take();
+        }
+    }
+    impl Host for Done {
+        fn frame(
+            &mut self,
+            p: &Picture,
+            t: Option<&rc_runtime::hw::tiles::TileFrame>,
+            w: Option<&Wide>,
+        ) -> Input {
+            self.1.as_mut().unwrap().frame(p, t, w)
+        }
+        fn view(&self) -> Option<(usize, usize)> {
+            self.1.as_ref().unwrap().view()
+        }
+        fn wants_objects(&self) -> bool {
+            true
+        }
+    }
+    {
+        let mut m = Machine::new(
+            &rom,
+            0x8000,
+            Box::new(Done(stats.clone(), Some(bench))),
+            Box::new(NoBattery),
+        );
+        m.surroundings = Some(Box::new(warioland3::wide::Levels::default()));
+        m.bus.ppu.set_tile_layer(true);
+        m.run_interpreted_for(frames);
+    }
+    let b = stats.borrow_mut().take().expect("the bench's numbers");
+    let summary = |name: &str, v: &[Duration]| {
+        let mut ms: Vec<f64> = v.iter().map(|d| d.as_secs_f64() * 1e3).collect();
+        ms.sort_by(f64::total_cmp);
+        let n = ms.len().max(1);
+        let avg = ms.iter().sum::<f64>() / n as f64;
+        let at = |q: f64| {
+            ms.get(((n as f64 * q) as usize).min(n - 1))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let over = ms.iter().filter(|&&m| m > 8.0).count();
+        eprintln!(
+            "{name}: {} frames, {avg:.2} ms on average, median {:.2}, 95 % {:.2}, 99 % {:.2}, most {:.2}; {over} over 8 ms",
+            ms.len(),
+            at(0.5),
+            at(0.95),
+            at(0.99),
+            ms.last().copied().unwrap_or(0.0)
+        );
+    };
+    eprintln!("view {w}x{h} (+{MARGIN} around), factor {factor}");
+    summary("game (interpreted)", &b.game);
+    summary("tiles", &b.draw);
+    eprintln!("{} textures made", b.uploads);
 }

@@ -100,7 +100,7 @@ fn smoothing_cost() {
             let pixels = layer_pixels(tiles, layer);
             for q in quads(layer, tiles.width) {
                 let key = tiles.tiles[usize::from(q.tile)];
-                let p = patch(&q, &pixels, tiles.width);
+                let p = patch(&q, &pixels, tiles.width, &key.rgba());
                 if made.insert((key, p.as_deref().map_or(0, patch_hash))) {
                     missing.push((key, p));
                 }

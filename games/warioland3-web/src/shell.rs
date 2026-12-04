@@ -67,6 +67,11 @@ struct Shell {
     obj_steps: Option<[(i32, i32); 40]>,
     textures: Option<Textures>,
     atlas: Atlas,
+    /// Frames so far, and the quads prepared for the last (its number, the textures' side,
+    /// whether the view's layer): the pictures between two frames draw them again, only moved.
+    frames: u64,
+    prepared: Vec<(rc_platform::tiles::Quad, u32)>,
+    prepared_for: Option<(u64, usize, bool)>,
     out: Out,
 }
 
@@ -118,6 +123,7 @@ impl Shell {
         let mode = self.settings.tile_mode();
         let font = self.settings.font;
         self.atlas.clear();
+        self.prepared_for = None;
         self.textures = (mode != Mode::Off).then(|| {
             let pack = (!self.settings.pack.is_empty() && !self.pack_files.is_empty())
                 .then(|| Pack::Files(self.pack_files.clone()));
@@ -163,6 +169,7 @@ pub fn frame(p: &Picture, t: Option<&TileFrame>, w: Option<&Wide>) {
     SHELL.with(|s| {
         let s = &mut *s.borrow_mut();
         s.fast = fast;
+        s.frames += 1;
         if s.settings.frame_blend {
             for ((o, &a), b) in s
                 .picture
@@ -512,26 +519,33 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
             }
         }
         // The view's own tile layer covers all of it, else the screen's the middle.
+        let wide_layer = layer.is_some();
         let frame = layer.or_else(|| s.tiles.as_ref().map(|t| (t, inner)));
         out.uploads.clear();
         out.corners.clear();
         let mut quads = 0;
         let mut uploads = 0;
-        let mut draw_base = true;
         if let (Some((f, at)), Some(textures)) = (frame, s.textures.as_mut()) {
             // Textures made at the size they are shown at (a screen pixel's size, rounded up), at
             // most 8: the page smooths on one thread, and a new screen at 15 (4K) would stall it
             // for a few hundred milliseconds; the GPU enlarges the rest.
             textures.set_factor(Textures::factor_for(at[2] / f.width as f32).min(BROWSER_FACTOR));
-            let p = s.atlas.prepare(f, textures);
-            for (slot, tex) in &p.uploads {
-                out.uploads.extend_from_slice(&slot.to_le_bytes());
-                for px in &tex.pixels {
-                    out.uploads.extend_from_slice(px);
+            // Once a frame: its quads and the textures they lack.
+            let key = (s.frames, textures.slot(), wide_layer);
+            if s.prepared_for != Some(key) {
+                let p = s.atlas.prepare(f, textures);
+                for (slot, tex) in &p.uploads {
+                    out.uploads.extend_from_slice(&slot.to_le_bytes());
+                    for px in &tex.pixels {
+                        out.uploads.extend_from_slice(px);
+                    }
                 }
+                uploads = p.uploads.len();
+                s.prepared = p.quads;
+                s.prepared_for = Some(key);
             }
             for c in s.atlas.corners_moved(
-                &p.quads,
+                &s.prepared,
                 (at[0], at[1], at[2], at[3]),
                 f.width,
                 f.height,
@@ -539,10 +553,7 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
             ) {
                 out.corners.extend_from_slice(&c);
             }
-            quads = p.quads.len();
-            uploads = p.uploads.len();
-            // Without a wider view the tiles are the whole picture.
-            draw_base = s.wide.is_some();
+            quads = s.prepared.len();
         }
         let menu = match &s.menu {
             Some(m) => {
@@ -558,7 +569,9 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
         out.scene.extend([bw as f32, bh as f32]);
         out.scene.extend(src);
         out.scene.extend(dst);
-        out.scene.push(f32::from(u8::from(draw_base)));
+        // The plain picture under the tiles too: it shows where a tile's texture is still to be
+        // made (a new screen smoothed over a few frames).
+        out.scene.push(1.0);
         out.scene.extend(clip);
         out.scene.push(quads as f32);
         out.scene.push(uploads as f32);

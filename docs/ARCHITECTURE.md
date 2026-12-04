@@ -136,7 +136,9 @@ A small API between the runtime and the host; nothing above it names SDL.
 - **Tiles as textures** (`tiles`, M6b): with the PPU's tile layer on, the window draws the frame from SDL
   textures of the tiles in use (quads through `SDL_RenderGeometry` on an atlas of 64 × 64 slots) instead of
   the plain picture, so tiles can come from texture packs, OmniScale (`omniscale`, from SameBoy, at the
-  factor the picture is shown at; whole tiles smoothed with their surroundings, so without seams) or an outline font (ab_glyph).
+  factor the picture is shown at; whole tiles smoothed with their surroundings, so without seams, as many a
+  frame as 2 ms allow, the plain picture under the tiles until the rest are made) or an outline font
+  (ab_glyph). A frame's quads are prepared once and drawn again, moved, for the pictures between frames.
 - **Wider views** (M6c): with `view` or `zoom` set the window asks for a wider view and draws it, the tiles
   (when on) over its middle; with `interpolate` it carries an 8-pixel margin and moves the view along the
   camera's step between two frames, and each object along its own: the screen composed again four times

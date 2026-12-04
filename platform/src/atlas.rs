@@ -11,6 +11,27 @@ use std::collections::HashMap;
 /// takes textures this large.
 pub const MAX_SIZE: usize = 4096;
 
+/// The time, where there is a clock (not in the browser's WebAssembly, whose `Instant` panics).
+#[derive(Clone, Copy)]
+struct Clock(#[cfg(not(target_family = "wasm"))] std::time::Instant);
+
+impl Clock {
+    fn now() -> Clock {
+        Clock(
+            #[cfg(not(target_family = "wasm"))]
+            std::time::Instant::now(),
+        )
+    }
+
+    /// Seconds since `now`, where measured.
+    fn elapsed(&self) -> Option<f32> {
+        #[cfg(not(target_family = "wasm"))]
+        return Some(self.0.elapsed().as_secs_f32());
+        #[cfg(target_family = "wasm")]
+        None
+    }
+}
+
 /// A tile's texture: the tile, and the hash of its patch when smoothed in context (else 0).
 type TextureId = (TileKey, u64);
 
@@ -27,8 +48,20 @@ pub struct Prepared {
     pub quads: Vec<(Quad, u32)>,
 }
 
+/// The time a frame may spend smoothing textures (`tiles = smooth`), in seconds: the textures
+/// beyond it are left out of the frame's quads (the plain picture under the tiles shows there)
+/// and made in the frames after, so a new screen or a fade (every tile in new colours each step)
+/// does not hold up a frame. A frame usually lacks a few textures, well within it.
+pub const SMOOTH_TIME: f32 = 0.002;
+
+/// Textures smoothed a frame at the least, and where the time is not measured (the browser's
+/// WebAssembly: one thread, about 0.2 ms a texture at the page's largest factor).
+const SMOOTH_MIN: usize = 8;
+const SMOOTH_UNMEASURED: usize = 12;
+
 /// Slots of `slot` pixels in a square of `size`: as many as a power of two from 1024 to
-/// [`MAX_SIZE`] holds with at least 32 a row (1024 slots; a frame needs about half that).
+/// [`MAX_SIZE`] holds with up to 64 a row (4096 slots; a frame needs a few hundred, and what
+/// stays in the atlas is not made again when it comes back).
 pub struct Atlas {
     slot: usize,
     size: usize,
@@ -37,6 +70,8 @@ pub struct Atlas {
     slot_used: Vec<u64>,
     free_slots: Vec<u32>,
     frames: u64,
+    /// What smoothing a texture took lately (seconds, measured over the frames' batches).
+    smooth_cost: f32,
 }
 
 impl Default for Atlas {
@@ -49,7 +84,7 @@ impl Atlas {
     /// An empty atlas for textures `slot` pixels a side (at most `MAX_SIZE / 32`).
     pub fn new(slot: usize) -> Atlas {
         let slot = slot.clamp(8, MAX_SIZE / 32);
-        let size = (slot * 32).next_power_of_two().clamp(1024, MAX_SIZE);
+        let size = (slot * 64).next_power_of_two().clamp(1024, MAX_SIZE);
         let n = ((size / slot) * (size / slot)) as u32;
         Atlas {
             slot,
@@ -59,6 +94,7 @@ impl Atlas {
             slot_used: vec![0; n as usize],
             free_slots: (0..n).rev().collect(),
             frames: 0,
+            smooth_cost: 0.0,
         }
     }
 
@@ -117,6 +153,39 @@ impl Atlas {
         self.free_slots.pop().expect("a free slot in the atlas")
     }
 
+    /// Textures to smooth this frame: what [`SMOOTH_TIME`] allows at the cost measured lately.
+    fn smooth_budget(&self) -> usize {
+        if cfg!(target_family = "wasm") || self.smooth_cost <= 0.0 {
+            return SMOOTH_UNMEASURED;
+        }
+        ((SMOOTH_TIME / self.smooth_cost) as usize).clamp(SMOOTH_MIN, 1024)
+    }
+
+    /// A batch of `n` textures smoothed since `start`: the cost a texture, averaged over the
+    /// batches (a few textures alone say little: threads take many at once).
+    fn measured(&mut self, start: Clock, n: usize) {
+        if n < 4 {
+            return;
+        }
+        if let Some(t) = start.elapsed() {
+            let each = t / n as f32;
+            self.smooth_cost = if self.smooth_cost <= 0.0 {
+                each
+            } else {
+                self.smooth_cost * 0.75 + each * 0.25
+            };
+        }
+    }
+
+    /// A free slot for `id`'s texture, used this frame.
+    fn take_slot(&mut self, id: TextureId) -> u32 {
+        let s = self.free_slot();
+        self.slots.insert(id, s);
+        self.slot_ids[s as usize] = Some(id);
+        self.slot_used[s as usize] = self.frames;
+        s
+    }
+
     /// The frame's quads, background then objects, and the textures they lack.
     /// The textures' size is the atlas's slot: when it changed (another factor), the atlas
     /// starts over first, and the caller's texture must be made again at [`Atlas::size`].
@@ -127,12 +196,14 @@ impl Atlas {
         self.frames += 1;
         // Proportional text drawn again from the outline font: its tiles by their place.
         let lines = textures.text_lines(frame);
+        let tile_px = smooth.then(|| tiles::tile_pixels(frame));
         let mut wanted: Vec<(Quad, TextureId, Source)> = Vec::new();
+        let mut patch = [[0u8; 4]; tiles::PATCH * tiles::PATCH];
         for (n, layer) in [&frame.bg, &frame.obj].into_iter().enumerate() {
-            let pixels = smooth.then(|| tiles::layer_pixels(frame, layer));
+            let pixels = tile_px.as_deref().map(|t| tiles::layer_pixels_of(t, layer));
             for q in tiles::quads(layer, frame.width) {
                 let key = frame.tiles[usize::from(q.tile)];
-                let text = (n == 0 && q.u0 < q.u1 && q.v0 < q.v1)
+                let text = (n == 0 && !lines.is_empty() && q.u0 < q.u1 && q.v0 < q.v1)
                     .then(|| {
                         let at = (
                             i32::from(q.x) - q.u0 as i32,
@@ -146,11 +217,28 @@ impl Atlas {
                     wanted.push((q, (key, t.hash()), Source::Text(t.clone())));
                     continue;
                 }
-                let patch = pixels
-                    .as_deref()
-                    .and_then(|p| tiles::patch(&q, p, frame.width));
-                let id = (key, patch.as_deref().map_or(0, tiles::patch_hash));
-                wanted.push((q, id, Source::Tile(patch)));
+                // The patch's hash names the texture; the patch itself is kept only when the
+                // texture is still to be made.
+                let id = match (&pixels, &tile_px) {
+                    (Some(p), Some(t))
+                        if tiles::patch_into(
+                            &q,
+                            p,
+                            frame.width,
+                            &t[usize::from(q.tile)],
+                            &mut patch,
+                        ) =>
+                    {
+                        (key, tiles::patch_hash(&patch))
+                    }
+                    _ => (key, 0),
+                };
+                let source = if id.1 != 0 && !self.slots.contains_key(&id) {
+                    Source::Tile(Some(patch.to_vec()))
+                } else {
+                    Source::Tile(None)
+                };
+                wanted.push((q, id, source));
             }
         }
         // The slots this frame keeps, then the textures it lacks, made together.
@@ -178,18 +266,26 @@ impl Atlas {
         let made = if missing.is_empty() {
             Vec::new()
         } else {
-            textures.make_many(&missing)
+            let budget = self.smooth_budget();
+            let start = Clock::now();
+            let made = textures.make_some(&missing, budget);
+            if smooth {
+                self.measured(start, missing.len().min(budget));
+            }
+            made
         };
-        for (id, t) in missing_ids.into_iter().zip(made).chain(missing_text) {
-            let s = self.free_slot();
-            self.slots.insert(id, s);
-            self.slot_ids[s as usize] = Some(id);
-            self.slot_used[s as usize] = self.frames;
-            uploads.push((s, t));
+        for (id, t) in missing_ids.into_iter().zip(made) {
+            // Not made this frame: its quads wait for a later one.
+            if let Some(t) = t {
+                uploads.push((self.take_slot(id), t));
+            }
+        }
+        for (id, t) in missing_text {
+            uploads.push((self.take_slot(id), t));
         }
         let quads = wanted
             .iter()
-            .map(|(q, id, _)| (*q, self.slots[id]))
+            .filter_map(|(q, id, _)| Some((*q, *self.slots.get(id)?)))
             .collect();
         Prepared { uploads, quads }
     }
