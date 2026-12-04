@@ -226,11 +226,25 @@ impl Wide {
     }
 
     /// The view's size for an aspect ratio (width / height) and a zoom (1 = the original's
-    /// scale, 0.5 = twice as much in each direction), in even pixels.
+    /// scale, 0.5 = twice as much in each direction), in even pixels: wider than the screen at
+    /// its height, or, for a shape taller than the screen's (a window drawn up high), taller at
+    /// its width.
     pub fn size_for(aspect: f32, zoom: f32) -> (usize, usize) {
         let zoom = zoom.clamp(0.25, 1.0);
-        let height = (SCREEN_H as f32 / zoom).round() as usize;
-        let width = ((height as f32 * aspect).round() as usize).max(SCREEN_W);
+        let screen = SCREEN_W as f32 / SCREEN_H as f32;
+        let (width, height) = if aspect >= screen {
+            let height = (SCREEN_H as f32 / zoom).round() as usize;
+            (
+                ((height as f32 * aspect).round() as usize).max(SCREEN_W),
+                height,
+            )
+        } else {
+            let width = (SCREEN_W as f32 / zoom).round() as usize;
+            (
+                width,
+                ((width as f32 / aspect.max(0.1)).round() as usize).max(SCREEN_H),
+            )
+        };
         (width & !1, height & !1)
     }
 
@@ -844,6 +858,12 @@ mod tests {
         assert_eq!(Wide::size_for(16.0 / 9.0, 1.0), (256, 144));
         assert_eq!(Wide::size_for(21.0 / 9.0, 1.0), (336, 144));
         assert_eq!(Wide::size_for(16.0 / 9.0, 0.5), (512, 288));
+        assert_eq!(
+            Wide::size_for(1.0, 1.0),
+            (160, 160),
+            "a window taller than the screen"
+        );
+        assert_eq!(Wide::size_for(0.5, 0.5), (320, 640));
         let w = Wide::new(256, 144);
         assert_eq!((w.inner_x, w.inner_y), (48, 0));
     }

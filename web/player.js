@@ -527,7 +527,9 @@ function draw(t) {
     canvas.width = W;
     canvas.height = H;
   }
-  rt.wl3_display(W / H, refresh);
+  // With the touch pad shown, no taller view than the screen's: the pad keeps the room under
+  // the picture (a phone held upright).
+  rt.wl3_display(touchShown() ? Math.max(W / H, 160 / 144) : W / H, refresh);
   const n = rt.wl3_present(t, W, H);
   takeTileJobs();
   const sc = new Float32Array(rt.memory.buffer, rt.wl3_scene(), n).slice();

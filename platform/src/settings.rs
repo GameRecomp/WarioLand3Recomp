@@ -54,7 +54,8 @@ pub struct Settings {
     /// Write every new tile to `dump/` in the user directory (to make packs).
     pub dump_tiles: bool,
     /// `original`, `16:9`, `21:9` or `window`: the view's shape; wider than the original shows
-    /// more of the level around the picture (docs/PLAN.md M6c).
+    /// more of the level around the picture (docs/PLAN.md M6c); `window` follows the window as
+    /// it is resized, also taller than the original (not with the touch pad shown).
     pub view: String,
     /// 100, 75 or 50: the view's scale against the original's; less shows more around it.
     pub zoom: u32,

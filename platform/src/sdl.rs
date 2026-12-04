@@ -96,6 +96,8 @@ pub struct Window {
     menu_texture: *mut SDL_Texture,
     /// `RC_MENU=N`: the menu opens at frame N (checking it with `RC_WINDOW_SHOT`).
     menu_at: Option<u64>,
+    /// `RC_WINDOW_RESIZE=WxH@N`: the window made that size at frame N, as a player drags it.
+    resize_at: Option<(u64, i32, i32)>,
     /// `show_fps`: the game's frames since `fps_since`, the last rate measured, its texture.
     fps_frames: u32,
     fps_since: Instant,
@@ -314,6 +316,11 @@ impl Window {
                 menu: None,
                 menu_texture: std::ptr::null_mut(),
                 menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
+                resize_at: std::env::var("RC_WINDOW_RESIZE").ok().and_then(|v| {
+                    let (size, n) = v.rsplit_once('@')?;
+                    let (w, h) = size.split_once('x')?;
+                    Some((n.parse().ok()?, w.parse().ok()?, h.parse().ok()?))
+                }),
                 fps_frames: 0,
                 fps_since: Instant::now(),
                 fps: 0.0,
@@ -1436,7 +1443,14 @@ impl Host for Window {
             return None;
         }
         let (w, h) = self.output_size();
-        let (vw, vh) = set.view_size(w / h);
+        // With the touch pad shown, no taller view: the pad keeps the room under the picture
+        // (a phone held upright).
+        let aspect = if self.touch_shown() {
+            (w / h).max(SCREEN_W as f32 / SCREEN_H as f32)
+        } else {
+            w / h
+        };
+        let (vw, vh) = set.view_size(aspect);
         // A margin to move the view into between frames.
         let m = 2 * self.margin();
         Some((vw + m, vh + m))
@@ -1475,6 +1489,13 @@ impl Host for Window {
             );
         }
         self.events();
+        if let Some((n, w, h)) = self.resize_at {
+            if n == self.frames + 1 {
+                self.resize_at = None;
+                // SAFETY: the window is alive.
+                unsafe { SDL_SetWindowSize(self.window, w, h) };
+            }
+        }
         if self.menu_at == Some(self.frames + 1) {
             self.menu_at = None;
             self.toggle_menu();

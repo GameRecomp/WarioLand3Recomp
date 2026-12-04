@@ -154,6 +154,7 @@ Studio debugger.
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
 | `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |
 | `RC_WINDOW_SHOT=file.png@N` | the window: what it shows at frame N |
+| `RC_WINDOW_RESIZE=WxH@N` | the window: made W × H at frame N, as a player drags it (with `view = window`, the view follows) |
 | `RC_CODE=file` | run a native code blob (`recomp native`) instead of the lifted Rust |
 | `RC_PROFILE=1` | at exit, a frame's time split into PPU, APU, host and the rest |
 | `RC_USER_DIR` | where saves go (default: SDL's per-user directory; headless runs save only when this is set) |
@@ -272,7 +273,7 @@ fontTools: `pyftsubset MPLUSRounded1c-Bold.ttf --text-file=chars.txt --layout-fe
 
 ## Wider views (M6c)
 
-In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's),
+In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `window` follows the window's as it is resized, wider or, without the touch pad, taller),
 `zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (the scrolling and the
 objects drawn smoothly between frames in fractions of a pixel: at 60 Hz each frame half way from the one
 before, half a frame later; on a faster display with vsync a picture each refresh, one frame later). The picture stays as it
