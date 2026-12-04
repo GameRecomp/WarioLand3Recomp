@@ -14,6 +14,8 @@ const DOTS_PER_SECOND: u64 = 4_194_304;
 /// The frame sequencer steps at 512 Hz.
 const SEQ_DOTS: u64 = DOTS_PER_SECOND / 512;
 
+use crate::music::{Decoder, RegWrite, Timed};
+
 const DUTY: [u8; 4] = [0b0000_0001, 0b1000_0001, 0b1000_0111, 0b0111_1110];
 
 #[derive(Debug, Clone, Default)]
@@ -315,6 +317,12 @@ pub struct Apu {
     out: Vec<i16>,
     /// Samples are only made while someone listens (`set_output`).
     output: bool,
+    /// The register writes with their dots, while asked for ([`Apu::set_tap`]).
+    tap: Option<Vec<RegWrite>>,
+    /// The notes read from the writes, while asked for ([`Apu::set_music`]).
+    music: Option<Box<Decoder>>,
+    /// Channels left out of the mix (bit 0: channel 1): instruments play them instead.
+    mute: u8,
 }
 
 impl Default for Apu {
@@ -338,6 +346,9 @@ impl Default for Apu {
             cap: [0.0; 2],
             out: Vec::with_capacity(4096),
             output: true,
+            tap: None,
+            music: None,
+            mute: 0,
         }
     }
 }
@@ -352,6 +363,87 @@ impl Apu {
     /// Whether samples are made (off for fast forward and headless runs).
     pub fn set_output(&mut self, on: bool) {
         self.output = on;
+    }
+
+    /// The dot the APU is caught up to.
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+
+    /// Records every register write with its dot (FF10..FF26, wave RAM), for
+    /// [`Apu::take_writes`]; nothing is kept while off (the default).
+    pub fn set_tap(&mut self, on: bool) {
+        self.tap = on.then(Vec::new);
+    }
+
+    /// The writes recorded since the last call.
+    pub fn take_writes(&mut self) -> Vec<RegWrite> {
+        self.tap.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Leaves channels out of the mix (bit 0: channel 1), whatever they play.
+    pub fn set_mute(&mut self, mask: u8) {
+        self.mute = mask & 15;
+    }
+
+    /// The channels left out of the mix.
+    pub fn mute(&self) -> u8 {
+        self.mute
+    }
+
+    /// Reads notes from the writes for the channels `convert` (bit 0: channel 1) and leaves out
+    /// of the mix each channel while a note of it is played by instruments
+    /// ([`crate::music`]); 0 stops (the chip plays everything again). The decoder starts from
+    /// the registers as they are.
+    pub fn set_music(&mut self, convert: u8) {
+        let convert = convert & 15;
+        if self.music.as_ref().map(|m| m.convert()) == Some(convert) {
+            return;
+        }
+        self.music = (convert != 0).then(|| {
+            Box::new(Decoder::new(
+                convert,
+                &self.regs,
+                &self.wave_ram,
+                self.power,
+            ))
+        });
+        self.mute = 0;
+    }
+
+    /// The decoder, while notes are read.
+    pub fn music_mut(&mut self) -> Option<&mut Decoder> {
+        self.music.as_deref_mut()
+    }
+
+    /// The notes up to now (none while notes are not read).
+    pub fn take_notes(&mut self) -> Vec<Timed> {
+        let now = self.now;
+        match &mut self.music {
+            Some(m) => {
+                let t = m.take(now);
+                self.mute = m.mute();
+                t
+            }
+            None => Vec::new(),
+        }
+    }
+
+    /// A write for the tap and the decoder (only while one of them is on).
+    #[cold]
+    fn observe(&mut self, addr: u16, value: u8) {
+        let w = RegWrite {
+            dot: self.now,
+            addr,
+            value,
+        };
+        if let Some(t) = &mut self.tap {
+            t.push(w);
+        }
+        if let Some(m) = &mut self.music {
+            m.write(w);
+            self.mute = m.mute();
+        }
     }
 
     /// The samples made since the last call (interleaved stereo at [`SAMPLE_RATE`]).
@@ -403,7 +495,7 @@ impl Apu {
             return;
         }
         for (i, (dac, sum)) in levels.into_iter().enumerate() {
-            if !dac {
+            if !dac || self.mute & (1 << i) != 0 {
                 continue;
             }
             // The DAC maps 0..15 to +1..-1 (in units of 1/15 here, times the dots).
@@ -490,6 +582,18 @@ impl Apu {
         }
     }
 
+    /// How loud channel `ch` (0..=3) is now, 0..=15: its envelope's volume, the wave channel's
+    /// level; 0 while it is off.
+    pub fn volume(&self, ch: usize) -> u8 {
+        match ch {
+            0 if self.ch1.on => self.ch1.env.volume,
+            1 if self.ch2.on => self.ch2.env.volume,
+            2 if self.ch3.on => [0, 15, 8, 4][usize::from(self.ch3.shift & 3)],
+            3 if self.ch4.on => self.ch4.env.volume,
+            _ => 0,
+        }
+    }
+
     /// PCM12 and PCM34 (CGB): the channels' current digital outputs.
     pub fn pcm12(&self) -> u8 {
         self.ch1.level() | (self.ch2.level() << 4)
@@ -501,6 +605,9 @@ impl Apu {
 
     /// Writes FF10..FF3F (caught up first).
     pub fn write(&mut self, addr: u16, v: u8) {
+        if self.tap.is_some() || self.music.is_some() {
+            self.observe(addr, v);
+        }
         if let 0xff30..=0xff3f = addr {
             self.wave_ram[usize::from(addr - 0xff30)] = v;
             return;
@@ -629,5 +736,74 @@ mod tests {
         let peak = a.take_samples().map(|s| s.unsigned_abs()).max().unwrap();
         assert!(peak > 1000, "{peak}");
         assert_eq!(a.read(0xff26) & 1, 0);
+    }
+
+    /// Channel 2 at 50 %, full volume, triggered.
+    fn square2(a: &mut Apu) {
+        a.write(0xff17, 0xf0);
+        a.write(0xff16, 0x80);
+        a.write(0xff18, 0x00);
+        a.write(0xff19, 0x86);
+    }
+
+    #[test]
+    fn the_tap_records_writes_at_their_dot_and_leaves_the_samples_alone() {
+        let mut plain = Apu::default();
+        let mut tapped = Apu::default();
+        tapped.set_tap(true);
+        for a in [&mut plain, &mut tapped] {
+            a.advance(1000);
+            square2(a);
+            a.advance(5000);
+            a.write(0xff18, 0x40);
+            a.advance(20_000);
+        }
+        let w = tapped.take_writes();
+        assert_eq!(w.len(), 5);
+        assert_eq!(
+            w[0],
+            RegWrite {
+                dot: 1000,
+                addr: 0xff17,
+                value: 0xf0
+            }
+        );
+        assert_eq!(w[4].dot, 5000);
+        assert!(tapped.take_writes().is_empty());
+        let (p, t): (Vec<i16>, Vec<i16>) = (
+            plain.take_samples().collect(),
+            tapped.take_samples().collect(),
+        );
+        assert_eq!(p, t);
+        // Off: nothing kept.
+        assert!(plain.take_writes().is_empty());
+    }
+
+    #[test]
+    fn a_muted_channel_is_silent() {
+        let mut a = Apu::default();
+        a.set_mute(0b0010);
+        square2(&mut a);
+        a.advance(DOTS_PER_SECOND / 10);
+        assert!(a.take_samples().all(|s| s == 0));
+        a.set_mute(0);
+        a.advance(DOTS_PER_SECOND / 5);
+        assert!(a.take_samples().map(|s| s.unsigned_abs()).max().unwrap() > 1000);
+    }
+
+    #[test]
+    fn notes_mute_the_channels_instruments_play() {
+        let mut a = Apu::default();
+        a.set_music(0b0011);
+        square2(&mut a);
+        assert_eq!(a.mute(), 0b0010);
+        a.advance(DOTS_PER_SECOND / 10);
+        let n = a.take_notes();
+        assert!(matches!(n[0].event, crate::music::Event::On { ch: 1, .. }));
+        assert!(a.take_samples().all(|s| s == 0));
+        // Off again: the chip plays it all.
+        a.set_music(0);
+        assert_eq!(a.mute(), 0);
+        assert!(a.take_notes().is_empty());
     }
 }

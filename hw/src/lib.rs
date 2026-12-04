@@ -7,6 +7,7 @@
 //! |--------|-----|
 //! | [`ppu`] | Modes and timing, STAT and LYC, BG, window and objects with CGB attributes, palettes; a line drawn as mode 3 ends, writes inside a line replayed at their place |
 //! | [`apu`] | The four channels, the frame sequencer, the mixer; samples at 48 kHz |
+//! | [`music`] | Notes read from the APU's register writes, for instruments to play the music again |
 //! | [`timer`] | DIV and TIMA in closed form |
 //! | [`color`] | RGB555 to the host's pixels |
 //! | [`tiles`] | The tile layer: each pixel's tile, texel and colours, for drawing with textures |
@@ -17,6 +18,7 @@
 
 pub mod apu;
 pub mod color;
+pub mod music;
 pub mod objects;
 pub mod ppu;
 pub mod tiles;
