@@ -274,6 +274,20 @@ fn tile_key(vram: &Vram, base: usize, attr: u8, colors: &[u32], transparent: boo
     }
 }
 
+/// A cell of the view looked at: (its place, texel row), its attributes, its decoded row and
+/// the tile layer's number for it.
+type LastCell = ((i32, i32, usize), u8, [u8; 8], u16);
+
+/// Where a BG tile's pixels start in a VRAM bank: tile numbers signed from 0x1000 (LCDC bit 4
+/// clear) or unsigned from 0.
+fn tile_base(signed: bool, tile: u8) -> usize {
+    if signed {
+        (0x1000 + i32::from(tile as i8) * 16) as usize
+    } else {
+        usize::from(tile) * 16
+    }
+}
+
 /// A tile's row of colour indices, `vram` with both banks.
 fn tile_row(vram: &Vram, base: usize, attr: u8, row: usize) -> [u8; 8] {
     let bank = if attr & 8 != 0 { 0x2000 } else { 0 };
@@ -332,6 +346,9 @@ impl Ppu {
         let mut bg_first = vec![false; view.width * view.height];
         // The bars (no world there): nothing is drawn over them, no object, no tile.
         let mut bar = vec![false; view.width * view.height];
+        // The cell last looked at (its place and texel row), its attributes, decoded row
+        // and the layer's number for it: a cell is 8 pixels of a line, so most pixels reuse it.
+        let mut last: Option<LastCell> = None;
         for y in 0..view.height {
             for x in 0..view.width {
                 let at = y * view.width + x;
@@ -364,29 +381,49 @@ impl Ppu {
                 let dy = i32::from(line_y.wrapping_sub(self.scy) as i8);
                 let wx = ox + dx + x as i32 - view.inner_x as i32;
                 let wy = oy + dy + y as i32 - view.inner_y as i32;
-                let Some((tile, attr)) = cell(wx.div_euclid(8), wy.div_euclid(8)) else {
-                    view.pixels[at] = border;
-                    bar[at] = true;
-                    if let Some((l, _)) = &mut layer {
-                        l.bg[at] = tiles::NONE;
+                let place = (
+                    wx.div_euclid(8),
+                    wy.div_euclid(8),
+                    wy.rem_euclid(8) as usize,
+                );
+                let (attr, texels, id) = match last {
+                    Some((p, attr, texels, id)) if p == place => (attr, texels, id),
+                    _ => {
+                        let Some((tile, attr)) = cell(place.0, place.1) else {
+                            last = None;
+                            view.pixels[at] = border;
+                            bar[at] = true;
+                            if let Some((l, _)) = &mut layer {
+                                l.bg[at] = tiles::NONE;
+                            }
+                            continue;
+                        };
+                        let base = tile_base(signed, tile);
+                        let row = if attr & 0x40 != 0 {
+                            7 - place.2
+                        } else {
+                            place.2
+                        };
+                        let texels = tile_row(vram, base, attr, row);
+                        let pal = usize::from(attr & 7) * 4;
+                        let id = match &mut layer {
+                            Some((l, _)) => l.id(tile_key(vram, base, attr, &bg_rgb[pal..], false)),
+                            None => 0,
+                        };
+                        last = Some((place, attr, texels, id));
+                        (attr, texels, id)
                     }
-                    continue;
                 };
-                let base = if signed {
-                    (0x1000 + i32::from(tile as i8) * 16) as usize
+                let row = if attr & 0x40 != 0 {
+                    7 - place.2
                 } else {
-                    usize::from(tile) * 16
+                    place.2
                 };
-                let mut row = wy.rem_euclid(8) as usize;
-                if attr & 0x40 != 0 {
-                    row = 7 - row;
-                }
                 let col = wx.rem_euclid(8) as usize;
-                let i = tile_row(vram, base, attr, row)[col];
+                let i = texels[col];
                 let pal = usize::from(attr & 7) * 4;
                 view.pixels[at] = bg_rgb[pal + usize::from(i)];
                 if let Some((l, _)) = &mut layer {
-                    let id = l.id(tile_key(vram, base, attr, &bg_rgb[pal..], false));
                     let tx = if attr & 0x20 != 0 { 7 - col } else { col };
                     l.bg[at] = tiles::pack(id, tx as u8, row as u8);
                 }

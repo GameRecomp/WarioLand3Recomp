@@ -332,6 +332,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] The wider view drawn a cell at a time: the map's cell, its decoded row and the layer's tile
+      number are looked up once for the 8 pixels of a line it covers, not for each (the game's frame
+      with a phone's view 1.03 ms → 0.59 ms here, the view's part 0.55 → 0.12)
 
 ### M6c – Wider views
 
