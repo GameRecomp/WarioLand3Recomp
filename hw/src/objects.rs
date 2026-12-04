@@ -30,11 +30,18 @@ impl Default for Under {
     }
 }
 
+/// Each OAM entry's group, where the game module knows it (an object of the game made of several
+/// entries, as Wario): the group's name and its place in the world, which moves the whole group
+/// between two frames as one, whatever entries its next animation frame takes.
+pub type Anchors = [Option<(u32, i32, i32)>; 40];
+
 /// A frame's objects and the background under them.
 #[derive(Clone)]
 pub struct Objects {
     pub under: Under,
     pub oam: [u8; 160],
+    /// The entries' groups (none known: each entry by itself).
+    pub anchors: Anchors,
     vram: Box<Vram>,
     obj_rgb: [u32; 32],
     lcdc: u8,
@@ -57,6 +64,7 @@ impl Objects {
         Some(Objects {
             under,
             oam: ppu.oam,
+            anchors: [None; 40],
             vram: Box::new(*vram),
             obj_rgb: *ppu.colors_now().1,
             lcdc: ppu.lcdc,
@@ -197,14 +205,31 @@ pub fn object_steps(last: &[u8; 160], now: &[u8; 160], margin: i32) -> [(i32, i3
 /// camera's `camera` step moves itself: its step on the screen plus the camera's. An object that
 /// stands in the world then stays with the view (step 0), one the camera follows moves against
 /// it; one without a step of its own (new, or another tile) stays where the screen shows it.
+/// An entry of a group ([`Anchors`]) takes its group's step in the world, the same for all its
+/// entries (matched by their index, a group's parts would tear apart or slide where its next
+/// animation frame orders them otherwise); none where the group is new or jumped.
 pub fn view_steps(
-    last: &[u8; 160],
-    now: &[u8; 160],
+    last: (&[u8; 160], &Anchors),
+    now: (&[u8; 160], &Anchors),
     camera: Option<(i32, i32)>,
     margin: i32,
 ) -> [(i32, i32); 40] {
     let c = camera.unwrap_or((0, 0));
-    object_steps(last, now, margin).map(|d| (d.0 + c.0, d.1 + c.1))
+    let mut out = object_steps(last.0, now.0, margin).map(|d| (d.0 + c.0, d.1 + c.1));
+    for (o, a) in out.iter_mut().zip(now.1) {
+        let Some((id, x, y)) = *a else { continue };
+        let before = last.1.iter().flatten().find(|b| b.0 == id);
+        *o = match before {
+            // Its step on the screen within the margin, as an entry's.
+            Some(&(_, bx, by))
+                if (x - bx - c.0).abs() <= margin && (y - by - c.1).abs() <= margin =>
+            {
+                (x - bx, y - by)
+            }
+            _ => c,
+        };
+    }
+    out
 }
 
 #[cfg(test)]
@@ -232,6 +257,36 @@ mod tests {
         assert_eq!(s[2], (0, 0));
         assert_eq!(s[3], (0, 0));
         assert_eq!(s[4], (1, 0));
+    }
+
+    #[test]
+    fn a_group_moves_as_one_whatever_entries_its_frame_takes() {
+        // Two entries of one group (Wario) swap places in OAM as his next frame orders them, the
+        // group 3 to the right; a third entry by itself keeps the index's step.
+        let mut a = [0u8; 160];
+        let mut b = [0u8; 160];
+        a[0..4].copy_from_slice(&[50, 60, 4, 0]);
+        a[4..8].copy_from_slice(&[50, 68, 6, 0]);
+        b[0..4].copy_from_slice(&[50, 71, 8, 0]);
+        b[4..8].copy_from_slice(&[50, 63, 10, 0]);
+        a[8..12].copy_from_slice(&[90, 90, 2, 1]);
+        b[8..12].copy_from_slice(&[91, 90, 2, 1]);
+        let mut la: Anchors = [None; 40];
+        let mut lb: Anchors = [None; 40];
+        la[0] = Some((0, 100, 40));
+        la[1] = Some((0, 100, 40));
+        lb[0] = Some((0, 103, 40));
+        lb[1] = Some((0, 103, 40));
+        let camera = Some((1, 0));
+        let s = view_steps((&a, &la), (&b, &lb), camera, 8);
+        assert_eq!(s[0], (3, 0));
+        assert_eq!(s[1], (3, 0), "not the -5 its index gives");
+        assert_eq!(s[2], (1, 1), "by its index, with the camera's step");
+        // A group new in this frame, or one that jumped, stays where the screen shows it.
+        lb[0] = Some((7, 103, 40));
+        lb[1] = Some((0, 160, 40));
+        let s = view_steps((&a, &la), (&b, &lb), camera, 8);
+        assert_eq!((s[0], s[1]), ((1, 0), (1, 0)));
     }
 
     #[test]

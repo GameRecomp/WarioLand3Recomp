@@ -55,6 +55,12 @@ pub trait Surroundings {
     fn sides(&self) -> Option<(i32, i32)> {
         None
     }
+    /// The groups of the OAM entries `oam` (the picture's), asked after `origin`: which entries
+    /// make one object of the game and where it is in the world (`rc_hw::objects::Anchors`), so
+    /// the pictures between two frames move it as one.
+    fn anchors(&self, _oam: &[u8; 160]) -> rc_hw::objects::Anchors {
+        [None; 40]
+    }
 }
 
 /// Where the screen lies across a view `width` pixels wide (`margin` of them each side kept
@@ -451,7 +457,12 @@ impl Ctx {
         // (with the screen off there is nothing under them).
         let want = self.host.wants_objects();
         view.objects = if want && bus.ppu.on() {
-            rc_hw::objects::Objects::capture(&bus.ppu, bus.vram_banks())
+            rc_hw::objects::Objects::capture(&bus.ppu, bus.vram_banks()).map(|mut o| {
+                if let (Some(_), None, Some(s)) = (origin, &screen, surroundings) {
+                    o.anchors = s.anchors(&o.oam);
+                }
+                o
+            })
         } else {
             None
         };

@@ -53,7 +53,7 @@ const STALE: i32 = 16;
 /// the game puts right when its code first runs. So is an object beyond the window whose place
 /// lies more than `STALE` pixels from its world position (the same, should the slot's new object
 /// look like the old one).
-pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<(Sprite, bool)> {
+pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<ObjectSprite> {
     let w = bus.wram_banks();
     let rom = bus.rom();
     let mut out = Vec::new();
@@ -105,21 +105,52 @@ pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<(Sprite, bool)> 
                 let (Some(dx), Some(tile), Some(attr)) = (at(a + 1), at(a + 2), at(a + 3)) else {
                     break;
                 };
-                out.push((
-                    Sprite {
+                out.push(ObjectSprite {
+                    sprite: Sprite {
                         x: x + i32::from(dx as i8),
                         y: y + i32::from(dy as i8),
                         tile,
                         attr,
                     },
-                    o[0] & 2 != 0,
-                ));
+                    drawn: o[0] & 2 != 0,
+                    // The slot, and what holds it (another object there is another group).
+                    group: (slot as u32 + 1)
+                        | u32::from(o[1]) << 4
+                        | u32::from(o[2]) << 12
+                        | u32::from(o[7]) << 20,
+                    world: (word(5), word(3)),
+                });
                 a += 4;
             }
         }
     }
     out
 }
+
+/// An object's sprite: whether the game draws it too (in OAM), the object's group for the pictures
+/// between frames (its slot and what holds it; Wario is group 0) and its place in the world.
+#[derive(Clone, Copy, Debug)]
+pub struct ObjectSprite {
+    pub sprite: Sprite,
+    pub drawn: bool,
+    pub group: u32,
+    pub world: (i32, i32),
+}
+
+/// Wario's place in the world (WRAM 0xCA61 y, 0xCA63 x, high byte first; docs/RESEARCH.md).
+const WARIO_Y: usize = 0x0a61;
+const WARIO_X: usize = 0x0a63;
+
+/// Wario's place in the world.
+fn wario(bus: &Bus) -> (i32, i32) {
+    let w = bus.wram_banks();
+    let word = |a: usize| i32::from(w[a]) << 8 | i32::from(w[a + 1]);
+    (word(WARIO_X), word(WARIO_Y))
+}
+
+/// How far from Wario's place (on the screen: right, left, above, below) an OAM entry the
+/// object table does not account for counts as his.
+const WARIO_REACH: (i32, i32, i32, i32) = (40, 40, 56, 16);
 
 /// Left, top, right, bottom.
 type Rect = (i32, i32, i32, i32);
@@ -246,8 +277,11 @@ pub struct Levels {
     room: Option<(i32, i32, i32, i32)>,
     /// The objects' sprites as of the frame before (the picture shows what the game put into
     /// OAM then) and as of this one.
-    shown: Vec<(Sprite, bool)>,
-    next: Vec<(Sprite, bool)>,
+    shown: Vec<ObjectSprite>,
+    next: Vec<ObjectSprite>,
+    /// Wario's place in the world and on the screen, likewise.
+    wario_shown: Option<((i32, i32), (i32, i32))>,
+    wario_next: Option<((i32, i32), (i32, i32))>,
     /// The blocks within reach of `make_objects` the frame before, and in which room.
     reach: Option<(Rect, Rect)>,
     made: u64,
@@ -359,8 +393,14 @@ impl Surroundings for Levels {
         self.slots = slots;
         let now = o.map(|c| objects(bus, c, fresh)).unwrap_or_default();
         self.shown = std::mem::replace(&mut self.next, now);
+        let w = o.map(|c| {
+            let at = wario(bus);
+            (at, (at.0 - c.0, at.1 - c.1))
+        });
+        self.wario_shown = std::mem::replace(&mut self.wario_next, w);
         if o.is_none() {
             self.shown.clear();
+            self.wario_shown = None;
         }
         o
     }
@@ -376,7 +416,35 @@ impl Surroundings for Levels {
     }
 
     fn sprites(&self, _bus: &Bus) -> Vec<Sprite> {
-        self.shown.iter().map(|&(s, _)| s).collect()
+        self.shown.iter().map(|s| s.sprite).collect()
+    }
+
+    fn anchors(&self, oam: &[u8; 160]) -> rc_runtime::hw::objects::Anchors {
+        let mut out = [None; 40];
+        for (i, a) in out.iter_mut().enumerate() {
+            let e = &oam[i * 4..i * 4 + 4];
+            let (x, y) = (i32::from(e[1]) - 8, i32::from(e[0]) - 16);
+            if !(-8..160).contains(&x) || !(-16..144).contains(&y) {
+                continue;
+            }
+            // An object of the table drawn by the game (that entry exactly).
+            if let Some(s) = self.shown.iter().find(|s| {
+                s.drawn
+                    && (s.sprite.x, s.sprite.y, s.sprite.tile, s.sprite.attr) == (x, y, e[2], e[3])
+            }) {
+                *a = Some((s.group, s.world.0, s.world.1));
+                continue;
+            }
+            // Else Wario's: around his place, in his palette (0) and bank (0).
+            if let Some((world, screen)) = self.wario_shown {
+                let (r, l, up, down) = WARIO_REACH;
+                let (dx, dy) = (x - screen.0, y - screen.1);
+                if e[3] & 0x0f == 0 && (-l..=r).contains(&dx) && (-up..=down).contains(&dy) {
+                    *a = Some((0, world.0, world.1));
+                }
+            }
+        }
+        out
     }
 
     fn sides(&self) -> Option<(i32, i32)> {
@@ -402,7 +470,11 @@ impl Levels {
 
     /// The sprites `sprites` gives that the game draws too (in OAM, where on the screen).
     pub fn drawn_by_the_game(&self) -> Vec<Sprite> {
-        self.shown.iter().filter(|s| s.1).map(|&(s, _)| s).collect()
+        self.shown
+            .iter()
+            .filter(|s| s.drawn)
+            .map(|s| s.sprite)
+            .collect()
     }
 
     fn find(&mut self, bus: &Bus) -> Option<(i32, i32)> {

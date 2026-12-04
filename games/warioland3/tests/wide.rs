@@ -30,6 +30,10 @@ struct Stats {
     with_objects: u64,
     objects_moved: u64,
     wrong_objects: Option<u64>,
+    /// OAM entries of a group (Wario, an object) that kept their sprite from the frame before,
+    /// and of those the ones whose own move is their group's step.
+    grouped: u64,
+    grouped_agree: u64,
 }
 
 /// A 16:9 view with the interpolation's margin, and the checks on every frame.
@@ -37,7 +41,7 @@ struct Checker {
     input: rc_platform::null::Null,
     stats: Rc<RefCell<Stats>>,
     last: Option<Wide>,
-    last_oam: Option<[u8; 160]>,
+    last_oam: Option<([u8; 160], rc_runtime::hw::objects::Anchors)>,
 }
 
 /// The pixel the window shows at (`x`, `y`) of the part shown, the view moved by `offset`.
@@ -79,16 +83,40 @@ impl Host for Checker {
                 if out[..] != picture[..] && s.wrong_objects.is_none() {
                     s.wrong_objects = Some(s.frames);
                 }
-                if let Some(last) = &self.last_oam {
+                if let Some((last, anchors)) = &self.last_oam {
                     let steps = rc_runtime::hw::objects::object_steps(last, &o.oam, MARGIN as i32);
                     if steps.iter().any(|&d| d != (0, 0)) {
                         s.objects_moved += 1;
                     }
+                    // A group's step is each of its entries' own move in the world (where the
+                    // entry kept its sprite), whatever entries its frames take.
+                    let camera = match (self.last.as_ref().and_then(|l| l.origin), w.origin) {
+                        (Some(a), Some(b)) => Some((b.0 - a.0, b.1 - a.1)),
+                        _ => None,
+                    };
+                    for i in 0..40 {
+                        let (a, b) = (&last[i * 4..i * 4 + 4], &o.oam[i * 4..i * 4 + 4]);
+                        let (Some(c), Some(x), Some(y)) = (camera, anchors[i], o.anchors[i]) else {
+                            continue;
+                        };
+                        if x.0 != y.0 || a[2..] != b[2..] {
+                            continue;
+                        }
+                        s.grouped += 1;
+                        let moved = (
+                            i32::from(b[1]) - i32::from(a[1]) + c.0,
+                            i32::from(b[0]) - i32::from(a[0]) + c.1,
+                        );
+                        if moved == (y.1 - x.1, y.2 - x.2) {
+                            s.grouped_agree += 1;
+                        }
+                    }
                 }
-                self.last_oam = Some(o.oam);
+                self.last_oam = Some((o.oam, o.anchors));
             }
-            let last_origin = self.last.as_ref().and_then(|l| l.origin);
-            if let Some(d) = camera_step(last_origin, w.origin, MARGIN as i32) {
+            // The view's step (the camera's, but where the view keeps inside a room's sides).
+            let last_origin = self.last.as_ref().and_then(|l| l.view_origin());
+            if let Some(d) = camera_step(last_origin, w.view_origin(), MARGIN as i32) {
                 s.steps += 1;
                 // At the frame's end the window shows the frame itself.
                 assert_eq!(step_offset(d, 1.0), (0.0, 0.0));
@@ -164,9 +192,14 @@ fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
         s.steps,
         agree * 100.0
     );
+    let grouped = s.grouped_agree as f64 / s.grouped.max(1) as f64;
     eprintln!(
-        "objects: {} frames, {} with some moved on the screen",
-        s.with_objects, s.objects_moved
+        "objects: {} frames, {} with some moved on the screen; {:.1} % of {} entries of a group \
+         moved by its step",
+        s.with_objects,
+        s.objects_moved,
+        grouped * 100.0,
+        s.grouped
     );
     assert_eq!(
         s.wrong_middle, None,
@@ -183,6 +216,11 @@ fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
     assert!(s.with_origin > frames / 10, "too few frames in a level");
     assert!(s.steps > 100, "too few camera steps");
     assert!(agree > 0.95, "the view at t = 0 is not the frame before");
+    assert!(s.grouped > 1000, "too few entries of a group");
+    assert!(
+        grouped > 0.95,
+        "the groups' steps are not their entries' moves"
+    );
 }
 
 #[derive(Default)]

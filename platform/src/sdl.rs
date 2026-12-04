@@ -38,7 +38,7 @@ pub struct Window {
     last_view_origin: Option<(i32, i32)>,
     /// The objects of the frame before (OAM), to move each between frames, and a picture to
     /// compose the moved objects into.
-    last_oam: Option<[u8; 160]>,
+    last_oam: Option<([u8; 160], rc_hw::objects::Anchors)>,
     moved: Vec<u32>,
     /// The screen with its objects moved between two places, [`MOVED_SCALE`] times finer, and
     /// whether this picture draws it over the view.
@@ -1494,12 +1494,17 @@ impl Host for Window {
             self.last_oam,
         ) {
             (true, Some(o), Some(last)) => {
-                let s = rc_hw::objects::view_steps(&last, &o.oam, step, self.margin() as i32);
+                let s = rc_hw::objects::view_steps(
+                    (&last.0, &last.1),
+                    (&o.oam, &o.anchors),
+                    step,
+                    self.margin() as i32,
+                );
                 s.iter().any(|&d| d != (0, 0)).then_some(s)
             }
             _ => None,
         };
-        self.last_oam = objects.map(|o| o.oam);
+        self.last_oam = objects.map(|o| (o.oam, o.anchors));
         if let Some(w) = wide {
             self.upload_wide(w);
         }

@@ -67,7 +67,7 @@ struct Shell {
     /// The view's own step (the camera's, but where the view keeps inside a room's sides).
     last_view_origin: Option<(i32, i32)>,
     view_step: Option<(i32, i32)>,
-    last_oam: Option<[u8; 160]>,
+    last_oam: Option<([u8; 160], rc_runtime::hw::objects::Anchors)>,
     obj_steps: Option<[(i32, i32); 40]>,
     textures: Option<Textures>,
     atlas: Atlas,
@@ -208,12 +208,15 @@ pub fn frame(p: &Picture, t: Option<&TileFrame>, w: Option<&Wide>) {
         s.last_view_origin = view_origin;
         let objects = w.and_then(|w| w.objects.as_ref());
         s.obj_steps = match (smooth, objects, &s.last_oam) {
-            (true, Some(o), Some(last)) => {
-                Some(view_steps(last, &o.oam, s.step, s.margin() as i32))
-            }
+            (true, Some(o), Some(last)) => Some(view_steps(
+                (&last.0, &last.1),
+                (&o.oam, &o.anchors),
+                s.step,
+                s.margin() as i32,
+            )),
             _ => None,
         };
-        s.last_oam = objects.filter(|_| smooth).map(|o| o.oam);
+        s.last_oam = objects.filter(|_| smooth).map(|o| (o.oam, o.anchors));
         match (&mut s.wide, w) {
             (Some(mine), Some(w)) if (mine.width, mine.height) == (w.width, w.height) => {
                 mine.clone_from(w)
