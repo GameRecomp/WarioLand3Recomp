@@ -24,6 +24,8 @@ ab_glyph = "0.2"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 sdl3-sys = { workspace = true, optional = true }
+# The smoothed textures' cache on disk, deflated (pure Rust; the page has the browser's own).
+miniz_oxide = "0.8"
 
 # SDL is called through its C API (each block with a `// SAFETY:` comment).
 [lints.rust]

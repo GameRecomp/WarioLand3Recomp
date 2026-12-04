@@ -704,6 +704,7 @@ name = "rc-platform"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "miniz_oxide 0.8.9",
  "png",
  "rc-hw",
  "sdl3-sys",

@@ -3,7 +3,8 @@
 //! slots a frame needs uploaded, and the quads to draw with their atlas coordinates. The SDL
 //! window and the browser's WebGL draw from it alike (docs/PLAN.md, "Tiles as textures").
 
-use crate::tiles::{self, Quad, Textures};
+use crate::background::Job;
+use crate::tiles::{self, Px, Quad, Texture, Textures};
 use rc_hw::tiles::{TileFrame, TileKey};
 use std::collections::{HashMap, HashSet};
 use std::hash::BuildHasherDefault;
@@ -82,6 +83,75 @@ pub struct Atlas {
     plain_for_now: HashSet<TextureId, Fast>,
     /// Every texture smoothed in its frame, whatever the time (tests: the same output each run).
     no_time_limit: bool,
+    /// Whether textures beyond the frame's time go out as jobs ([`Atlas::take_jobs`]) to be
+    /// smoothed elsewhere and come back ([`Atlas::deliver`]); without, the frames after smooth
+    /// them in their own time.
+    background: bool,
+    jobs: Vec<Job>,
+    /// Textures smoothed here, to be kept in the background's cache (its key, the texture).
+    stores: Vec<(u64, Texture)>,
+    /// The jobs out, by ticket, and the ticket of each texture out.
+    pending: HashMap<u32, Pending>,
+    pending_ids: HashMap<TextureId, u32, Fast>,
+    next_ticket: u32,
+    /// Textures come back from the background, to upload with the next frame's.
+    delivered: Vec<(u32, Texture)>,
+    /// A smoothed texture of each shape lately made, with its colours: it stands in for one of
+    /// the same shape in colours close by until that is smoothed (a fade's next step).
+    shapes: HashMap<u64, (TextureId, Vec<Px>), Fast>,
+    /// Textures smoothed lately, not kept yet: kept in the cache (`stores`) when a later frame
+    /// shows them too, else forgotten (a fade's step, gone the next frame). When made, the
+    /// cache's key, the texture.
+    fresh: HashMap<TextureId, (u64, u64, Texture), Fast>,
+}
+
+/// A job out: its texture, when it was asked for, its shape, and its key in the cache (none
+/// with a pack).
+struct Pending {
+    id: TextureId,
+    frame: u64,
+    shape: Option<(u64, Vec<Px>)>,
+    cache_key: Option<u64>,
+}
+
+/// How far (each channel, 0–255) a stand-in's colours may lie from the texture's: three steps of
+/// the Color Game Boy's 32 levels, a fade's step or two.
+const STAND_IN_NEAR: u8 = 24;
+/// Shapes kept at most (the map starts over beyond).
+const SHAPES_MAX: usize = 16384;
+
+/// A patch's shape and colours: its pixels as the order their colours first appear in, with the
+/// tile (and its transparency), hashed; and those colours. None with too many colours.
+fn shape_of(key: &TileKey, patch: &[Px]) -> Option<(u64, Vec<Px>)> {
+    let mut colours: Vec<Px> = Vec::with_capacity(8);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut add = |b: u8| h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
+    for &b in &key.data {
+        add(b);
+    }
+    add(u8::from(key.transparent));
+    for px in patch {
+        let i = match colours.iter().position(|c| c == px) {
+            Some(i) => i,
+            None if colours.len() < 16 => {
+                colours.push(*px);
+                colours.len() - 1
+            }
+            None => return None,
+        };
+        add(i as u8);
+    }
+    Some((h, colours))
+}
+
+/// Whether colours `b` lie within [`STAND_IN_NEAR`] of `a`, each to each.
+fn near(a: &[Px], b: &[Px]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(x, y)| {
+            x.iter()
+                .zip(y)
+                .all(|(p, q)| p.abs_diff(*q) <= STAND_IN_NEAR)
+        })
 }
 
 impl Default for Atlas {
@@ -107,7 +177,85 @@ impl Atlas {
             smooth_cost: 0.0,
             plain_for_now: HashSet::default(),
             no_time_limit: false,
+            background: false,
+            jobs: Vec::new(),
+            stores: Vec::new(),
+            pending: HashMap::new(),
+            pending_ids: HashMap::default(),
+            next_ticket: 0,
+            delivered: Vec::new(),
+            shapes: HashMap::default(),
+            fresh: HashMap::default(),
         }
+    }
+
+    /// Textures beyond the frame's time are smoothed in the background from now on: the caller
+    /// takes the jobs after each frame ([`Atlas::take_jobs`]) and hands back what is done
+    /// ([`Atlas::deliver`]).
+    pub fn in_background(&mut self) {
+        self.background = true;
+    }
+
+    /// The frames prepared (the jobs' clock; it starts over with the atlas).
+    pub fn frame(&self) -> u64 {
+        self.frames
+    }
+
+    /// The jobs asked for since, and the textures smoothed here to keep in the cache (its key).
+    pub fn take_jobs(&mut self) -> (Vec<Job>, Vec<(u64, Texture)>) {
+        (
+            std::mem::take(&mut self.jobs),
+            std::mem::take(&mut self.stores),
+        )
+    }
+
+    /// A job done: its texture into the atlas, uploaded with the next frame (none: dropped, as
+    /// too old; asked for again if still wanted). A ticket from before the atlas started over,
+    /// or a texture of another size, is ignored.
+    pub fn deliver(&mut self, ticket: u32, t: Option<Texture>) {
+        let Some(p) = self.pending.remove(&ticket) else {
+            return;
+        };
+        self.pending_ids.remove(&p.id);
+        let Some(t) = t.filter(|t| t.size == self.slot) else {
+            return;
+        };
+        if let Some(k) = p.cache_key {
+            self.fresh.insert(p.id, (self.frames, k, t.clone()));
+        }
+        match self.slots.get(&p.id).copied() {
+            Some(s) if self.plain_for_now.remove(&p.id) => self.delivered.push((s, t)),
+            // Smoothed here meanwhile.
+            Some(_) => return,
+            None => match self.try_take_slot(p.id) {
+                Some(s) => self.delivered.push((s, t)),
+                None => return,
+            },
+        }
+        if let Some((shape, colours)) = p.shape {
+            self.note_shape(shape, p.id, colours);
+        }
+    }
+
+    /// A smoothed texture of `shape` (which stands in for its kind).
+    fn note_shape(&mut self, shape: u64, id: TextureId, colours: Vec<Px>) {
+        if self.shapes.len() >= SHAPES_MAX {
+            self.shapes.clear();
+        }
+        self.shapes.insert(shape, (id, colours));
+    }
+
+    /// The slot of a smoothed texture of the same shape in colours close by, to draw instead
+    /// of `key`'s with `patch` until that is smoothed.
+    fn stand_in(&mut self, key: &TileKey, patch: &[Px]) -> Option<u32> {
+        let (shape, colours) = shape_of(key, patch)?;
+        let (id, theirs) = self.shapes.get(&shape)?;
+        if !near(&colours, theirs) || self.plain_for_now.contains(id) {
+            return None;
+        }
+        let s = *self.slots.get(id)?;
+        self.slot_used[s as usize] = self.frames;
+        Some(s)
     }
 
     /// Every texture smoothed in the frame that needs it, however long it takes: the atlas's
@@ -135,6 +283,9 @@ impl Atlas {
     fn anew(&self, slot: usize) -> Atlas {
         Atlas {
             no_time_limit: self.no_time_limit,
+            background: self.background,
+            // Tickets out before stay unknown (their textures are of the old kind).
+            next_ticket: self.next_ticket,
             ..Atlas::new(slot)
         }
     }
@@ -161,7 +312,7 @@ impl Atlas {
     /// A free slot. When there is none, the slots no quad of this frame or the one before drew
     /// are given up (their textures are made again if they come back); if that frees none, those
     /// of the frame before too. A slot this frame uses always stays.
-    fn free_slot(&mut self) -> u32 {
+    fn free_slot(&mut self) -> Option<u32> {
         for keep in [1, 0] {
             if !self.free_slots.is_empty() {
                 break;
@@ -176,8 +327,7 @@ impl Atlas {
                 }
             }
         }
-        // A frame needs far fewer slots than there are.
-        self.free_slots.pop().expect("a free slot in the atlas")
+        self.free_slots.pop()
     }
 
     /// Textures to smooth this frame: what [`SMOOTH_TIME`] allows at the cost measured lately.
@@ -209,11 +359,17 @@ impl Atlas {
 
     /// A free slot for `id`'s texture, used this frame.
     fn take_slot(&mut self, id: TextureId) -> u32 {
-        let s = self.free_slot();
+        // A frame needs far fewer slots than there are.
+        self.try_take_slot(id).expect("a free slot in the atlas")
+    }
+
+    /// As [`Atlas::take_slot`], none when every slot is in this frame's use.
+    fn try_take_slot(&mut self, id: TextureId) -> Option<u32> {
+        let s = self.free_slot()?;
         self.slots.insert(id, s);
         self.slot_ids[s as usize] = Some(id);
         self.slot_used[s as usize] = self.frames;
-        s
+        Some(s)
     }
 
     /// The frame's quads, background then objects, and the textures they lack.
@@ -224,6 +380,18 @@ impl Atlas {
         // Smoothing: whole tiles with their surroundings in their layer, so no seams.
         let smooth = textures.mode() == tiles::Mode::Smooth;
         self.frames += 1;
+        // Jobs out too long (lost, or dropped unanswered) are asked for again.
+        let frames = self.frames;
+        let lost: Vec<u32> = self
+            .pending
+            .iter()
+            .filter(|(_, p)| p.frame + 2 * crate::background::STALE_FRAMES < frames)
+            .map(|(&t, _)| t)
+            .collect();
+        for t in lost {
+            self.deliver(t, None);
+        }
+        let mut uploads = std::mem::take(&mut self.delivered);
         // Proportional text drawn again from the outline font: its tiles by their place.
         let lines = textures.text_lines(frame);
         let tile_px = smooth.then(|| tiles::tile_pixels(frame));
@@ -283,9 +451,22 @@ impl Atlas {
         // background brings many new tiles a frame, Wario and the enemies few, the same again).
         let mut missing: Vec<(TileKey, Option<Vec<tiles::Px>>)> = Vec::new();
         let mut missing_ids = Vec::new();
+        // Whether each is an object's, and out in the background already.
+        let mut missing_obj = Vec::new();
+        let mut waiting = Vec::new();
         let mut missing_text: Vec<(TextureId, tiles::Texture)> = Vec::new();
         let mut seen: HashSet<TextureId, Fast> = HashSet::default();
         let len = wanted.len();
+        // Textures made in a frame before and shown again: worth keeping.
+        if !self.fresh.is_empty() {
+            for (_, id, _) in &wanted {
+                if self.fresh.get(id).is_some_and(|f| f.0 < frames) {
+                    let (_, k, t) = self.fresh.remove(id).unwrap();
+                    self.stores.push((k, t));
+                }
+            }
+            self.fresh.retain(|_, f| f.0 + 2 >= frames);
+        }
         for i in (objects_from..len).chain(0..objects_from) {
             let (_, id, source) = &mut wanted[i];
             let slot = self.slots.get(id).copied();
@@ -302,6 +483,8 @@ impl Atlas {
                             Source::Tile(patch) => {
                                 missing.push((id.0, patch.take()));
                                 missing_ids.push(*id);
+                                missing_obj.push(i >= objects_from);
+                                waiting.push(self.pending_ids.contains_key(id));
                             }
                             Source::Text(t) => missing_text.push((*id, textures.make_text(t))),
                         }
@@ -309,20 +492,63 @@ impl Atlas {
                 }
             }
         }
-        let mut uploads = Vec::new();
-        let made = if missing.is_empty() {
-            Vec::new()
-        } else {
+        // Those out in the background are not smoothed here again.
+        let here: Vec<usize> = (0..missing.len()).filter(|&i| !waiting[i]).collect();
+        let mut made: Vec<Option<Texture>> = vec![None; missing.len()];
+        if !here.is_empty() {
             let budget = self.smooth_budget();
             let start = Clock::now();
-            let made = textures.make_some(&missing, budget);
-            if smooth {
-                self.measured(start, missing.len().min(budget));
+            let todo: Vec<(TileKey, Option<Vec<Px>>)> =
+                here.iter().map(|&i| missing[i].clone()).collect();
+            for (&i, t) in here.iter().zip(textures.make_some(&todo, budget)) {
+                made[i] = t;
             }
-            made
-        };
-        for ((id, t), (key, _)) in missing_ids.into_iter().zip(made).zip(&missing) {
+            if smooth {
+                self.measured(start, here.len().min(budget));
+            }
+        }
+        // Textures standing in (a smoothed one of the same shape, colours close by), by texture.
+        let mut stand_ins: HashMap<TextureId, u32, Fast> = HashMap::default();
+        let background = self.background && smooth;
+        let keep = background && !textures.has_pack();
+        let factor = textures.factor() as u8;
+        for (i, (id, t)) in missing_ids.into_iter().zip(made).enumerate() {
+            let (key, patch) = &missing[i];
             let had = self.slots.get(&id).copied();
+            let job = |ticket| Job {
+                ticket,
+                frame: frames,
+                priority: u8::from(!missing_obj[i]),
+                factor,
+                key: *key,
+                patch: patch.clone(),
+            };
+            if let (true, Some(t)) = (keep, &t) {
+                self.fresh
+                    .insert(id, (self.frames, job(0).cache_key(), t.clone()));
+            }
+            if t.is_some() && smooth {
+                if let Some((shape, colours)) = patch.as_deref().and_then(|p| shape_of(key, p)) {
+                    self.note_shape(shape, id, colours);
+                }
+            }
+            if t.is_none() && background && !waiting[i] {
+                let ticket = self.next_ticket;
+                self.next_ticket = self.next_ticket.wrapping_add(1);
+                self.jobs.push(job(ticket));
+                let shape = patch.as_deref().and_then(|p| shape_of(key, p));
+                let cache_key = keep.then(|| job(0).cache_key());
+                self.pending.insert(
+                    ticket,
+                    Pending {
+                        id,
+                        frame: self.frames,
+                        shape,
+                        cache_key,
+                    },
+                );
+                self.pending_ids.insert(id, ticket);
+            }
             match (t, had) {
                 // Smoothed: into its slot (taking the plain one's place).
                 (Some(t), Some(s)) => {
@@ -333,9 +559,21 @@ impl Atlas {
                 // Not smoothed this frame: plain until it is.
                 (None, Some(_)) => {}
                 (None, None) => {
-                    let s = self.take_slot(id);
-                    self.plain_for_now.insert(id);
-                    uploads.push((s, textures.plain(key)));
+                    let stand_in = if smooth {
+                        patch.as_deref().and_then(|p| self.stand_in(key, p))
+                    } else {
+                        None
+                    };
+                    match stand_in {
+                        Some(s) => {
+                            stand_ins.insert(id, s);
+                        }
+                        None => {
+                            let s = self.take_slot(id);
+                            self.plain_for_now.insert(id);
+                            uploads.push((s, textures.plain(key)));
+                        }
+                    }
                 }
             }
         }
@@ -344,7 +582,7 @@ impl Atlas {
         }
         let quads = wanted
             .iter()
-            .filter_map(|(q, id, _)| Some((*q, *self.slots.get(id)?)))
+            .filter_map(|(q, id, _)| Some((*q, *self.slots.get(id).or(stand_ins.get(id))?)))
             .collect();
         Prepared { uploads, quads }
     }
@@ -472,6 +710,96 @@ mod tests {
             assert_eq!(p.quads.len(), 40);
         }
         assert!(atlas.plain_for_now.is_empty(), "all smoothed since");
+    }
+
+    /// A frame of 40 tiles never seen, side by side, in colours `tint` apart.
+    fn forty(tint: u32) -> TileFrame {
+        let mut frame = TileFrame::new(8 * 40, 8);
+        frame.clear();
+        for t in 0..40u8 {
+            let id = frame.id(TileKey {
+                data: [
+                    t,
+                    !t,
+                    t ^ 0x5a,
+                    t,
+                    0xf0,
+                    0x0f,
+                    t,
+                    0x81,
+                    t,
+                    0,
+                    t,
+                    0xff,
+                    t,
+                    0x3c,
+                    t,
+                    0x42,
+                ],
+                colors: [
+                    0x00a0_2020 + tint,
+                    0x0020_a020 + tint,
+                    0x0020_20a0 + tint,
+                    0x0040_4040 + tint,
+                ],
+                transparent: false,
+            });
+            for y in 0..8 {
+                for x in 0..8 {
+                    frame.bg[y * frame.width + usize::from(t) * 8 + x] =
+                        rc_hw::tiles::pack(id, x as u8, y as u8);
+                }
+            }
+        }
+        frame
+    }
+
+    #[test]
+    fn textures_beyond_the_time_go_out_as_jobs_and_come_back() {
+        let frame = forty(0);
+        let mut textures = Textures::new(tiles::Mode::Smooth, None, None);
+        let mut atlas = Atlas::default();
+        atlas.in_background();
+        let first = atlas.prepare(&frame, &mut textures);
+        assert_eq!(first.quads.len(), 40, "every tile drawn");
+        let (jobs, stores) = atlas.take_jobs();
+        assert!(!jobs.is_empty(), "the rest out as jobs");
+        assert!(stores.is_empty(), "nothing kept after one frame");
+        // Asked for once: the next frame waits for them. Those made here, shown again, are kept.
+        atlas.prepare(&frame, &mut textures);
+        let (again, stores) = atlas.take_jobs();
+        assert!(again.is_empty(), "not asked for twice");
+        assert_eq!(jobs.len() + stores.len(), 40, "each smoothed here or out");
+        for j in &jobs {
+            atlas.deliver(j.ticket, Some(j.run()));
+        }
+        let p = atlas.prepare(&frame, &mut textures);
+        assert_eq!(p.uploads.len(), jobs.len(), "the smoothed ones uploaded");
+        assert!(atlas.plain_for_now.is_empty(), "none plain any more");
+        // A ticket unknown, or a dropped job, changes nothing.
+        atlas.deliver(9999, Some(jobs[0].run()));
+        assert!(atlas.prepare(&frame, &mut textures).uploads.is_empty());
+    }
+
+    #[test]
+    fn a_fade_step_is_drawn_with_the_step_before_until_smoothed() {
+        let mut textures = Textures::new(tiles::Mode::Smooth, None, None);
+        let mut atlas = Atlas::default();
+        atlas.without_time_limit();
+        let before = atlas.prepare(&forty(0), &mut textures);
+        atlas.no_time_limit = false;
+        // A slow machine: the least a frame smooths.
+        atlas.smooth_cost = 1.0;
+        // The next step: every colour 8 lighter. What this frame cannot smooth stands in.
+        let step = atlas.prepare(&forty(0x0008_0808), &mut textures);
+        assert_eq!(step.quads.len(), 40, "every tile drawn");
+        let old: HashSet<u32> = before.quads.iter().map(|q| q.1).collect();
+        let stood_in = step.quads.iter().filter(|q| old.contains(&q.1)).count();
+        assert!(stood_in > 0, "the step before stands in");
+        assert!(atlas.plain_for_now.is_empty(), "nothing plain");
+        // Colours far off: plain, not the old ones.
+        let far = atlas.prepare(&forty(0x0060_6060), &mut textures);
+        assert!(far.quads.iter().all(|q| !old.contains(&q.1)));
     }
 
     #[test]

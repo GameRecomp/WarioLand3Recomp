@@ -14,6 +14,7 @@
 pub mod sdl;
 
 pub mod atlas;
+pub mod background;
 pub mod menu;
 pub mod null;
 pub mod omniscale;

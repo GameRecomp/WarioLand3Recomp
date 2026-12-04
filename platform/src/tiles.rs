@@ -484,6 +484,16 @@ impl Textures {
         8 * self.factor
     }
 
+    /// The factor textures are made at.
+    pub fn factor(&self) -> usize {
+        self.factor
+    }
+
+    /// Whether a pack is in use (its pictures are not smoothed textures: never cached as such).
+    pub fn has_pack(&self) -> bool {
+        self.pack.is_some()
+    }
+
     /// The factor textures are made at (clamped to `MIN_FACTOR..=MAX_FACTOR`); whether it
     /// changed (then every texture made before has the old size).
     pub fn set_factor(&mut self, factor: usize) -> bool {
@@ -714,6 +724,12 @@ fn threads() -> usize {
         return 1;
     }
     std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
+}
+
+/// A tile smoothed by OmniScale, `8 × factor` a side (with its surroundings when `patch` is
+/// given): what [`Textures::make_some`] makes of a tile no pack replaces, on any thread.
+pub fn smoothed(factor: usize, k: &TileKey, patch: Option<&[Px]>) -> Texture {
+    own(Mode::Smooth, factor, k, patch)
 }
 
 /// The tile's own texture, `8 × factor` a side: as it is, or smoothed by OmniScale (with its

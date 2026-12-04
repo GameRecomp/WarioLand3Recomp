@@ -71,6 +71,9 @@ pub struct Window {
     /// The atlas texture's side (it is made again when the atlas changes its size).
     atlas_size: usize,
     tile_atlas: crate::atlas::Atlas,
+    /// The threads that smooth what a frame's own time does not (and the cache on disk), made
+    /// when textures are first smoothed.
+    smoother: Option<crate::background::Pool>,
     /// The quads prepared for this frame (the frame's number, the textures' side, the tile
     /// layer's address): the pictures between two frames draw them again, only moved.
     prepared: Vec<(tiles::Quad, u32)>,
@@ -285,6 +288,7 @@ impl Window {
                 atlas,
                 atlas_size: ATLAS_START,
                 tile_atlas: Default::default(),
+                smoother: None,
                 prepared: Vec::new(),
                 prepared_for: None,
                 textures,
@@ -728,7 +732,30 @@ impl Window {
             std::ptr::from_ref(frame) as usize,
         );
         if self.prepared_for != Some(key) {
+            if textures.mode() == tiles::Mode::Smooth && self.smoother.is_none() {
+                let cache = Some(crate::user_dir().join(TILE_CACHE));
+                let pool = crate::background::Pool::new(
+                    crate::background::Pool::threads(),
+                    cache.as_deref(),
+                );
+                eprintln!(
+                    "tiles: smoothed on {} more threads, {} textures kept from before",
+                    crate::background::Pool::threads(),
+                    pool.cached()
+                );
+                self.smoother = Some(pool);
+                self.tile_atlas.in_background();
+            }
+            if let Some(pool) = &self.smoother {
+                for (ticket, t) in pool.finished() {
+                    self.tile_atlas.deliver(ticket, t);
+                }
+            }
             let prepared = self.tile_atlas.prepare(frame, textures);
+            if let Some(pool) = &self.smoother {
+                let (jobs, stores) = self.tile_atlas.take_jobs();
+                pool.submit(jobs, stores, self.tile_atlas.frame());
+            }
             if !self.fit_atlas_texture() {
                 return;
             }
@@ -1575,6 +1602,9 @@ impl Drop for Window {
         }
     }
 }
+
+/// The smoothed textures kept between runs, in the user directory (docs/DEVELOPMENT.md).
+const TILE_CACHE: &str = "tiles.cache";
 
 /// SDL's per-user directory for this program (created if missing).
 pub fn user_dir() -> Option<PathBuf> {
