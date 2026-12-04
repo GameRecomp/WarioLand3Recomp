@@ -46,6 +46,7 @@ impl Host for Script {
             buttons,
             quit: false,
             fast_forward: true,
+            teleport: None,
         }
     }
 }

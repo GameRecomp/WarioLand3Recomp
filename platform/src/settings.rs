@@ -67,6 +67,8 @@ pub struct Settings {
     pub menu: bool,
     /// The game's frames a second in the window's top left corner.
     pub show_fps: bool,
+    /// The settings menu's developer page shows its tools (going into a level).
+    pub developer: bool,
     /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
     pub keys: [String; 9],
 }
@@ -106,6 +108,7 @@ impl Default for Settings {
             fast_forward: true,
             menu: true,
             show_fps: false,
+            developer: false,
             keys: [
                 "Up",
                 "Down",
@@ -169,6 +172,8 @@ fast_forward = {fast_forward}
 menu = {menu}
 # The game's frames a second in the window's top left corner.
 show_fps = {show_fps}
+# The developer page of the menu (F1, DEVELOPER): its tools shown (going into any level).
+developer = {developer}
 # Keys, by SDL's names (Up, Return, Left Shift, A, ...).
 key_up = {key_up}
 key_down = {key_down}
@@ -265,6 +270,7 @@ impl Settings {
                 "fast_forward" => set(&mut s.fast_forward, flag(v)),
                 "menu" => set(&mut s.menu, flag(v)),
                 "show_fps" => set(&mut s.show_fps, flag(v)),
+                "developer" => set(&mut s.developer, flag(v)),
                 "zoom" => set(
                     &mut s.zoom,
                     v.parse().ok().filter(|z| [100, 75, 50].contains(z)),
@@ -299,6 +305,7 @@ impl Settings {
             .replace("{interpolate}", b(self.interpolate))
             .replace("{fast_forward}", b(self.fast_forward))
             .replace("{show_fps}", b(self.show_fps))
+            .replace("{developer}", b(self.developer))
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{sprite_limit}", b(self.sprite_limit))

@@ -37,6 +37,9 @@ impl Battery for PageBattery {
 use std::cell::RefCell;
 
 mod shell;
+/// The developer menu's way into a level, the window's own (games/warioland3).
+#[path = "../../warioland3/src/teleport.rs"]
+mod teleport;
 /// Wario Land 3's surroundings for the wider view, the window's own (games/warioland3).
 #[allow(dead_code)]
 #[path = "../../warioland3/src/wide.rs"]
@@ -48,6 +51,9 @@ thread_local! {
     /// made for the page, and the time played before this page.
     static EXTRA: RefCell<(json::Extra, Vec<u8>, u64)> = RefCell::new(Default::default());
     static IO: RefCell<Io> = RefCell::new(Io::default());
+    /// On the way into a level (the developer menu): frames since starting again, and the
+    /// surroundings that tell when the level shows.
+    static ARRIVING: RefCell<Option<(u64, wide::Levels)>> = const { RefCell::new(None) };
 }
 
 /// What the page and the machine exchange.
@@ -75,6 +81,7 @@ impl Host for WebHost {
         Input {
             buttons,
             fast_forward,
+            teleport: shell::take_teleport(),
             ..Input::default()
         }
     }
@@ -186,16 +193,65 @@ pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
         io.buttons = buttons as u8;
         io.fast_forward = fast != 0;
     });
-    MACHINE.with(|cell| {
+    let (frames, started_again) = MACHINE.with(|cell| {
         let mut cell = cell.borrow_mut();
-        let Some(m) = cell.as_mut() else { return 0 };
-        if rc_runtime::lifted::available() {
-            m.run_lifted_for(1);
+        let Some(m) = cell.as_mut() else {
+            return (0, false);
+        };
+        let mut started_again = false;
+        let run = |m: &mut Machine| {
+            if rc_runtime::lifted::available() {
+                m.run_lifted_for(1);
+            } else {
+                m.run_interpreted_for(1);
+            }
+        };
+        if ARRIVING.with(|a| a.borrow().is_some()) {
+            arrive(m, &run);
         } else {
-            m.run_interpreted_for(1);
+            run(m);
         }
-        m.frames as u32
-    })
+        // A save the game cannot read (no game played yet): nothing happens.
+        if let Some(Ok(sram)) = m
+            .teleport
+            .take()
+            .map(|t| teleport::save_for(m.bus.sram(), t))
+        {
+            m.reset(&sram);
+            m.surroundings = Some(Box::new(wide::Levels::default()));
+            ARRIVING.with(|a| *a.borrow_mut() = Some((0, wide::Levels::default())));
+            started_again = true;
+        }
+        (m.frames as u32, started_again)
+    });
+    if started_again {
+        // The new machine's colours and tile layer, as the settings ask.
+        shell::machine_changed();
+    }
+    frames
+}
+
+/// On the way into a level: a page frame runs up to a second of the game's, A pressed on the
+/// title and the map, without sound, until the level shows.
+fn arrive(m: &mut Machine, run: &dyn Fn(&mut Machine)) {
+    let fast_before = IO.with(|io| std::mem::replace(&mut io.borrow_mut().fast_forward, true));
+    for _ in 0..60 {
+        let k = ARRIVING.with(|a| a.borrow().as_ref().map_or(0, |a| a.0));
+        m.buttons_override = Some(teleport::buttons(k));
+        run(m);
+        let in_level = ARRIVING.with(|a| {
+            let mut a = a.borrow_mut();
+            let (n, levels) = a.as_mut().unwrap();
+            *n += 1;
+            rc_runtime::Surroundings::origin(levels, &m.bus).is_some()
+        });
+        if teleport::arrived(k, in_level) || m.teleport.is_some() {
+            ARRIVING.with(|a| *a.borrow_mut() = None);
+            m.buttons_override = None;
+            break;
+        }
+    }
+    IO.with(|io| io.borrow_mut().fast_forward = fast_before);
 }
 
 /// The samples made since the last call (interleaved stereo i16 at 48 kHz): where and how many.

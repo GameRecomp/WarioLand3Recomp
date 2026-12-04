@@ -10,6 +10,7 @@ use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+pub mod teleport;
 pub mod wide;
 
 const MANIFEST: &str = include_str!("../game.toml");
@@ -202,6 +203,51 @@ fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>
         }
     }
     Err("no cartridge image found: pass the path of your Wario Land 3 dump (.gbc)".into())
+}
+
+/// The developer menu's way into a level ([`teleport`]): the console started again with the
+/// save so changed (the game writes it so), driven into the level unpaced.
+fn teleport(
+    m: &mut rc_runtime::Machine,
+    t: rc_platform::Teleport,
+    run: &dyn Fn(&mut rc_runtime::Machine, u64),
+) {
+    let sram = match teleport::save_for(m.bus.sram(), t) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("teleport: {e}");
+            return;
+        }
+    };
+    eprintln!(
+        "teleport: level {} at {}",
+        t.level,
+        if t.night { "night" } else { "day" }
+    );
+    m.reset(&sram);
+    m.surroundings = Some(Box::new(wide::Levels::default()));
+    let mut levels = wide::Levels::default();
+    m.hurry(true);
+    let start = m.frames;
+    loop {
+        let k = m.frames - start;
+        m.buttons_override = Some(teleport::buttons(k));
+        run(m, 1);
+        if m.quit || m.teleport.is_some() {
+            break;
+        }
+        let in_level = rc_runtime::Surroundings::origin(&mut levels, &m.bus).is_some();
+        if teleport::arrived(k, in_level) {
+            if in_level {
+                eprintln!("teleport: in the level after {k} frames");
+            } else {
+                eprintln!("teleport: no level after {k} frames");
+            }
+            break;
+        }
+    }
+    m.buttons_override = None;
+    m.hurry(false);
 }
 
 /// Cartridge RAM kept as `<user dir>/WarioLand3.json` (`wl3save::json`, docs/SAVES.md): every
@@ -458,7 +504,20 @@ fn run() -> Result<(), String> {
         }
     };
     match &watch {
-        None => run(&mut machine, limit),
+        None => loop {
+            let left = limit - machine.frames.min(limit);
+            run(&mut machine, left);
+            // The developer menu's way into a level, then on.
+            let Some(t) = machine.teleport.take() else {
+                break;
+            };
+            if machine.quit {
+                break;
+            }
+            teleport(&mut machine, t, &run);
+            machine.bus.ppu.set_colors(colors);
+            machine.bus.ppu.set_tile_layer(tile_layer);
+        },
         Some((addrs, every)) => {
             while !machine.quit && machine.frames < limit {
                 let n = (*every).min(limit - machine.frames);

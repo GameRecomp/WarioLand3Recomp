@@ -54,6 +54,15 @@ pub struct Input {
     pub quit: bool,
     /// Held: run as fast as possible (no pacing, sound skipped).
     pub fast_forward: bool,
+    /// The developer menu asked to go into a level (the game module does it).
+    pub teleport: Option<Teleport>,
+}
+
+/// Into a level (1–25, the game's order) at a time of day, from the developer menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Teleport {
+    pub level: u8,
+    pub night: bool,
 }
 
 /// How the program starts.
@@ -124,6 +133,10 @@ pub trait Host {
 
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
+
+    /// While on, the game drives itself (the developer menu's way into a level): run unpaced, as
+    /// fast forward does.
+    fn hurry(&mut self, _on: bool) {}
 }
 
 /// The window when it can be opened, else the null backend.

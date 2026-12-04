@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 18] = [
+const ITEMS: [Item; 19] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -35,6 +35,7 @@ const ITEMS: [Item; 18] = [
     Item::Interpolate,
     Item::FastForward,
     Item::ShowFps,
+    Item::Developer,
     Item::Save,
     Item::Close,
 ];
@@ -68,6 +69,8 @@ struct Shell {
     last_view_origin: Option<(i32, i32)>,
     view_step: Option<(i32, i32)>,
     last_oam: Option<([u8; 160], rc_runtime::hw::objects::Anchors)>,
+    /// The developer menu's way into a level, for the next frame.
+    teleport: Option<rc_platform::Teleport>,
     obj_steps: Option<[(i32, i32); 40]>,
     textures: Option<Textures>,
     atlas: Atlas,
@@ -163,6 +166,11 @@ fn apply_to_machine() {
             }
         }
     });
+}
+
+/// The developer menu's way into a level, for the next frame's input.
+pub fn take_teleport() -> Option<rc_platform::Teleport> {
+    SHELL.with(|s| s.borrow_mut().teleport.take())
 }
 
 pub fn machine_changed() {
@@ -433,6 +441,11 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                             if save {
                                 out |= 4;
                             }
+                            s.menu = None;
+                        }
+                        Outcome::Teleport(t) => {
+                            // Into the level with the next frame ([`crate::wl3_frame`]).
+                            s.teleport = Some(t);
                             s.menu = None;
                         }
                     }

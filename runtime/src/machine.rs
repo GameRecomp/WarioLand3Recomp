@@ -133,6 +133,10 @@ pub struct Ctx {
     /// The game's surroundings for a wider view, and the view last drawn.
     pub surroundings: Option<Box<dyn Surroundings>>,
     wide: Option<rc_hw::wide::Wide>,
+    /// The developer menu asked to go into a level: the run stops for the game module to do it.
+    pub teleport: Option<rc_platform::Teleport>,
+    /// Buttons held instead of the host's (the game module driving the game).
+    pub buttons_override: Option<u8>,
 }
 
 /// FNV-1a over a picture's pixels: frames compared between runs (lifted and interpreted).
@@ -204,9 +208,34 @@ impl Machine {
             wide: None,
             inputs: None,
             entries: 0,
+            teleport: None,
+            buttons_override: None,
         }));
         cpu.ctx = ctx.cast();
         Machine { cpu, ctx }
+    }
+
+    /// The console switched off and on again with `sram` as its cartridge RAM (the developer
+    /// menu's way into a level): a new bus and CPU as after the boot ROM; the host, the battery,
+    /// the surroundings and the count of frames stay. The PPU's colours and tile layer are the
+    /// caller's to set again.
+    pub fn reset(&mut self, sram: &[u8]) {
+        let rom = self.bus.rom().to_vec();
+        let ram_size = self.bus.sram().len();
+        let mut bus = Box::new(Bus::new(&rom, ram_size));
+        bus.load_sram(sram);
+        let ctx = self.ctx;
+        *self.cpu = Cpu::after_boot_cgb();
+        crate::native::bind(&mut self.cpu);
+        bus.map(&mut self.cpu);
+        bus.set_deadline(&mut self.cpu);
+        self.cpu.ctx = ctx.cast();
+        let x = &mut **self;
+        x.bus = bus;
+        x.wide = None;
+        x.stop = false;
+        x.since_save = 0;
+        x.input = Input::default();
     }
 
     /// Both halves at once.
@@ -338,6 +367,13 @@ impl Ctx {
         if let (Some(p), Some(t0)) = (&mut self.bus.profile, t0) {
             p.host += t0.elapsed();
         }
+        if let Some(t) = self.input.teleport.take() {
+            self.teleport = Some(t);
+            self.stop = true;
+        }
+        if let Some(b) = self.buttons_override {
+            self.input.buttons = b;
+        }
         if let Some(v) = &mut self.inputs {
             v.push(self.input.buttons);
         }
@@ -355,6 +391,11 @@ impl Ctx {
         if self.bus.sram_dirty && (self.bus.save_due || self.since_save > 60 || self.quit) {
             self.save();
         }
+    }
+
+    /// The host runs unpaced while the game module drives the game ([`Host::hurry`]).
+    pub fn hurry(&mut self, on: bool) {
+        self.host.hurry(on);
     }
 
     /// The game module makes objects as far as the view reaches, when the host asks for it and

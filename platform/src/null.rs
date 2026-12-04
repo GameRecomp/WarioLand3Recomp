@@ -9,6 +9,8 @@
 //! - `RC_INPUT=N:buttons:frames,...`: from frame N hold `buttons` (any of `udlrabst`: up, down,
 //!   left, right, A, B, Select, Start) for `frames` frames; `RC_INPUT=@file` reads the list from a
 //!   file (as `RC_RECORD` writes it).
+//! - `RC_TELEPORT=L[n]@N`: at frame N go into level L (1–25; `n`: at night), as the window's
+//!   developer menu does.
 
 use crate::{button, Host, Input, Picture, SCREEN_H, SCREEN_W};
 
@@ -28,6 +30,16 @@ pub struct Null {
     /// `RC_VIEWHASH=file`: each frame's wider view hashed (its pixels, where the screen lies in
     /// it, its tile layer), a line each (to hold the view's drawing to an earlier build's).
     view_hashes: Option<std::io::BufWriter<std::fs::File>>,
+    /// `RC_TELEPORT`: into a level at a frame.
+    teleport: Option<(u64, crate::Teleport)>,
+}
+
+/// `L[n]@N`: level L (night with `n`) at frame N.
+fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
+    let (what, at) = v.split_once('@')?;
+    let night = what.ends_with('n');
+    let level = what.trim_end_matches('n').parse().ok()?;
+    Some((at.parse().ok()?, crate::Teleport { level, night }))
 }
 
 /// The wider view's hash: its size, the screen's place in it and the world's, its pixels and
@@ -122,6 +134,9 @@ impl Default for Null {
                 .map(|s| parse_shots(&s))
                 .unwrap_or_default(),
             presses: scripted_input(),
+            teleport: std::env::var("RC_TELEPORT")
+                .ok()
+                .and_then(|v| parse_teleport(&v)),
             view_hashes: std::env::var("RC_VIEWHASH").ok().and_then(|p| {
                 std::fs::File::create(&p)
                     .map_err(|e| eprintln!("RC_VIEWHASH: {p}: {e}"))
@@ -168,6 +183,7 @@ impl Host for Null {
             buttons,
             quit: self.limit != 0 && self.frames >= self.limit,
             fast_forward: true,
+            teleport: self.teleport.filter(|(at, _)| *at == n).map(|(_, t)| t),
         }
     }
     fn view(&self) -> Option<(usize, usize)> {

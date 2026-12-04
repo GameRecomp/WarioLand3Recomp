@@ -47,11 +47,26 @@ pub enum Item {
     Interpolate,
     FastForward,
     ShowFps,
+    /// The developer page ([`Menu::lines`]).
+    Developer,
     Save,
     Close,
+    /// The developer page's lines: its tools on or off, the level to go into, the time of day
+    /// there, going, back to the settings.
+    DevOn,
+    DevLevel,
+    DevTime,
+    DevStart,
+    DevBack,
 }
 
-pub const ITEMS: [Item; 20] = [
+/// The levels by the map's names, in the game's order (1–25).
+pub const LEVEL_NAMES: [&str; 25] = [
+    "N1", "N2", "N3", "N4", "N5", "N6", "W1", "W2", "W3", "W4", "W5", "W6", "S1", "S2", "S3", "S4",
+    "S5", "S6", "E1", "E2", "E3", "E4", "E5", "E6", "E7",
+];
+
+pub const ITEMS: [Item; 21] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -70,6 +85,7 @@ pub const ITEMS: [Item; 20] = [
     Item::Interpolate,
     Item::FastForward,
     Item::ShowFps,
+    Item::Developer,
     Item::Save,
     Item::Close,
 ];
@@ -94,6 +110,8 @@ pub enum Outcome {
     Close {
         save: bool,
     },
+    /// Close and go into a level (the developer page).
+    Teleport(crate::Teleport),
 }
 
 /// The menu's state: the line chosen, the settings as changed so far.
@@ -109,6 +127,12 @@ pub struct Menu {
     pub settings: Settings,
     /// A change waits for the next start.
     pub restart: bool,
+    /// The developer page is open, the settings' line it was opened from; the level chosen
+    /// there (none yet) and the time of day.
+    pub developer: bool,
+    main_at: usize,
+    pub dev_level: Option<u8>,
+    pub dev_night: bool,
 }
 
 fn cycle<T: PartialEq + Copy>(list: &[T], now: T, step: i32) -> T {
@@ -142,8 +166,14 @@ impl Item {
             Item::Interpolate => "SMOOTH SCROLL",
             Item::FastForward => "FAST FORWARD",
             Item::ShowFps => "SHOW FPS",
+            Item::Developer => "DEVELOPER",
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
+            Item::DevOn => "ENABLED",
+            Item::DevLevel => "TELEPORT TO",
+            Item::DevTime => "TIME OF DAY",
+            Item::DevStart => "START",
+            Item::DevBack => "BACK",
         }
     }
 
@@ -177,7 +207,15 @@ impl Item {
             Item::Interpolate => b(s.interpolate),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
-            Item::Save | Item::Close => String::new(),
+            Item::Developer => ">".into(),
+            Item::DevOn => b(s.developer),
+            // The page's own state: [`Menu::draw`].
+            Item::DevLevel
+            | Item::DevTime
+            | Item::DevStart
+            | Item::DevBack
+            | Item::Save
+            | Item::Close => String::new(),
         }
     }
 
@@ -252,8 +290,19 @@ impl Item {
                 s.show_fps = !s.show_fps;
                 Effect::Live
             }
-            // The packs there are: [`Menu::press`].
-            Item::Pack | Item::Save | Item::Close => return None,
+            Item::DevOn => {
+                s.developer = !s.developer;
+                Effect::Live
+            }
+            // The packs there are, the developer page: [`Menu::press`].
+            Item::Pack
+            | Item::Developer
+            | Item::DevLevel
+            | Item::DevTime
+            | Item::DevStart
+            | Item::DevBack
+            | Item::Save
+            | Item::Close => return None,
         })
     }
 }
@@ -272,11 +321,99 @@ impl Menu {
             packs: Vec::new(),
             settings,
             restart: false,
+            developer: false,
+            main_at: 0,
+            dev_level: None,
+            dev_night: false,
         }
     }
 
+    /// The lines shown: the settings, or the developer page's (its tools while on, the time of
+    /// day and going once a level is chosen).
+    pub fn lines(&self) -> Vec<Item> {
+        if !self.developer {
+            return self.items.to_vec();
+        }
+        let mut l = vec![Item::DevOn];
+        if self.settings.developer {
+            l.push(Item::DevLevel);
+            if self.dev_level.is_some() {
+                l.extend([Item::DevTime, Item::DevStart]);
+            }
+        }
+        l.push(Item::DevBack);
+        l
+    }
+
+    /// A line's value as shown.
+    fn shown_value(&self, item: Item) -> String {
+        match item {
+            Item::DevLevel => match self.dev_level {
+                Some(l) => LEVEL_NAMES[usize::from(l) - 1].into(),
+                None => "CHOOSE".into(),
+            },
+            Item::DevTime => if self.dev_night { "NIGHT" } else { "DAY" }.into(),
+            _ => item.value(&self.settings),
+        }
+    }
+
+    /// A press on the developer page.
+    fn press_developer(&mut self, p: Press) -> Outcome {
+        let lines = self.lines();
+        let item = lines[self.at.min(lines.len() - 1)];
+        let step = match p {
+            Press::Left => -1,
+            Press::Right | Press::Confirm => 1,
+            _ => 0,
+        };
+        let back = |m: &mut Menu| {
+            m.developer = false;
+            m.at = m.main_at;
+            m.top = m.first_line();
+            Outcome::Stay
+        };
+        match (p, item) {
+            (Press::Back, _) | (Press::Confirm, Item::DevBack) => return back(self),
+            (Press::Up, _) => self.at = (self.at + lines.len() - 1) % lines.len(),
+            (Press::Down, _) => self.at = (self.at + 1) % lines.len(),
+            (_, Item::DevOn) if step != 0 => {
+                self.settings.developer = !self.settings.developer;
+                return Outcome::Changed(Effect::Live);
+            }
+            (_, Item::DevLevel) if step != 0 => {
+                let n = LEVEL_NAMES.len() as i32;
+                let now = self
+                    .dev_level
+                    .map_or(if step > 0 { 0 } else { 1 }, i32::from);
+                self.dev_level = Some(((now - 1 + step).rem_euclid(n) + 1) as u8);
+            }
+            (_, Item::DevTime) if step != 0 => self.dev_night = !self.dev_night,
+            (Press::Confirm, Item::DevStart) => {
+                if let Some(level) = self.dev_level {
+                    return Outcome::Teleport(crate::Teleport {
+                        level,
+                        night: self.dev_night,
+                    });
+                }
+            }
+            _ => {}
+        }
+        self.top = self.first_line();
+        Outcome::Stay
+    }
+
     pub fn press(&mut self, p: Press) -> Outcome {
+        if self.developer {
+            return self.press_developer(p);
+        }
         let item = self.items[self.at];
+        if item == Item::Developer && matches!(p, Press::Right | Press::Confirm) {
+            self.developer = true;
+            self.main_at = self.at;
+            self.at = 0;
+            self.top = 0;
+            return Outcome::Stay;
+        }
         if item == Item::Pack {
             let step = match p {
                 Press::Left => -1,
@@ -323,7 +460,7 @@ impl Menu {
 
     /// The first line to show: `top`, moved as little as keeps the chosen line in sight.
     pub fn first_line(&self) -> usize {
-        let most = self.items.len().saturating_sub(SHOWN);
+        let most = self.lines().len().saturating_sub(SHOWN);
         self.top
             .min(self.at)
             .max((self.at + 1).saturating_sub(SHOWN))
@@ -340,9 +477,15 @@ impl Menu {
         let white = [240, 240, 240, 255];
         let grey = [150, 150, 170, 255];
         let gold = [255, 210, 60, 255];
-        text(&mut px, 4, 1, "SETTINGS", gold);
+        let title = if self.developer {
+            "DEVELOPER"
+        } else {
+            "SETTINGS"
+        };
+        text(&mut px, 4, 1, title, gold);
         let top = self.first_line();
-        for (i, item) in self.items.iter().enumerate().skip(top).take(SHOWN) {
+        let lines = self.lines();
+        for (i, item) in lines.iter().enumerate().skip(top).take(SHOWN) {
             let y = FIRST_Y + (i - top) * 8;
             let chosen = i == self.at;
             if chosen {
@@ -355,15 +498,15 @@ impl Menu {
             }
             let colour = if chosen { white } else { grey };
             text(&mut px, 8, y, item.label(), colour);
-            let v = item.value(&self.settings);
+            let v = self.shown_value(*item);
             let x = W.saturating_sub(4 + 6 * v.len());
             text(&mut px, x, y, &v, colour);
         }
-        if self.items.len() > SHOWN {
+        if lines.len() > SHOWN {
             // The bar's track along the lines, its thumb the part in sight.
             let (y0, h) = (FIRST_Y - 1, SHOWN * 8);
-            let thumb = h * SHOWN / self.items.len();
-            let at = y0 + (h - thumb) * top / (self.items.len() - SHOWN);
+            let thumb = h * SHOWN / lines.len();
+            let at = y0 + (h - thumb) * top / (lines.len() - SHOWN);
             for y in y0..y0 + h {
                 let c = if (at..at + thumb).contains(&y) {
                     grey
@@ -467,6 +610,59 @@ pub fn glyph(ch: char) -> [u8; 7] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_developer_page_opens_its_tools_and_goes_into_a_level() {
+        let mut m = Menu::new(Settings::default());
+        m.at = ITEMS.iter().position(|&i| i == Item::Developer).unwrap();
+        assert_eq!(m.press(Press::Confirm), Outcome::Stay);
+        assert!(m.developer);
+        // Off: only the switch and the way back.
+        assert_eq!(m.lines(), vec![Item::DevOn, Item::DevBack]);
+        assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Live));
+        assert!(m.settings.developer);
+        // On: the level to choose; once chosen, the time of day and going.
+        assert_eq!(m.lines(), vec![Item::DevOn, Item::DevLevel, Item::DevBack]);
+        m.press(Press::Down);
+        assert_eq!(m.shown_value(Item::DevLevel), "CHOOSE");
+        m.press(Press::Left);
+        assert_eq!(
+            m.shown_value(Item::DevLevel),
+            "E7",
+            "left from none: the last"
+        );
+        m.press(Press::Right);
+        m.press(Press::Right);
+        m.press(Press::Right);
+        assert_eq!(m.shown_value(Item::DevLevel), "N3");
+        assert_eq!(
+            m.lines(),
+            vec![
+                Item::DevOn,
+                Item::DevLevel,
+                Item::DevTime,
+                Item::DevStart,
+                Item::DevBack
+            ]
+        );
+        m.press(Press::Down);
+        m.press(Press::Right);
+        assert_eq!(m.shown_value(Item::DevTime), "NIGHT");
+        m.press(Press::Down);
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Teleport(crate::Teleport {
+                level: 3,
+                night: true
+            })
+        );
+        // Back to the settings, on the line it was opened from.
+        m.press(Press::Back);
+        assert!(!m.developer);
+        assert_eq!(m.items[m.at], Item::Developer);
+        let px = m.draw();
+        assert_eq!(px.len(), W * H);
+    }
 
     #[test]
     fn the_lines_in_sight_fit_and_scroll() {

@@ -74,6 +74,10 @@ pub struct Window {
     /// The threads that smooth what a frame's own time does not (and the cache on disk), made
     /// when textures are first smoothed.
     smoother: Option<crate::background::Pool>,
+    /// The developer menu's way into a level, for the next frame's input.
+    teleport: Option<crate::Teleport>,
+    /// The game drives itself: no pacing (`Host::hurry`).
+    hurry: bool,
     /// The quads prepared for this frame (the frame's number, the textures' side, the tile
     /// layer's address): the pictures between two frames draw them again, only moved.
     prepared: Vec<(tiles::Quad, u32)>,
@@ -289,6 +293,8 @@ impl Window {
                 atlas_size: ATLAS_START,
                 tile_atlas: Default::default(),
                 smoother: None,
+                teleport: None,
+                hurry: false,
                 prepared: Vec::new(),
                 prepared_for: None,
                 textures,
@@ -1011,6 +1017,11 @@ impl Window {
                 }
                 self.menu = None;
             }
+            Outcome::Teleport(t) => {
+                // The game module goes there with the next frame's input.
+                self.teleport = Some(t);
+                self.menu = None;
+            }
         }
     }
 
@@ -1390,6 +1401,10 @@ impl Host for Window {
         self.options.settings.sprite_limit
     }
 
+    fn hurry(&mut self, on: bool) {
+        self.hurry = on;
+    }
+
     fn view_margin(&self) -> usize {
         self.margin()
     }
@@ -1468,7 +1483,7 @@ impl Host for Window {
             .as_ref()
             .is_some_and(|(n, _)| self.frames + 4 < *n);
         let fast_forward =
-            ((key_fast || pad_fast) && self.options.settings.fast_forward) || to_shot;
+            ((key_fast || pad_fast) && self.options.settings.fast_forward) || to_shot || self.hurry;
         // The camera's step since the last frame, when it is one to draw smoothly (small: not a
         // jump to another room).
         let origin = wide.and_then(|w| w.origin);
@@ -1571,6 +1586,7 @@ impl Host for Window {
             buttons,
             quit: self.quit,
             fast_forward,
+            teleport: self.teleport.take(),
         }
     }
 }
