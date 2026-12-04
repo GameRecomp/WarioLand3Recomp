@@ -9,6 +9,7 @@
 
 use crate::{SCREEN_H, SCREEN_W};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// A tile as the screen shows it: its 16 bytes of 2-bit pixels and its four colours
 /// (`0x00RRGGBB`, after colour correction); for objects colour 0 is transparent.
@@ -81,6 +82,47 @@ pub fn unpack(v: u32) -> (u16, u8, u8) {
     (v as u16, ((v >> 16) & 7) as u8, ((v >> 20) & 7) as u8)
 }
 
+/// A fast hash for the layer's tile lookups (Fx's: a rotate, an xor and a multiply a word; the
+/// default SipHash cost the tile layer most of its time). The numbers the layer gives do not
+/// depend on it: they count the tiles in the order first seen.
+#[derive(Default, Clone, Copy)]
+pub struct KeyHasher(u64);
+
+impl KeyHasher {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for KeyHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let (words, rest) = bytes.as_chunks::<8>();
+        for &w in words {
+            self.add(u64::from_le_bytes(w));
+        }
+        if !rest.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(b));
+        }
+    }
+    fn write_u8(&mut self, n: u8) {
+        self.add(u64::from(n));
+    }
+    fn write_u32(&mut self, n: u32) {
+        self.add(u64::from(n));
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.add(n);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.add(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// One picture's tile layer: the screen's (160 × 144), or a wider view's
 /// ([`crate::wide::Wide::tiles`]).
 #[derive(Debug, Clone)]
@@ -93,7 +135,7 @@ pub struct TileFrame {
     pub obj: Vec<u32>,
     /// The tiles the picture uses.
     pub tiles: Vec<TileKey>,
-    index: HashMap<TileKey, u16>,
+    index: HashMap<TileKey, u16, BuildHasherDefault<KeyHasher>>,
     /// False when the picture is not made of tiles (the screen was off).
     pub valid: bool,
 }
@@ -113,7 +155,7 @@ impl TileFrame {
             bg: vec![0; width * height],
             obj: vec![NONE; width * height],
             tiles: Vec::new(),
-            index: HashMap::new(),
+            index: HashMap::default(),
             valid: false,
         }
     }
