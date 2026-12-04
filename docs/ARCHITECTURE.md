@@ -141,7 +141,8 @@ A small API between the runtime and the host; nothing above it names SDL.
   (`background`): the window's worker threads (`Pool`) or the page's web workers (`web/tile-worker.js`, the
   player's module again) smooth them, or read them from the cache of textures shown before (`tiles.cache` in
   the user directory, IndexedDB in the browser), and hand them back to the atlas; meanwhile a smoothed
-  texture of the same shape in colours close by stands in (a fade's step before), else the tile plain. A
+  texture of the same shape in colours close by stands in (a fade's step before), recoloured to the frame's
+  colours, else the tile plain. A
   frame's quads are prepared once and drawn again, moved, for the pictures between frames.
 - **Wider views** (M6c): with `view` or `zoom` set the window asks for a wider view and draws it, the tiles
   (when on) over its middle; with `interpolate` it carries an 8-pixel margin and moves the view along the

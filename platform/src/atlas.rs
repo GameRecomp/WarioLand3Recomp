@@ -96,9 +96,9 @@ pub struct Atlas {
     next_ticket: u32,
     /// Textures come back from the background, to upload with the next frame's.
     delivered: Vec<(u32, Texture)>,
-    /// A smoothed texture of each shape lately made, with its colours: it stands in for one of
-    /// the same shape in colours close by until that is smoothed (a fade's next step).
-    shapes: HashMap<u64, (TextureId, Vec<Px>), Fast>,
+    /// A smoothed texture of each shape lately made, with its colours: recoloured, it stands in
+    /// for one of the same shape in colours close by until that is smoothed (a fade's next step).
+    shapes: HashMap<u64, (Vec<Px>, std::sync::Arc<Texture>), Fast>,
     /// Textures smoothed lately, not kept yet: kept in the cache (`stores`) when a later frame
     /// shows them too, else forgotten (a fade's step, gone the next frame). When made, the
     /// cache's key, the texture.
@@ -114,11 +114,12 @@ struct Pending {
     cache_key: Option<u64>,
 }
 
-/// How far (each channel, 0–255) a stand-in's colours may lie from the texture's: three steps of
-/// the Color Game Boy's 32 levels, a fade's step or two.
-const STAND_IN_NEAR: u8 = 24;
-/// Shapes kept at most (the map starts over beyond).
-const SHAPES_MAX: usize = 16384;
+/// How far (each channel, 0–255) a stand-in's colours may lie from the texture's: six steps of
+/// the Color Game Boy's 32 levels, a fade's step or a few. Recoloured, it has the texture's
+/// colours; only the smoothing's decisions (which colours count as different) are its own.
+const STAND_IN_NEAR: u8 = 48;
+/// The memory the stand-ins' textures may take (the map starts over beyond).
+const SHAPES_BYTES: usize = 48 << 20;
 
 /// A patch's shape and colours: its pixels as the order their colours first appear in, with the
 /// tile (and its transparency), hashed; and those colours. None with too many colours.
@@ -142,6 +143,69 @@ fn shape_of(key: &TileKey, patch: &[Px]) -> Option<(u64, Vec<Px>)> {
         add(i as u8);
     }
     Some((h, colours))
+}
+
+/// `t` (smoothed in colours `from`) in colours `to` (the same number, each for each): every
+/// channel mapped through the pairs, between them in proportion, beyond them towards black or
+/// white as the nearest pair goes. A fade's step this way has its own colours, and the blends
+/// between them about where its own smoothing would put them.
+fn recolour(t: &Texture, from: &[Px], to: &[Px]) -> Texture {
+    let mut maps = [[0u8; 256]; 4];
+    for (c, map) in maps.iter_mut().enumerate() {
+        // Transparent colours have no colour to map (their channels are 0).
+        let mut pairs: Vec<(u8, u8)> = from
+            .iter()
+            .zip(to)
+            .filter(|(a, _)| c == 3 || a[3] != 0)
+            .map(|(a, b)| (a[c], b[c]))
+            .collect();
+        pairs.sort_unstable();
+        pairs.dedup_by_key(|p| p.0);
+        for (v, m) in map.iter_mut().enumerate() {
+            let v = v as f32;
+            let mapped = match pairs.iter().position(|&(a, _)| f32::from(a) >= v) {
+                _ if pairs.is_empty() => v,
+                Some(0) => {
+                    let (a, b) = pairs[0];
+                    if a == 0 {
+                        f32::from(b)
+                    } else {
+                        v * f32::from(b) / f32::from(a)
+                    }
+                }
+                Some(i) => {
+                    let ((a0, b0), (a1, b1)) = (pairs[i - 1], pairs[i]);
+                    let k = (v - f32::from(a0)) / (f32::from(a1) - f32::from(a0)).max(1.0);
+                    f32::from(b0) + (f32::from(b1) - f32::from(b0)) * k
+                }
+                None => {
+                    let (a, b) = pairs[pairs.len() - 1];
+                    if a == 255 {
+                        f32::from(b)
+                    } else {
+                        f32::from(b)
+                            + (v - f32::from(a)) * (255.0 - f32::from(b)) / (255.0 - f32::from(a))
+                    }
+                }
+            };
+            *m = mapped.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    Texture {
+        size: t.size,
+        pixels: t
+            .pixels
+            .iter()
+            .map(|p| {
+                [
+                    maps[0][usize::from(p[0])],
+                    maps[1][usize::from(p[1])],
+                    maps[2][usize::from(p[2])],
+                    p[3],
+                ]
+            })
+            .collect(),
+    }
 }
 
 /// Whether colours `b` lie within [`STAND_IN_NEAR`] of `a`, each to each.
@@ -223,6 +287,7 @@ impl Atlas {
         if let Some(k) = p.cache_key {
             self.fresh.insert(p.id, (self.frames, k, t.clone()));
         }
+        let noted = p.shape.map(|(shape, colours)| (shape, colours, t.clone()));
         match self.slots.get(&p.id).copied() {
             Some(s) if self.plain_for_now.remove(&p.id) => self.delivered.push((s, t)),
             // Smoothed here meanwhile.
@@ -232,30 +297,29 @@ impl Atlas {
                 None => return,
             },
         }
-        if let Some((shape, colours)) = p.shape {
-            self.note_shape(shape, p.id, colours);
+        if let Some((shape, colours, t)) = noted {
+            self.note_shape(shape, colours, t);
         }
     }
 
-    /// A smoothed texture of `shape` (which stands in for its kind).
-    fn note_shape(&mut self, shape: u64, id: TextureId, colours: Vec<Px>) {
-        if self.shapes.len() >= SHAPES_MAX {
+    /// A smoothed texture of `shape` (which stands in for its kind, recoloured).
+    fn note_shape(&mut self, shape: u64, colours: Vec<Px>, t: Texture) {
+        let most = (SHAPES_BYTES / (t.pixels.len() * 4).max(1)).max(64);
+        if self.shapes.len() >= most {
             self.shapes.clear();
         }
-        self.shapes.insert(shape, (id, colours));
+        self.shapes.insert(shape, (colours, std::sync::Arc::new(t)));
     }
 
-    /// The slot of a smoothed texture of the same shape in colours close by, to draw instead
-    /// of `key`'s with `patch` until that is smoothed.
-    fn stand_in(&mut self, key: &TileKey, patch: &[Px]) -> Option<u32> {
+    /// A smoothed texture of the same shape in colours close by, recoloured to `key`'s with
+    /// `patch`: drawn instead until that is smoothed.
+    fn stand_in(&self, key: &TileKey, patch: &[Px]) -> Option<Texture> {
         let (shape, colours) = shape_of(key, patch)?;
-        let (id, theirs) = self.shapes.get(&shape)?;
-        if !near(&colours, theirs) || self.plain_for_now.contains(id) {
+        let (theirs, t) = self.shapes.get(&shape)?;
+        if !near(&colours, theirs) {
             return None;
         }
-        let s = *self.slots.get(id)?;
-        self.slot_used[s as usize] = self.frames;
-        Some(s)
+        Some(recolour(t, theirs, &colours))
     }
 
     /// Every texture smoothed in the frame that needs it, however long it takes: the atlas's
@@ -507,8 +571,6 @@ impl Atlas {
                 self.measured(start, here.len().min(budget));
             }
         }
-        // Textures standing in (a smoothed one of the same shape, colours close by), by texture.
-        let mut stand_ins: HashMap<TextureId, u32, Fast> = HashMap::default();
         let background = self.background && smooth;
         let keep = background && !textures.has_pack();
         let factor = textures.factor() as u8;
@@ -527,9 +589,9 @@ impl Atlas {
                 self.fresh
                     .insert(id, (self.frames, job(0).cache_key(), t.clone()));
             }
-            if t.is_some() && smooth {
+            if let (Some(t), true) = (&t, smooth) {
                 if let Some((shape, colours)) = patch.as_deref().and_then(|p| shape_of(key, p)) {
-                    self.note_shape(shape, id, colours);
+                    self.note_shape(shape, colours, t.clone());
                 }
             }
             if t.is_none() && background && !waiting[i] {
@@ -558,22 +620,17 @@ impl Atlas {
                 (Some(t), None) => uploads.push((self.take_slot(id), t)),
                 // Not smoothed this frame: plain until it is.
                 (None, Some(_)) => {}
+                // Not smoothed this frame: a recoloured stand-in (a fade's step before), else
+                // plain, until it is.
                 (None, None) => {
                     let stand_in = if smooth {
                         patch.as_deref().and_then(|p| self.stand_in(key, p))
                     } else {
                         None
                     };
-                    match stand_in {
-                        Some(s) => {
-                            stand_ins.insert(id, s);
-                        }
-                        None => {
-                            let s = self.take_slot(id);
-                            self.plain_for_now.insert(id);
-                            uploads.push((s, textures.plain(key)));
-                        }
-                    }
+                    let s = self.take_slot(id);
+                    self.plain_for_now.insert(id);
+                    uploads.push((s, stand_in.unwrap_or_else(|| textures.plain(key))));
                 }
             }
         }
@@ -582,7 +639,7 @@ impl Atlas {
         }
         let quads = wanted
             .iter()
-            .filter_map(|(q, id, _)| Some((*q, *self.slots.get(id).or(stand_ins.get(id))?)))
+            .filter_map(|(q, id, _)| Some((*q, *self.slots.get(id)?)))
             .collect();
         Prepared { uploads, quads }
     }
@@ -782,7 +839,7 @@ mod tests {
     }
 
     #[test]
-    fn a_fade_step_is_drawn_with_the_step_before_until_smoothed() {
+    fn a_fade_step_is_drawn_with_the_step_before_recoloured_until_smoothed() {
         let mut textures = Textures::new(tiles::Mode::Smooth, None, None);
         let mut atlas = Atlas::default();
         atlas.without_time_limit();
@@ -790,16 +847,56 @@ mod tests {
         atlas.no_time_limit = false;
         // A slow machine: the least a frame smooths.
         atlas.smooth_cost = 1.0;
-        // The next step: every colour 8 lighter. What this frame cannot smooth stands in.
-        let step = atlas.prepare(&forty(0x0008_0808), &mut textures);
+        // The next step: every colour 16 lighter. What this frame cannot smooth stands in, in
+        // the step's own colours (not the step before's: tiles of another shade, a pattern of
+        // squares across a fade).
+        let tint = 0x0010_1010;
+        let step = atlas.prepare(&forty(tint), &mut textures);
         assert_eq!(step.quads.len(), 40, "every tile drawn");
-        let old: HashSet<u32> = before.quads.iter().map(|q| q.1).collect();
-        let stood_in = step.quads.iter().filter(|q| old.contains(&q.1)).count();
-        assert!(stood_in > 0, "the step before stands in");
-        assert!(atlas.plain_for_now.is_empty(), "nothing plain");
-        // Colours far off: plain, not the old ones.
-        let far = atlas.prepare(&forty(0x0060_6060), &mut textures);
-        assert!(far.quads.iter().all(|q| !old.contains(&q.1)));
+        let mean = |t: &Texture| {
+            let n = t.pixels.len() as f32;
+            [0, 1, 2].map(|c| t.pixels.iter().map(|p| f32::from(p[c])).sum::<f32>() / n)
+        };
+        let mut exact = Textures::new(tiles::Mode::Smooth, None, None);
+        exact.set_factor(textures.factor());
+        let mut stood_in = 0;
+        for (s, t) in &step.uploads {
+            // The tile this slot draws, smoothed exactly in the step's colours.
+            let q = step.quads.iter().find(|q| q.1 == *s).expect("drawn");
+            let key = forty(tint).tiles[usize::from(q.0.tile)];
+            let want = exact.make(&key);
+            let old = before.uploads.iter().find(|u| {
+                before
+                    .quads
+                    .iter()
+                    .any(|b| b.1 == u.0 && b.0.tile == q.0.tile)
+            });
+            let (m, w) = (mean(t), mean(&want));
+            if t.pixels != textures.plain(&key).pixels {
+                stood_in += 1;
+                for c in 0..3 {
+                    assert!((m[c] - w[c]).abs() < 3.0, "the step's colours: {m:?} {w:?}");
+                }
+                if let Some((_, o)) = old {
+                    let o = mean(o);
+                    assert!(
+                        (o[0] - m[0]).abs() > 8.0,
+                        "not the step before's: {o:?} {m:?}"
+                    );
+                }
+            }
+        }
+        assert!(stood_in > 0, "the step before stands in, recoloured");
+        // Colours far off: plain.
+        let far_frame = forty(0x0060_6060);
+        let far = atlas.prepare(&far_frame, &mut textures);
+        let plain = far.uploads.iter().filter(|(s, t)| {
+            far.quads.iter().any(|q| {
+                let key = &far_frame.tiles[usize::from(q.0.tile)];
+                q.1 == *s && t.pixels == textures.plain(key).pixels
+            })
+        });
+        assert!(plain.count() > 0, "plain beyond the colours close by");
     }
 
     #[test]
