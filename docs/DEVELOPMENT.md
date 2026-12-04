@@ -304,11 +304,39 @@ glyph table above is built in too (a pack's own `glyphs.txt` still wins; a pack'
 place of the built-in font, and a pack with only `font.ttf` uses the built-in table), tiles are turned on
 (plain) if they are off, and characters a font lacks (kana in a Latin font) keep the game's tile.
 
-The shipped font is cut down to the characters of the glyph table and of `lines.txt` (about 73 KB instead of
-3.5 MB); after a change to either, cut it again from the original (github.com/google/fonts, `ofl/mplusrounded1c`) with
+The shipped font is cut down to the characters of the glyph table and of `lines.txt`, and for translations
+Latin-1 (0x20–0x7E, 0xA0–0xFF) and `œŒ‘’‚“”„…–—«»‹›€` (about 92 KB instead of 3.5 MB); after a change to
+either table, cut it again from the original (github.com/google/fonts, `ofl/mplusrounded1c`) with
 fontTools: `pyftsubset MPLUSRounded1c-Bold.ttf --text-file=chars.txt --layout-features='' --no-hinting
---desubroutinize --name-IDs='*'`, `chars.txt` holding every character of both tables and `" ."`. The test
-`the_outline_font_has_every_character_of_the_game_text` tells when it is needed.
+--desubroutinize --name-IDs='*'`, `chars.txt` holding every character of both tables, those above and `" ."`.
+The tests `the_outline_font_has_every_character_of_the_game_text` and
+`the_outline_font_has_the_letters_of_translations` tell when it is needed.
+
+## Translations (M6e)
+
+`language = german`, `spanish`, `italian` or `french` (menu: LANGUAGE) runs the game in English and draws
+each of its messages over in the translation (`rc_platform::captions`, `games/warioland3/src/messages.rs`).
+None come with the program and none are in the repository: the files are the player's, `lang/de.txt`,
+`es.txt`, `it.txt`, `fr.txt` in the user directory (or a folder named by `RC_LANG_DIR`); the browser's "Add
+translation" keeps them in its storage. A file is UTF-8, a line `id = text` each, `#` lines comments, `\n`
+a line break where the text must break (else it is wrapped to the box). Ids:
+
+- `2c:77f9#1` … `#14`, `2c:6424#…`, `57:6225#…`: a talk's page (`#0` its speaker; the hint's speaker is
+  the first talk's), `2c:611a#1` the hint's line before the level's name;
+- `N1` … `E7`, `temple`: a level's name, on the map and in the hint;
+- `01:73e6#3`, `#5`, `#11`: the time-trial box; `7c:7650#7`, `#9`: the language menu.
+
+The ids the cartridge has, and whether a folder's files have exactly them:
+
+```sh
+RC_LANG_DIR=path/to/lang cargo test --release -p warioland3 --no-default-features --test messages -- --ignored
+```
+
+To see a translation without a window: `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy RC_USER_DIR=dir`
+(its `WarioLand3Recomp.cfg` with `language = german`), `RC_LANG_DIR`, `RC_INPUT="$(tools/first-level-input)"`
+and `RC_WINDOW_SHOT=shot.png@8050` (the temple's talk; `@9700` the map's first name, `@10600` the hint). The
+text is set a little smaller than the game's (capitals 6.5 pixels, so letters below the line and accents fit
+the 8-pixel rows), proportional, so a row holds about half as much again as the game's 16 characters.
 
 ## Wider views (M6c)
 

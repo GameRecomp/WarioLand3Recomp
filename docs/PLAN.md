@@ -82,7 +82,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
 | M6d | Music by instruments | 🔶 | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; off by default. |
-| M6e | More languages | ⬜ | Fan translations the player owns (IPS, BPS) applied to the cartridge at start, their text drawn with the outline font (TrueType) as the game's own; data-only patches keep the lifted code, patches changing code run interpreted; nothing of a patch in the project. |
+| M6e | More languages | 🔶 | German, Spanish, Italian, French: the game's messages read from the cartridge, found on the screen and drawn over in a translation with the outline font, typed out with the game; the translations not in the project (the player's files for now). |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -608,40 +608,51 @@ vibrato, slides and the wave channel's own timbres may sound flat as General MID
 wave channel must be recognised and left alone; a SoundFont costs memory (tens of MB) and CPU on a phone;
 how good it sounds is a matter of taste, so the original stays the default.
 
-### M6e – More languages from translation patches (planned)
+### M6e – More languages: translations drawn over the game's text
 
-The game has English and Japanese. Fan translations exist as patches to the same cartridge; looked at
-(a French, an Italian and a Spanish one, each made for our dump): all keep the 2 MiB, 128 banks and the
-header (but its sum), use no new bank and change the text banks (0x2C, 0x57, parts of 0x58, 0x7C), the
-menu strings (bank 0x01), and some pictures (the font's compressed tiles in 0x7C for accented letters,
-the map's name pictures in bank 37, title and menu graphics in 0x01 and 0x7D). The French and the Spanish
-change no known code; the Italian moves three text blocks to bank 0x16 and changes the 9 operand bytes in
-bank 0x2B's code that name them (bank and address), plus one operand in bank 0 code that is not in the
-code map. Their text is drawn by the game's 8 × 8 font, a tile at a time, which the outline font already
-replaces by shape: so a translation needs no text table of ours, only its new shapes known.
+The game has English and Japanese. German, Spanish, Italian and French are translations of our own, drawn
+over the English game's text with the outline font (decision log, 2026-12-05): no fan patch, nothing of
+the cartridge changed, the game's code and frames the same. The game has no message engine: each text is a
+screen layout (tile numbers row by row) packed by the run-length coding the game uses everywhere
+(docs/RESEARCH.md, "The game's text"), so a text's place in the cartridge names it. The game's text in its
+own languages is never in the project; the translations are not either (the maintainer's call, the same
+day): for now the player's own files, and a later step brings them in another way.
 
-- [ ] IPS and BPS readers (generic, `rc-runtime` or the recompiler's crates), BPS's CRC32s checked; tests
-      with made-up patches only.
-- [ ] The manifest knows each translation by facts only: the patch's SHA-256, the dump it is for, the
-      result's SHA-256, its language, whether and where it changes code (docs/TARGETS.md first).
-- [ ] The player's patches from `lang/` in the user directory (and `orig/lang/` in the source tree);
-      the setting `language` gains a value per patch found; the patch applied in memory before the
-      console starts, the game's language byte (0xCA46) set to English (the patches replace the English
-      text); a change of language starts the console again.
-- [ ] Code: a patch changing no byte of the code map keeps the lifted and native code; one that does
-      runs interpreted (lifted calls go straight to their targets, so leaving single functions out of
-      the table is not enough). Later: the converter lifts and compiles a patched cartridge as its own.
-      **(open)**: whether changes beside known code (not yet in the map) should count as code.
-- [ ] Glyphs: each language's new tile shapes (accented letters, inverted marks) found by playing its
-      text screens headless and named by matching TrueType renderings, as the Japanese names were; kept
-      per language beside `glyphs.txt`; the redrawn map names' pieces into `lines.txt`. **(open)**: what
-      the Italian's codes from 0x81 show; whether shape keys of a fan patch's tiles may be committed (keys,
-      not pixels, as for the game's own).
-- [ ] The converter and the page take the player's patch files as they take the cartridge, into the
-      private package only.
-- Words drawn as pictures (title, credits, the Italian's graphics banks) stay pixels unless the line
-  table covers them. Nothing of a patch (nor a patched cartridge, nor a translator's tools) is committed
-  or shipped.
+- [x] The game's messages read from the player's cartridge at the start, in memory only
+      (`games/warioland3/src/messages.rs`): the talks' pages (the temple's talk after a new game starts, the one
+      before the last fight, the ending's), the temple's hint (the line before the level's name, the 25
+      names), the time-trial box and the language menu, each a grid of the text font's tile shapes;
+      and the map's 26 name pictures (`names::pictures`). Ids: `bb:aaaa#n` (the layout's bank and
+      address, the page or the box's first row), the level's code (`N1` … `E7`) or `temple`. 70 ids.
+- [x] Found on the screen each frame (`rc_platform::captions`): a message's first tile looked up by
+      shape, the rest compared in place, also while the game types it (a beginning of it, the rest
+      blank); of several that begin alike the one there before or the page after it, else blanks until
+      it is clear; a shorter one inside a longer one gives way.
+- [x] Drawn over its part of the screen from the outline font that comes with the program (now with
+      Latin-1 and a few signs: accented letters straight from the font): the talks as lines on the
+      box's rows (wrapped to its width, smaller when they need more rows than it has), typed out as far
+      as the game has typed the original; the map's names as one line in the name's place (narrowed
+      when too wide). Each tile a `TileText` for the atlas, as the map's names are; a character
+      reaching into the next tile is drawn there too.
+- [x] The setting `language` gains `german`, `spanish`, `italian`, `french` (menu: DEUTSCH, ESPANOL,
+      ITALIANO, FRANCAIS): the game runs in English (0xCA46 = 1) and the translation is drawn over it;
+      tiles turn on (plain) as with the round font. In the window and the browser.
+- [x] The translations' format and loader: `id = text` lines (`\n` a line break, `#` comments),
+      `rc_platform::captions::Translation`; behind `messages::Source` (`fn translation(code) ->
+      Option<Translation>`). Today `messages::Dir`: `lang/<code>.txt` in the user directory or
+      `RC_LANG_DIR`; the browser's "Add translation" keeps such files in its storage (`lang/`).
+- [x] Seen headless in the window (SDL's offscreen driver): the temple's talk, the hint and the map's
+      names in all four languages.
+- [ ] Where the translations come from (the maintainer is deciding): (a) shipped encrypted, keyed by the
+      player's cartridge (the repository holding only ciphertext by message id; the converter decrypts
+      them with the dump), or (b) machine translation of the cartridge's text while converting. A
+      `Source` either way; the converter would then put them into the private package.
+- [ ] The ending and the last fight's talk, the time-trial box and the language menu seen on screen
+      **(open)**: their messages are read, not yet seen drawn (the time-trial box's tiles are assumed to
+      be the text font's).
+- [ ] Words drawn as pictures stay the game's **(open)**: the title's options, the save message, the
+      pause and level-clear screens, the credits (their own table of characters in bank 0x58; names
+      and roles, left as they are). The developer menu's level names stay the cartridge's.
 
 ### M7 – Converter and native platforms
 
@@ -848,6 +859,8 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 
 | Date | Decision |
 |------|----------|
+| 2026-12-05 | **More languages by translations of our own, drawn over the game's text** (the maintainer's call, replacing the plan to apply fan patches): German, Spanish, Italian and French, translated by us, no fan patch used or applied; the game runs in English and each of its messages, found on the screen by its tiles, is drawn over in the translation with the outline font. Ids are places in the cartridge and the levels' codes; the game's own text is never in the project. |
+| 2026-12-05 | **The translations not in the repository either** (the maintainer, the same day): not as plain text. They are the player's files for now (`lang/<code>.txt` in the user directory, `RC_LANG_DIR`, the browser's "Add translation"), read behind a small interface (`messages::Source`), so that a later step can bring them another way: shipped encrypted with a key from the player's cartridge, or translated by machine from the cartridge's text while converting (undecided). |
 | 2026-12-02 | The project follows TechnoMageRecomp: MIT license, the workspace and crate layout, the manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the conventions (`CLAUDE.md`, `CONTRIBUTING.md`). Platforms as `platforms.json` there: Windows, Windows ARM64, Linux, Linux ARM64, macOS, Android, iOS, the browser. |
 | 2026-12-05 | **Music by instruments: notes read as the APU is written, the mute per note** (M6d): the decoder runs inside the APU on each register write while `music = instruments` (nothing when off), so a channel is muted on the chip from the very write that starts a note the instruments play, and unmuted from the one that starts a note they cannot (the sweep at work, a key out of range, a wave rewritten while it plays, a channel an effect holds); notes reach the host each frame placed on their samples by their dots. `rustysynth` (pure Rust, MIT; its crate carries no licence file, so its text is in `LICENSES/` for `recomp licenses`) plays them; the SoundFont is the player's (`music/*.sf2`), none ships. The noise channel stays the chip's by default (the game's effects share it). |
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
