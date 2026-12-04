@@ -16,6 +16,7 @@ pub mod sdl;
 pub mod atlas;
 pub mod background;
 pub mod menu;
+pub mod music;
 pub mod null;
 pub mod omniscale;
 pub mod png;
@@ -155,6 +156,9 @@ pub struct Options {
     /// The levels' names as the game shows them (1–25; read from the cartridge by the game
     /// module, empty where unknown), for the developer menu.
     pub level_names: Vec<String>,
+    /// The game's instrument map for `music = instruments` (`assets/music/<game>.toml`, built
+    /// into the game module; empty: the defaults by timbre).
+    pub music_map: &'static str,
 }
 
 impl Default for Options {
@@ -166,6 +170,7 @@ impl Default for Options {
             dump_dir: None,
             settings_dir: None,
             level_names: Vec::new(),
+            music_map: "",
         }
     }
 }
@@ -220,6 +225,23 @@ pub trait Host {
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
 
+    /// The sound channels whose music instruments play (bit 0: channel 1; `music =
+    /// instruments` with a SoundFont); 0, the original: the chip plays everything.
+    fn music_channels(&self) -> u8 {
+        0
+    }
+
+    /// Whether arpeggios read from the music are held as chords (the instrument map's
+    /// `chords`).
+    fn music_chords(&self) -> bool {
+        true
+    }
+
+    /// The music's notes for the samples [`Host::audio`] gets next, each at its stereo frame
+    /// among them (all at 0 when none follow: fast forward). Only while [`Host::music_channels`]
+    /// asks for some.
+    fn music(&mut self, _events: &[(usize, rc_hw::music::Event)]) {}
+
     /// While on, the game drives itself (the developer menu's way into a level): run unpaced, as
     /// fast forward does.
     fn hurry(&mut self, _on: bool) {}
@@ -232,7 +254,7 @@ pub fn open(options: &Options, headless: bool) -> Result<Box<dyn Host>, String> 
         return Ok(Box::new(sdl::Window::open(options)?));
     }
     let _ = (options, headless);
-    Ok(Box::new(null::Null::default()))
+    Ok(Box::new(null::Null::new(options)))
 }
 
 /// Whether a wider view (docs/PLAN.md M6c) has the game make enemies and items as far beyond the

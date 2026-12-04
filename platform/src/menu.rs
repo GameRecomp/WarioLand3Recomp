@@ -38,6 +38,7 @@ pub enum Item {
     SpriteLimit,
     Language,
     Volume,
+    Music,
     Gamepad,
     Touch,
     Tiles,
@@ -69,7 +70,7 @@ pub const LEVEL_NAMES: [&str; 25] = [
     "S5", "S6", "E1", "E2", "E3", "E4", "E5", "E6", "E7",
 ];
 
-pub const ITEMS: [Item; 22] = [
+pub const ITEMS: [Item; 23] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -79,6 +80,7 @@ pub const ITEMS: [Item; 22] = [
     Item::SpriteLimit,
     Item::Language,
     Item::Volume,
+    Item::Music,
     Item::Gamepad,
     Item::Touch,
     Item::Tiles,
@@ -143,6 +145,8 @@ pub struct Menu {
     pub dev_coins: u16,
     /// The levels' names (1–25, from the cartridge; empty where unknown), shown after the codes.
     pub level_names: Vec<String>,
+    /// A SoundFont was found for `music = instruments` (else the line says there is none).
+    pub soundfont: bool,
 }
 
 fn cycle<T: PartialEq + Copy>(list: &[T], now: T, step: i32) -> T {
@@ -167,6 +171,7 @@ impl Item {
             Item::SpriteLimit => "SPRITE LIMIT",
             Item::Language => "LANGUAGE",
             Item::Volume => "VOLUME",
+            Item::Music => "MUSIC",
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
             Item::Tiles => "TILES",
@@ -203,6 +208,7 @@ impl Item {
             Item::SpriteLimit => b(s.sprite_limit),
             Item::Language => s.language.to_uppercase(),
             Item::Volume => format!("{}%", s.volume),
+            Item::Music => s.music.to_uppercase(),
             Item::Gamepad => match s.gamepad {
                 PadLayout::Positional => "POSITION".into(),
                 PadLayout::Labels => "LABELS".into(),
@@ -272,6 +278,10 @@ impl Item {
             }
             Item::Volume => {
                 s.volume = (s.volume as i32 + 10 * step).clamp(0, 100) as u32;
+                Effect::Live
+            }
+            Item::Music => {
+                s.music = cycle_str(&["original", "instruments"], &s.music, step);
                 Effect::Live
             }
             Item::Gamepad => {
@@ -349,6 +359,7 @@ impl Menu {
             dev_night: false,
             dev_coins: 999,
             level_names: Vec::new(),
+            soundfont: true,
         }
     }
 
@@ -396,6 +407,7 @@ impl Menu {
             Item::DevTime => if self.dev_night { "NIGHT" } else { "DAY" }.into(),
             Item::DevCoins => format!("< {} >", self.dev_coins),
             Item::DevComplete => "SET".into(),
+            Item::Music if self.settings.instruments() && !self.soundfont => "NO SOUNDFONT".into(),
             _ => item.value(&self.settings),
         }
     }

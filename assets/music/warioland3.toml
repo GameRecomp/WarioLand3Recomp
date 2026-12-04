@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: MIT
+# Wario Land 3's music played by instruments (`music = instruments`, docs/PLAN.md M6d): which General
+# MIDI instrument of the player's SoundFont plays what the Color Game Boy's channels play. Ours: ids and
+# program numbers only, no game data. A copy named instruments.toml in music/ beside the settings (or in
+# a pack's music/) takes this one's place, to tune by ear; what it leaves out keeps the defaults.
+#
+# A patch: program (1-128, as the General MIDI list numbers them), bank (0), octave (a shift, -4..4),
+# volume (the channel's, 0-127).
+
+# The channels instruments play: 1 and 2 the squares, 3 the wave channel, 4 the noise (as drums). The
+# noise stays the chip's: the game's effects share it, and the sound engine's state that would tell
+# them apart is not known yet (docs/RESEARCH.md, "The sound engine").
+channels = [1, 2, 3]
+# Arpeggios (two or three keys taking turns every frame) held as chords; false bends one note between
+# them as the chip does.
+chords = true
+# The instruments' loudness against the chip's.
+gain = 1.0
+
+# The squares by their duty.
+[square]
+duty12 = { program = 72, volume = 100 } # Clarinet: a reed for the thinnest pulse
+duty25 = { program = 81, volume = 90 }  # Lead 1 (square)
+duty50 = { program = 74, volume = 110 } # Flute
+duty75 = { program = 81, volume = 90 }  # as 25 % (the same sound upside down)
+
+# The wave channel: a bass below `bass_below` (a MIDI key; 55 is the G below middle C), else by the
+# shape of its 32 samples.
+[wave]
+bass_below = 55
+bass = { program = 34, volume = 110 }   # Electric Bass (finger)
+soft = { program = 49, volume = 100 }   # String Ensemble 1: a sine or triangle
+hollow = { program = 20, volume = 90 }  # Church Organ: odd harmonics, a square
+bright = { program = 51, volume = 90 }  # Synth Strings 1: a saw
+
+# A wave the game uses, by its id (hex, as RC_MUSIC_LOG prints it), its own patch.
+[waves]
+
+# The noise's kinds as General MIDI drum keys (channel 10), when channel 4 is played.
+[noise]
+kick = 36
+snare = 38
+hat = 42
+cymbal = 49

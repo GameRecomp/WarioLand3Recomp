@@ -161,6 +161,9 @@ fn parse_args() -> Result<Args, String> {
     Ok(a)
 }
 
+/// The game's instrument map for `music = instruments` (ours: ids and program numbers).
+pub const MUSIC_MAP: &str = include_str!("../../../assets/music/warioland3.toml");
+
 /// The cartridge image: the argument, `$RC_ROM`, or the first file the manifest knows in
 /// `orig/` or in `data/` beside the program.
 fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>), String> {
@@ -436,6 +439,7 @@ fn run() -> Result<(), String> {
         // The menu saves there (headless runs never write the file).
         settings_dir: (!args.headless).then(|| user.clone()),
         level_names: names::level_names(&bytes),
+        music_map: MUSIC_MAP,
         ..Options::default()
     };
     let host = rc_platform::open(&options, args.headless)?;
@@ -450,6 +454,11 @@ fn run() -> Result<(), String> {
     machine.bus.ppu.set_colors(colors);
     machine.bus.ppu.set_tile_layer(tile_layer);
     machine.surroundings = Some(Box::new(wide::Levels::default()));
+    // RC_MUSIC_LOG=raw: the sound unit's register writes too (docs/DEVELOPMENT.md).
+    if std::env::var("RC_MUSIC_LOG").is_ok_and(|v| v == "raw") {
+        machine.apu_log = true;
+        machine.bus.apu.set_tap(true);
+    }
     let trace = std::env::var("RC_TRACE").unwrap_or_default();
     let trace: Vec<&str> = trace.split(',').collect();
     if trace.contains(&"pc") {

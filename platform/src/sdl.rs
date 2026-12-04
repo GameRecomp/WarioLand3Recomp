@@ -111,6 +111,10 @@ pub struct Window {
     /// The frame rate asked of Android for the window's surface, and for which surface.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     rate_asked: (usize, u32),
+    /// `music = instruments`: the SoundFont's instruments, loaded when first asked for; none
+    /// found (or it would not load): the original plays.
+    instruments: Option<crate::music::Instruments>,
+    music_failed: bool,
 }
 
 /// The atlas texture's side until the first frame with tiles sets it.
@@ -265,7 +269,7 @@ impl Window {
                     .filter(|&s| s != SDL_SCANCODE_UNKNOWN)
                     .collect()
             });
-            Ok(Window {
+            let mut window = Window {
                 window,
                 renderer,
                 texture,
@@ -329,7 +333,49 @@ impl Window {
                 measure_next: false,
                 present_gaps: Vec::new(),
                 rate_asked: (0, 0),
-            })
+                instruments: None,
+                music_failed: false,
+            };
+            window.load_music();
+            Ok(window)
+        }
+    }
+
+    /// The SoundFont's instruments, when `music = instruments` asks for them and they are not
+    /// loaded yet (once: a SoundFont missing is said once).
+    fn load_music(&mut self) {
+        if !self.options.settings.instruments() || self.instruments.is_some() || self.music_failed {
+            return;
+        }
+        let user = self
+            .options
+            .settings_dir
+            .clone()
+            .unwrap_or_else(crate::user_dir);
+        let pack = self.options.pack_dir.clone();
+        let Some(path) = crate::music::find_soundfont(&user, pack.as_deref()) else {
+            eprintln!(
+                "music = instruments: no SoundFont (.sf2) in {}: the original plays",
+                user.join(crate::music::DIR).display()
+            );
+            self.music_failed = true;
+            return;
+        };
+        let map = crate::music::load_map(Some(&user), pack.as_deref(), self.options.music_map);
+        let t0 = Instant::now();
+        match crate::music::Instruments::load(&path, map) {
+            Ok(i) => {
+                eprintln!(
+                    "music: {} ({} ms)",
+                    path.display(),
+                    t0.elapsed().as_millis()
+                );
+                self.instruments = Some(i);
+            }
+            Err(e) => {
+                eprintln!("music = instruments: {e}: the original plays");
+                self.music_failed = true;
+            }
         }
     }
 
@@ -996,6 +1042,7 @@ impl Window {
                 let mut m = crate::menu::Menu::new(self.options.settings.clone());
                 m.packs = self.packs();
                 m.level_names = self.options.level_names.clone();
+                m.soundfont = !self.music_failed;
                 Some(m)
             }
         };
@@ -1025,6 +1072,10 @@ impl Window {
             Outcome::Changed(effect) => {
                 let s = m.settings.clone();
                 self.apply_settings(&s, effect);
+                let found = !self.music_failed;
+                if let Some(m) = self.menu.as_mut() {
+                    m.soundfont = found;
+                }
             }
             Outcome::Close { save } => {
                 if save {
@@ -1048,9 +1099,18 @@ impl Window {
     fn apply_settings(&mut self, s: &Settings, effect: Effect) {
         let live = &mut self.options.settings;
         let keep = (live.vsync, live.colors.clone(), live.tiles.clone());
+        let music_was = live.instruments();
         *live = s.clone();
         (live.vsync, live.colors, live.tiles) = keep;
         self.volume = live.volume.min(100) as f32 / 100.0;
+        if self.options.settings.instruments() != music_was {
+            // Off: what the instruments play ends (the chip plays it all from the next frame);
+            // on: from the next note each channel plays.
+            if let Some(i) = &mut self.instruments {
+                i.silence();
+            }
+            self.load_music();
+        }
         if effect == Effect::Window {
             let set = &self.options.settings;
             let (vw, vh) = set.view_size(SCREEN_W as f32 / SCREEN_H as f32);
@@ -1384,6 +1444,16 @@ impl Host for Window {
         if self.audio.is_null() || samples.is_empty() {
             return;
         }
+        let mixed: Vec<i16>;
+        let samples = match &mut self.instruments {
+            Some(i) if self.options.settings.instruments() => {
+                let mut v = samples.to_vec();
+                i.mix(&mut v);
+                mixed = v;
+                &mixed[..]
+            }
+            _ => samples,
+        };
         let scaled: Vec<i16>;
         let samples = if self.volume < 1.0 {
             scaled = samples
@@ -1416,6 +1486,25 @@ impl Host for Window {
 
     fn sprite_limit(&self) -> bool {
         self.options.settings.sprite_limit
+    }
+
+    fn music_channels(&self) -> u8 {
+        match &self.instruments {
+            Some(i) if self.options.settings.instruments() => i.translator.map.channels,
+            _ => 0,
+        }
+    }
+
+    fn music_chords(&self) -> bool {
+        self.instruments
+            .as_ref()
+            .is_none_or(|i| i.translator.map.chords)
+    }
+
+    fn music(&mut self, events: &[(usize, rc_hw::music::Event)]) {
+        if let Some(i) = &mut self.instruments {
+            i.notes(events);
+        }
     }
 
     fn english(&self) -> Option<bool> {

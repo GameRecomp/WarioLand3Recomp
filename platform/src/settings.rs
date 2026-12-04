@@ -42,6 +42,9 @@ pub struct Settings {
     pub language: String,
     /// 0..=100.
     pub volume: u32,
+    /// `original` (the chip) or `instruments`: the music played again by a SoundFont's
+    /// instruments (docs/PLAN.md M6d); without a SoundFont in `music/` the original.
+    pub music: String,
     pub gamepad: PadLayout,
     pub touch: Touch,
     /// `off`, `plain` or `smooth`: draw the picture from its tiles (docs/PLAN.md).
@@ -101,6 +104,7 @@ impl Default for Settings {
             sprite_limit: false,
             language: "game".into(),
             volume: 100,
+            music: "original".into(),
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
             tiles: "smooth".into(),
@@ -150,6 +154,10 @@ sprite_limit = {sprite_limit}
 language = {language}
 # 0 to 100.
 volume = {volume}
+# original: the Color Game Boy's sound; instruments: the music played by a SoundFont's instruments
+# (a .sf2 file of yours in music/ beside this file; music/instruments.toml to choose them), the
+# effects and voices still the chip's. Without a SoundFont the original.
+music = {music}
 # positional: A is the right button, B the bottom one (as on the Game Boy);
 # labels: A and B as an Xbox pad prints them.
 gamepad = {gamepad}
@@ -243,6 +251,10 @@ impl Settings {
                     matches!(v, "game" | "english" | "japanese").then(|| v.to_string()),
                 ),
                 "volume" => set(&mut s.volume, v.parse().ok().filter(|&x| x <= 100)),
+                "music" => set(
+                    &mut s.music,
+                    matches!(v, "original" | "instruments").then(|| v.to_string()),
+                ),
                 "gamepad" => set(
                     &mut s.gamepad,
                     match v {
@@ -322,6 +334,7 @@ impl Settings {
             .replace("{sprite_limit}", b(self.sprite_limit))
             .replace("{language}", &self.language)
             .replace("{volume}", &self.volume.to_string())
+            .replace("{music}", &self.music)
             .replace(
                 "{gamepad}",
                 match self.gamepad {
@@ -382,6 +395,11 @@ impl Settings {
 const SCREEN_ASPECT: f32 = 160.0 / 144.0;
 
 impl Settings {
+    /// Whether the music is to be played by instruments.
+    pub fn instruments(&self) -> bool {
+        self.music == "instruments"
+    }
+
     /// The language the settings ask for: none as the game has it, else whether English.
     pub fn english(&self) -> Option<bool> {
         match self.language.as_str() {

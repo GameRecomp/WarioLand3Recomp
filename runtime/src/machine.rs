@@ -51,6 +51,11 @@ pub trait Surroundings {
     /// Each frame, when the host's settings ask for a language (true: English): the game's
     /// language set so.
     fn language(&mut self, _bus: &mut Bus, _english: bool) {}
+    /// The sound channels an effect holds now (bit 0: channel 1), as the game's sound engine
+    /// knows it: their notes stay the chip's when instruments play the music (docs/PLAN.md M6d).
+    fn music_held(&self, _bus: &Bus) -> u8 {
+        0
+    }
     /// The developer menu's change to the game's progress, between frames.
     fn edit(&mut self, _bus: &mut Bus, _edit: rc_platform::DevEdit) {}
     /// The world's left and right edges (world pixels, the right exclusive) the view may show
@@ -145,6 +150,10 @@ pub struct Ctx {
     pub teleport: Option<rc_platform::Teleport>,
     /// Buttons held instead of the host's (the game module driving the game).
     pub buttons_override: Option<u8>,
+    /// The APU's dot when the music's notes were last handed over (docs/PLAN.md M6d).
+    music_from: u64,
+    /// `RC_MUSIC_LOG=raw`: the APU's register writes on stderr, each frame (the tap on).
+    pub apu_log: bool,
 }
 
 /// FNV-1a over a picture's pixels: frames compared between runs (lifted and interpreted).
@@ -219,6 +228,8 @@ impl Machine {
             entries: 0,
             teleport: None,
             buttons_override: None,
+            music_from: 0,
+            apu_log: false,
         }));
         cpu.ctx = ctx.cast();
         Machine { cpu, ctx }
@@ -245,6 +256,12 @@ impl Machine {
         x.stop = false;
         x.since_save = 0;
         x.input = Input::default();
+        // A new APU: what the instruments played ends.
+        x.music_from = 0;
+        let off: Vec<_> = (0..4)
+            .map(|ch| (0, rc_hw::music::Event::Off { ch }))
+            .collect();
+        x.host.music(&off);
     }
 
     /// Both halves at once.
@@ -358,6 +375,13 @@ impl Ctx {
         self.frames += 1;
         self.bus.catch_up_audio(c);
         let samples: Vec<i16> = self.bus.apu.take_samples().collect();
+        if self.apu_log {
+            for w in self.bus.apu.take_writes() {
+                let s = w.dot as f64 / rc_hw::music::DOTS_PER_SECOND as f64;
+                eprintln!("apu   {s:9.4} s {:04x} {:02x}", w.addr, w.value);
+            }
+        }
+        self.music(&samples);
         if !self.input.fast_forward {
             self.host.audio(&samples);
         }
@@ -394,6 +418,11 @@ impl Ctx {
         }
         self.bus.set_buttons(self.input.buttons);
         self.bus.apu.set_output(!self.input.fast_forward);
+        self.bus.apu.set_music(self.host.music_channels());
+        let chords = self.host.music_chords();
+        if let Some(m) = self.bus.apu.music_mut() {
+            m.set_chords(chords);
+        }
         if self.input.quit {
             self.quit = true;
         }
@@ -406,6 +435,36 @@ impl Ctx {
         if self.bus.sram_dirty && (self.bus.save_due || self.since_save > 60 || self.quit) {
             self.save();
         }
+    }
+
+    /// The music's notes since the last frame to the host, each at its place among `samples`
+    /// (all at the start when there are none: fast forward); the channels an effect holds, as the
+    /// game module knows them, stay the chip's.
+    fn music(&mut self, samples: &[i16]) {
+        let (from, to) = (self.music_from, self.bus.apu.now());
+        self.music_from = to;
+        if self.bus.apu.music_mut().is_none() {
+            return;
+        }
+        if let Some(held) = self.surroundings.as_ref().map(|s| s.music_held(&self.bus)) {
+            if let Some(m) = self.bus.apu.music_mut() {
+                m.set_held(held, to);
+            }
+        }
+        let notes = self.bus.apu.take_notes();
+        if notes.is_empty() {
+            return;
+        }
+        let frames = (samples.len() / 2) as u64;
+        let span = to.saturating_sub(from).max(1);
+        let placed: Vec<(usize, rc_hw::music::Event)> = notes
+            .iter()
+            .map(|t| {
+                let at = t.dot.saturating_sub(from).min(span) * frames / span;
+                (at.min(frames.saturating_sub(1)) as usize, t.event)
+            })
+            .collect();
+        self.host.music(&placed);
     }
 
     /// The host runs unpaced while the game module drives the game ([`Host::hurry`]).

@@ -21,8 +21,9 @@ esac
 fail=0
 err() { echo "audit: $*" >&2; fail=1; }
 
-# Cartridge dumps, saves, archives and binaries: never committed, whatever their path.
-forbidden_ext='gb|gbc|cgb|sgb|sav|srm|rtc|state|ss[0-9]|zip|7z|rar|gz|xz|bin|rom|exe|dll|so|dylib|apk|ipa|wasm|pdf'
+# Cartridge dumps, saves, archives and binaries, SoundFonts and recordings of the music: never
+# committed, whatever their path.
+forbidden_ext='gb|gbc|cgb|sgb|sav|srm|rtc|state|ss[0-9]|zip|7z|rar|gz|xz|bin|rom|exe|dll|so|dylib|apk|ipa|wasm|pdf|sf2|sf3|mid|midi|wav'
 max_size=$((512 * 1024))
 
 for f in "${files[@]}"; do

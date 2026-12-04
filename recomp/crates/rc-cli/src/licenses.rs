@@ -13,6 +13,11 @@ use std::path::Path;
 const PROJECT: &str = include_str!("../../../../LICENSE");
 const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
 const FONT: &str = include_str!("../../../../LICENSES/MPLUSRounded1c.txt");
+/// The licence texts of crates that carry none in their package (copied from their repositories).
+const CRATE_TEXTS: &[(&str, &str)] = &[(
+    "rustysynth",
+    include_str!("../../../../LICENSES/rustysynth.txt"),
+)];
 
 /// The licences text for the workspace packages `roots` (and what they depend on).
 pub fn text(roots: &[&str]) -> Result<String, String> {
@@ -120,6 +125,14 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
                     files.extend(licence_files(&sub.path()));
                 }
             }
+        }
+        if files.is_empty() {
+            files.extend(
+                CRATE_TEXTS
+                    .iter()
+                    .filter(|(n, _)| *n == crate_name)
+                    .map(|(_, t)| t.to_string()),
+            );
         }
         let mut found = false;
         for t in files {

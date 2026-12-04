@@ -11,8 +11,17 @@
 //!   file (as `RC_RECORD` writes it).
 //! - `RC_TELEPORT=L[n]@N`: at frame N go into level L (1–25; `n`: at night), as the window's
 //!   developer menu does; `RC_TELEPORT=golf@N` to the mini-golf.
+//! - `RC_WAV=file.wav`: the sound as heard (with the instruments when they play), written at the
+//!   end. Never committed or shared: it is the game's music.
+//! - `RC_MUSIC=instruments|original`: the setting `music` (docs/PLAN.md M6d) for this run; the
+//!   SoundFont from `RC_SOUNDFONT=file.sf2`, else as the window finds it (`music/` in the user
+//!   directory).
+//! - `RC_MUSIC_MIDI=file.mid`: the notes read from the sound unit as a MIDI file, as the
+//!   instruments would get them (no SoundFont needed; the channels it reads are left out of
+//!   `RC_WAV` unless a SoundFont plays them). `RC_MUSIC_LOG=1`: each note on stderr.
 
-use crate::{button, Host, Input, Picture, SCREEN_H, SCREEN_W};
+use crate::music::{Instruments, Message, Translator};
+use crate::{button, Host, Input, Options, Picture, SCREEN_H, SCREEN_W};
 
 pub struct Null {
     /// Frames shown so far.
@@ -32,6 +41,135 @@ pub struct Null {
     view_hashes: Option<std::io::BufWriter<std::fs::File>>,
     /// `RC_TELEPORT`: into a level at a frame.
     teleport: Option<(u64, crate::Teleport)>,
+    /// `RC_MUSIC`, `RC_MUSIC_MIDI`, `RC_MUSIC_LOG`, `RC_WAV`.
+    music: Option<Box<Music>>,
+}
+
+/// The headless run's music: the instruments, the notes as MIDI, the sound as heard.
+struct Music {
+    translator: Translator,
+    instruments: Option<Instruments>,
+    midi: Option<(String, Vec<(u64, Message)>)>,
+    log: bool,
+    wav: Option<(String, Vec<i16>)>,
+    /// Samples (stereo frames) so far: where the next ones start.
+    samples: u64,
+}
+
+impl Music {
+    fn from_env(options: &Options) -> Option<Music> {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        let wav = var("RC_WAV");
+        let midi = var("RC_MUSIC_MIDI");
+        let log = var("RC_MUSIC_LOG").is_some();
+        let instruments =
+            var("RC_MUSIC").map_or(options.settings.instruments(), |m| m == "instruments");
+        if wav.is_none() && midi.is_none() && !log && !instruments {
+            return None;
+        }
+        let user = options.settings_dir.clone().unwrap_or_else(crate::user_dir);
+        let pack = options.pack_dir.as_deref();
+        let map = crate::music::load_map(Some(&user), pack, options.music_map);
+        let synth = if instruments {
+            let path = var("RC_SOUNDFONT")
+                .map(std::path::PathBuf::from)
+                .or_else(|| crate::music::find_soundfont(&user, pack));
+            match path {
+                Some(p) => Instruments::load(&p, map.clone())
+                    .map_err(|e| eprintln!("RC_MUSIC: {e}"))
+                    .ok(),
+                None => {
+                    eprintln!("RC_MUSIC: no SoundFont (RC_SOUNDFONT): the original plays");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let translator = Translator::new(map);
+        let midi = midi.map(|f| {
+            let setup = translator.setup().into_iter().map(|m| (0, m)).collect();
+            (f, setup)
+        });
+        Some(Music {
+            translator,
+            instruments: synth,
+            midi,
+            log,
+            wav: wav.map(|f| (f, Vec::new())),
+            samples: 0,
+        })
+    }
+
+    /// Whether notes are read at all.
+    fn channels(&self) -> u8 {
+        if self.instruments.is_some() || self.midi.is_some() || self.log {
+            self.translator.map.channels
+        } else {
+            0
+        }
+    }
+
+    fn notes(&mut self, events: &[(usize, rc_hw::music::Event)]) {
+        for &(at, e) in events {
+            let sample = self.samples + at as u64;
+            if self.log {
+                let wave = match e {
+                    rc_hw::music::Event::On {
+                        timbre: rc_hw::music::Timbre::Wave { id, .. },
+                        ..
+                    } => format!(" (wave {id:08x})"),
+                    _ => String::new(),
+                };
+                let s = sample as f64 / f64::from(crate::AUDIO_RATE);
+                eprintln!("music {s:9.3} s {e:?}{wave}");
+            }
+            let messages = self.translator.translate(e);
+            if let Some((_, v)) = &mut self.midi {
+                v.extend(messages.into_iter().map(|m| (sample, m)));
+            }
+        }
+        if let Some(i) = &mut self.instruments {
+            i.notes(events);
+        }
+    }
+
+    fn audio(&mut self, samples: &[i16]) {
+        let mut v = samples.to_vec();
+        if let Some(i) = &mut self.instruments {
+            i.mix(&mut v);
+        }
+        if let Some((_, w)) = &mut self.wav {
+            w.extend_from_slice(&v);
+        }
+        self.samples += (samples.len() / 2) as u64;
+    }
+}
+
+impl Drop for Music {
+    fn drop(&mut self) {
+        if let Some((f, m)) = &self.midi {
+            if let Err(e) = std::fs::write(f, crate::music::midi_file(m)) {
+                eprintln!("RC_MUSIC_MIDI: {f}: {e}");
+            }
+        }
+        if let Some((f, w)) = &self.wav {
+            if let Err(e) = std::fs::write(f, crate::music::wav_file(w)) {
+                eprintln!("RC_WAV: {f}: {e}");
+            }
+        }
+    }
+}
+
+impl Null {
+    /// The null backend as `open` makes it: [`Null::default`] with the music `options` and the
+    /// environment ask for.
+    pub fn new(options: &Options) -> Null {
+        Null {
+            music: Music::from_env(options).map(Box::new),
+            ..Null::default()
+        }
+    }
 }
 
 /// `L[n]@N`: level L (night with `n`) at frame N.
@@ -168,6 +306,7 @@ impl Default for Null {
                     .ok()
                     .map(std::io::BufWriter::new)
             }),
+            music: None,
         }
     }
 }
@@ -207,11 +346,32 @@ impl Host for Null {
         Input {
             buttons,
             quit: self.limit != 0 && self.frames >= self.limit,
-            fast_forward: true,
+            // The sound is made only for the music's files.
+            fast_forward: self.music.is_none(),
             teleport: self.teleport.filter(|(at, _)| *at == n).map(|(_, t)| t),
             edit: None,
         }
     }
+    fn audio(&mut self, samples: &[i16]) {
+        if let Some(m) = &mut self.music {
+            m.audio(samples);
+        }
+    }
+
+    fn music_channels(&self) -> u8 {
+        self.music.as_ref().map_or(0, |m| m.channels())
+    }
+
+    fn music_chords(&self) -> bool {
+        self.music.as_ref().is_none_or(|m| m.translator.map.chords)
+    }
+
+    fn music(&mut self, events: &[(usize, rc_hw::music::Event)]) {
+        if let Some(m) = &mut self.music {
+            m.notes(events);
+        }
+    }
+
     fn view(&self) -> Option<(usize, usize)> {
         match self.view {
             Some(_) if self.frames < self.view_from => Some(self.view_before),
