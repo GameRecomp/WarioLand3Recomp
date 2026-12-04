@@ -149,7 +149,7 @@ pub struct Ctx {
     /// The frame texture's cells a screen without a map last showed: a screen that scrolls on
     /// (the best times' list) may write over the map's rows that held it, while its tile still
     /// has the texture's shape.
-    fill_texture: Vec<((i32, i32), (u8, u8))>,
+    fill_texture: Vec<TextureCell>,
     /// The developer menu asked to go into a level: the run stops for the game module to do it.
     pub teleport: Option<rc_platform::Teleport>,
     /// Buttons held instead of the host's (the game module driving the game).
@@ -567,7 +567,7 @@ impl Ctx {
         }
         // The texture seen before, while its cells still have its shape: kept once seen in rows
         // of both parities (a texture alternating by row), taken where the screen shows less.
-        let both = |t: &[((i32, i32), (u8, u8))]| {
+        let both = |t: &[TextureCell]| {
             t.iter().any(|((_, y), _)| y.rem_euclid(2) == 0)
                 && t.iter().any(|((_, y), _)| y.rem_euclid(2) == 1)
         };
@@ -645,6 +645,9 @@ impl Ctx {
     }
 }
 
+/// A frame texture's cell: its place (cell column and row) and (tile, attributes).
+type TextureCell = ((i32, i32), (u8, u8));
+
 /// A screen the game keeps no map of (the title, menus) continued from its own background: to the
 /// sides the BG map itself, which wraps every 256 pixels (the title's hills run on there), above
 /// and below the cell the screen's top and bottom row show most (sky, ground), not those rows
@@ -667,7 +670,7 @@ struct ScreenFill {
     below: (u8, u8),
     /// The cells of a frame texture (the game module names its tiles) on and around the screen,
     /// by place: what continues where the map does not, and above and below.
-    texture: Vec<((i32, i32), (u8, u8))>,
+    texture: Vec<TextureCell>,
     /// Per cell row from `top`, the band it is part of, if any.
     bands: Vec<Option<Band>>,
 }
