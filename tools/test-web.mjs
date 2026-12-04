@@ -204,6 +204,15 @@ try {
     return sc[15] > 0 && sc;
   }, 10);
   check(!!tiled, `the tiles smoothed as textures (${tiled && tiled[15]} quads)`);
+  // What the frames do not smooth in their own time the web workers do (or read from the cache).
+  const workers = await until(async () => {
+    const t = await js('return window.__player.tiles()');
+    return t.workers > 0 && t.done > 0 && t;
+  }, 20);
+  check(!!workers, `tiles smoothed in web workers (${workers && JSON.stringify(workers)})`);
+  await sleep(3000);
+  const later = await js('return window.__player.tiles()');
+  check(later.done > workers.done, `and on (three seconds later ${JSON.stringify(later)})`);
   await shot('web-wide-smooth.png');
   // Save and close: the line before the last.
   await key(K.f1);

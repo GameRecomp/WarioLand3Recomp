@@ -46,6 +46,91 @@ const save = (await readFile('WarioLand3.json')) || (await readFile('WarioLand3.
 
 const player = await WebAssembly.instantiateStreaming(fetch('warioland3_web.wasm'), {});
 const rt = player.instance.exports;
+
+// Smoothing in web workers (tile-worker.js, this module again): the textures a frame's own time
+// does not make are smoothed there, or read from their cache, and handed back to the atlas.
+// The objects' first, of those the newest; a job older than STALE_FRAMES is dropped (asked for
+// again if still wanted).
+const STALE_FRAMES = 120;
+const tileWorkers = [];
+const tileJobs = [];
+const tileStats = { jobs: 0, done: 0, dropped: 0, stored: 0 };
+try {
+  const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+  for (let i = 0; i < n; i++) {
+    const w = new Worker('tile-worker.js');
+    w.busy = 0;
+    w.postMessage({ op: 'init', module: player.module });
+    w.onmessage = (e) => {
+      w.busy--;
+      const { ticket, rgba } = e.data;
+      const p = rt.wl3_scratch(rgba.length);
+      new Uint8Array(rt.memory.buffer, p, rgba.length).set(rgba);
+      rt.wl3_deliver(ticket, rgba.length);
+      tileStats.done++;
+      sendTileJobs();
+    };
+    tileWorkers.push(w);
+  }
+  rt.wl3_background();
+} catch (_) {
+  // No workers: the frames smooth it all in their own time, as before.
+}
+const hex = (v, at) => {
+  let h = '';
+  for (let i = 7; i >= 0; i--) h += v.getUint8(at + i).toString(16).padStart(2, '0');
+  return h;
+};
+// The atlas's jobs and the textures to keep since the last frame (wl3_take_jobs' layout).
+function takeTileJobs() {
+  if (!tileWorkers.length) return;
+  const len = rt.wl3_take_jobs();
+  if (len <= 8) return;
+  const bytes = new Uint8Array(rt.memory.buffer, rt.wl3_jobs(), len).slice();
+  const v = new DataView(bytes.buffer);
+  let at = 4;
+  for (let n = v.getUint32(0, true); n > 0; n--) {
+    const key = hex(v, at);
+    const size = 48 + (bytes[at + 8 + 14] ? 12 * 12 * 4 : 0);
+    const job = bytes.slice(at + 8, at + 8 + size);
+    const jv = new DataView(job.buffer);
+    tileJobs.push({ key, job, ticket: jv.getUint32(0, true), frame: Number(jv.getBigUint64(4, true)), priority: job[12] });
+    tileStats.jobs++;
+    at += 8 + size;
+  }
+  let w = 0;
+  const stores = v.getUint32(at, true);
+  at += 4;
+  for (let i = 0; i < stores; i++) {
+    const key = hex(v, at);
+    const size = v.getUint32(at + 8, true);
+    const rgba = bytes.slice(at + 12, at + 12 + size);
+    tileWorkers[w++ % tileWorkers.length].postMessage({ op: 'store', key, rgba }, [rgba.buffer]);
+    tileStats.stored++;
+    at += 12 + size;
+  }
+  sendTileJobs();
+}
+// Each worker two jobs at a time: the objects' first, of the same kind the newest.
+function sendTileJobs() {
+  if (!tileJobs.length) return;
+  const now = rt.wl3_atlas_frame();
+  for (let i = tileJobs.length - 1; i >= 0; i--) {
+    if (tileJobs[i].frame + STALE_FRAMES < now) {
+      rt.wl3_deliver(tileJobs[i].ticket, 0);
+      tileStats.dropped++;
+      tileJobs.splice(i, 1);
+    }
+  }
+  tileJobs.sort((a, b) => b.priority - a.priority || a.ticket - b.ticket);
+  for (const w of tileWorkers) {
+    while (w.busy < 2 && tileJobs.length) {
+      const j = tileJobs.pop();
+      w.busy++;
+      w.postMessage({ op: 'job', key: j.key, ticket: j.ticket, job: j.job }, [j.job.buffer]);
+    }
+  }
+}
 const copyIn = (bytes) => {
   const p = rt.wl3_alloc(bytes.length);
   new Uint8Array(rt.memory.buffer, p, bytes.length).set(bytes);
@@ -444,6 +529,7 @@ function draw(t) {
   }
   rt.wl3_display(W / H, refresh);
   const n = rt.wl3_present(t, W, H);
+  takeTileJobs();
   const sc = new Float32Array(rt.memory.buffer, rt.wl3_scene(), n).slice();
   lastScene = sc;
   const [bw, bh] = [sc[0], sc[1]];
@@ -684,6 +770,7 @@ function frame(now) {
 // For tests: whether the menu is open, the settings' text.
 window.__player = {
   menuOpen: () => menuOpen, settings: () => textOut(rt.wl3_settings_text()), setting, scene: () => [...lastScene],
+  tiles: () => ({ ...tileStats, workers: tileWorkers.length, waiting: tileJobs.length }),
 };
 setTimeout(() => message(''), 6000);
 requestAnimationFrame(frame);

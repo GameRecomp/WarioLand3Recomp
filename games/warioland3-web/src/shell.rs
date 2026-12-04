@@ -8,7 +8,7 @@ use crate::MACHINE;
 use rc_platform::atlas::Atlas;
 use rc_platform::menu::{Item, Menu, Outcome, Press};
 use rc_platform::settings::{PadLayout, Settings, Touch};
-use rc_platform::tiles::{Mode, Pack, Textures};
+use rc_platform::tiles::{Mode, Pack, Texture, Textures};
 use rc_platform::Picture;
 use rc_runtime::hw::objects::{view_steps, Objects};
 use rc_runtime::hw::tiles::TileFrame;
@@ -85,6 +85,8 @@ struct Out {
     scene: Vec<f32>,
     base: Vec<u8>,
     uploads: Vec<u8>,
+    /// The atlas's jobs and the textures to keep, as [`wl3_take_jobs`] lays them out.
+    jobs: Vec<u8>,
     corners: Vec<f32>,
     menu: Vec<u8>,
     text: Vec<u8>,
@@ -629,6 +631,109 @@ pub extern "C" fn wl3_moved() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn wl3_base() -> *const u8 {
     SHELL.with(|s| s.borrow().out.base.as_ptr())
+}
+
+/// The page smooths in web workers what a frame's own time does not: from now on the atlas hands
+/// out jobs ([`wl3_take_jobs`]) and takes back what is done ([`wl3_deliver`]).
+#[no_mangle]
+pub extern "C" fn wl3_background() {
+    SHELL.with(|s| s.borrow_mut().atlas.in_background());
+}
+
+/// The jobs and the textures to keep since the last call, at [`wl3_jobs`]; returns their length.
+/// First the jobs' count (u32), each its key in the cache (u64) and its bytes
+/// (`background::Job::to_bytes`); then the textures' count, each its key, its length (u32) and
+/// its RGBA. All little-endian.
+#[no_mangle]
+pub extern "C" fn wl3_take_jobs() -> usize {
+    SHELL.with(|s| {
+        let s = &mut *s.borrow_mut();
+        let (jobs, stores) = s.atlas.take_jobs();
+        let out = &mut s.out.jobs;
+        out.clear();
+        out.extend_from_slice(&(jobs.len() as u32).to_le_bytes());
+        for j in &jobs {
+            out.extend_from_slice(&j.cache_key().to_le_bytes());
+            j.to_bytes(out);
+        }
+        out.extend_from_slice(&(stores.len() as u32).to_le_bytes());
+        for (k, t) in &stores {
+            out.extend_from_slice(&k.to_le_bytes());
+            out.extend_from_slice(&((t.pixels.len() * 4) as u32).to_le_bytes());
+            for px in &t.pixels {
+                out.extend_from_slice(px);
+            }
+        }
+        out.len()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn wl3_jobs() -> *const u8 {
+    SHELL.with(|s| s.borrow().out.jobs.as_ptr())
+}
+
+/// The frames the atlas prepared (the jobs' clock: one older than `background::STALE_FRAMES`
+/// is dropped).
+#[no_mangle]
+pub extern "C" fn wl3_atlas_frame() -> f64 {
+    SHELL.with(|s| s.borrow().atlas.frame() as f64)
+}
+
+thread_local! {
+    /// What the page writes for [`wl3_deliver`] and [`wl3_smooth`], reused; and a smoothed
+    /// texture's RGBA.
+    static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static SMOOTHED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Room for `len` bytes the page writes, for the next [`wl3_deliver`] or [`wl3_smooth`].
+#[no_mangle]
+pub extern "C" fn wl3_scratch(len: usize) -> *mut u8 {
+    SCRATCH.with(|b| {
+        let mut b = b.borrow_mut();
+        b.resize(len, 0);
+        b.as_mut_ptr()
+    })
+}
+
+/// A job done ([`wl3_take_jobs`]): its texture's `len` bytes of RGBA in the scratch (0: dropped).
+#[no_mangle]
+pub extern "C" fn wl3_deliver(ticket: u32, len: usize) {
+    let t = SCRATCH.with(|b| {
+        let b = b.borrow();
+        let side = ((len / 4) as f64).sqrt() as usize;
+        (len > 0 && side * side * 4 == len && len <= b.len()).then(|| Texture {
+            size: side,
+            pixels: b[..len].as_chunks::<4>().0.to_vec(),
+        })
+    });
+    SHELL.with(|s| s.borrow_mut().atlas.deliver(ticket, t));
+}
+
+/// In a web worker (this module again, without a game): the job of `len` bytes in the scratch
+/// smoothed, its RGBA at [`wl3_smoothed`]; returns its length (0: not a job).
+#[no_mangle]
+pub extern "C" fn wl3_smooth(len: usize) -> usize {
+    let job = SCRATCH.with(|b| {
+        let b = b.borrow();
+        rc_platform::background::Job::from_bytes(&b[..len.min(b.len())]).map(|(j, _)| j)
+    });
+    let Some(job) = job else { return 0 };
+    let t = job.run();
+    SMOOTHED.with(|o| {
+        let mut o = o.borrow_mut();
+        o.clear();
+        for px in &t.pixels {
+            o.extend_from_slice(px);
+        }
+        o.len()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn wl3_smoothed() -> *const u8 {
+    SMOOTHED.with(|o| o.borrow().as_ptr())
 }
 
 #[no_mangle]
