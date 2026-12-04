@@ -35,7 +35,7 @@ pub struct Null {
 }
 
 /// `L[n]@N`: level L (night with `n`) at frame N.
-fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
+pub(crate) fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
     let (what, at) = v.split_once('@')?;
     if what == "golf" {
         let t = crate::Teleport {

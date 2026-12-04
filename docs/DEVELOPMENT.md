@@ -149,7 +149,7 @@ Studio debugger.
 | `--check` | identify the dump and stop |
 | `--any-rom` | run a cartridge the manifest does not pin (test ROMs) |
 | `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture (or the wider view) of frame N as PNG (keep them out of the repository) |
-| `RC_TELEPORT=L[n]@N` | headless: at frame N into level L (1–25, `n` at night), or `golf@N` to the mini-golf, as the developer menu does (needs a save with a game, `RC_USER_DIR`) |
+| `RC_TELEPORT=L[n]@N` | headless and in the window: at frame N into level L (1–25, `n` at night), or `golf@N` to the mini-golf, as the developer menu does (needs a save with a game, `RC_USER_DIR`) |
 | `RC_INPUT=N:buttons:frames,...`, `RC_INPUT=@file` | hold buttons (`udlrabst`) from frame N for some frames, headless and in the window |
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
 | `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |

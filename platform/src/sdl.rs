@@ -88,6 +88,8 @@ pub struct Window {
     frames: u64,
     /// `RC_INPUT`: scripted presses, as headless (tests of the window).
     script: Vec<(u64, u8, u64)>,
+    /// `RC_TELEPORT=L[n]@N` (or `golf@N`): as the developer menu, at frame N.
+    script_teleport: Option<(u64, crate::Teleport)>,
     /// The settings menu while it is open (F1, or Back and Start), and its texture.
     menu: Option<crate::menu::Menu>,
     menu_texture: *mut SDL_Texture,
@@ -304,6 +306,9 @@ impl Window {
                 }),
                 frames: 0,
                 script: crate::null::scripted_input(),
+                script_teleport: std::env::var("RC_TELEPORT")
+                    .ok()
+                    .and_then(|v| crate::null::parse_teleport(&v)),
                 menu: None,
                 menu_texture: std::ptr::null_mut(),
                 menu_at: std::env::var("RC_MENU").ok().and_then(|n| n.parse().ok()),
@@ -1591,7 +1596,11 @@ impl Host for Window {
             buttons,
             quit: self.quit,
             fast_forward,
-            teleport: self.teleport.take(),
+            teleport: self.teleport.take().or_else(|| {
+                self.script_teleport
+                    .filter(|(at, _)| *at == self.frames)
+                    .map(|(_, t)| t)
+            }),
         }
     }
 }
