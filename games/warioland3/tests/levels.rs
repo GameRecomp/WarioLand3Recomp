@@ -119,6 +119,10 @@ impl Surroundings for Checked {
         self.0.cell(bus, cx, cy)
     }
 
+    fn sides(&self) -> Option<(i32, i32)> {
+        self.0.sides()
+    }
+
     fn objects_for_view(&mut self, bus: &mut Bus, beyond: (usize, usize)) {
         self.0.objects_for_view(bus, beyond);
         self.1.borrow_mut().2 = self.0.made();
@@ -185,6 +189,11 @@ fn every_level_has_its_place_found() {
     let mut base = Save::new(base).unwrap();
     base.drop_game();
     let shots = std::env::var("RC_LEVEL_SHOTS").ok();
+    // The frame shot (RC_LEVEL_SHOT_AT; the level begins near 5300, Wario walks right from 6000).
+    let shot_at: u64 = std::env::var("RC_LEVEL_SHOT_AT")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(8000);
     let mut weak = Vec::new();
     let mut wrong_objects = Vec::new();
     let only: Option<usize> = std::env::var("RC_LEVEL").ok().and_then(|n| n.parse().ok());
@@ -214,7 +223,7 @@ fn every_level_has_its_place_found() {
                 counts: counts.clone(),
                 shot: shots
                     .as_ref()
-                    .map(|d| (8000, format!("{d}/level{level:02}.png"))),
+                    .map(|d| (shot_at, format!("{d}/level{level:02}.png"))),
             },
             9000,
             sprites.clone(),

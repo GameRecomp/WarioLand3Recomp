@@ -33,6 +33,9 @@ pub struct Window {
     /// `interpolate`).
     refresh: f32,
     last_origin: Option<(i32, i32)>,
+    /// The view's top left in the world last frame (moves as the camera does unless the view
+    /// keeps inside a room's sides).
+    last_view_origin: Option<(i32, i32)>,
     /// The objects of the frame before (OAM), to move each between frames, and a picture to
     /// compose the moved objects into.
     last_oam: Option<[u8; 160]>,
@@ -261,6 +264,7 @@ impl Window {
                 wide_size: (0, 0),
                 refresh,
                 last_origin: None,
+                last_view_origin: None,
                 last_oam: None,
                 moved: Vec::new(),
                 moved_texture: std::ptr::null_mut(),
@@ -1359,6 +1363,10 @@ impl Host for Window {
         self.options.settings.sprite_limit
     }
 
+    fn view_margin(&self) -> usize {
+        self.margin()
+    }
+
     fn wants_objects(&self) -> bool {
         // The plain picture only: drawn from tiles or blended, the window shows other pixels.
         let set = &self.options.settings;
@@ -1443,6 +1451,14 @@ impl Host for Window {
             None
         };
         self.last_origin = origin;
+        // The view's own step (the camera's, but where the view keeps inside a room's sides).
+        let view_origin = wide.and_then(|w| w.view_origin());
+        let view_step = if self.interpolating() && !fast_forward {
+            rc_hw::wide::camera_step(self.last_view_origin, view_origin, self.margin() as i32)
+        } else {
+            None
+        };
+        self.last_view_origin = view_origin;
         // Each object's step on the screen, the same way (the camera's part moves with the view).
         let objects = wide.and_then(|w| w.objects.as_ref());
         let obj_steps = match (
@@ -1461,7 +1477,7 @@ impl Host for Window {
             self.upload_wide(w);
         }
         self.frames += 1;
-        let step = match (step, obj_steps) {
+        let step = match (view_step, obj_steps) {
             (None, Some(_)) => Some((0, 0)),
             (s, _) => s,
         };

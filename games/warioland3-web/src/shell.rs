@@ -64,6 +64,9 @@ struct Shell {
     /// Smoothing: the camera's and each object's step from the frame before.
     last_origin: Option<(i32, i32)>,
     step: Option<(i32, i32)>,
+    /// The view's own step (the camera's, but where the view keeps inside a room's sides).
+    last_view_origin: Option<(i32, i32)>,
+    view_step: Option<(i32, i32)>,
     last_oam: Option<[u8; 160]>,
     obj_steps: Option<[(i32, i32); 40]>,
     textures: Option<Textures>,
@@ -194,6 +197,13 @@ pub fn frame(p: &Picture, t: Option<&TileFrame>, w: Option<&Wide>) {
             None
         };
         s.last_origin = origin;
+        let view_origin = w.and_then(|w| w.view_origin());
+        s.view_step = if smooth {
+            camera_step(s.last_view_origin, view_origin, s.margin() as i32)
+        } else {
+            None
+        };
+        s.last_view_origin = view_origin;
         let objects = w.and_then(|w| w.objects.as_ref());
         s.obj_steps = match (smooth, objects, &s.last_oam) {
             (true, Some(o), Some(last)) => {
@@ -224,6 +234,10 @@ pub fn view() -> Option<(usize, usize)> {
         let m = 2 * s.margin();
         Some((vw + m, vh + m))
     })
+}
+
+pub fn view_margin() -> usize {
+    SHELL.with(|s| s.borrow().margin())
 }
 
 pub fn sprite_limit() -> bool {
@@ -484,7 +498,7 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
                 let m = s.margin();
                 let (sw, sh) = (w.width - 2 * m, w.height - 2 * m);
                 let all = fit(ow, oh, sw as f32, sh as f32, whole);
-                let (ox, oy) = s.step.map_or((0.0, 0.0), |d| step_offset(d, t));
+                let (ox, oy) = s.view_step.map_or((0.0, 0.0), |d| step_offset(d, t));
                 let src_r = [m as f32 + ox, m as f32 + oy, sw as f32, sh as f32];
                 let k = all[2] / sw as f32;
                 inner = [

@@ -364,6 +364,10 @@ impl Surroundings for Levels {
         self.shown.iter().map(|&(s, _)| s).collect()
     }
 
+    fn sides(&self) -> Option<(i32, i32)> {
+        self.room.map(|(left, _, right, _)| (left, right))
+    }
+
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
         if let Some((x0, y0, x1, y1)) = self.room {
             // A cell partly inside is drawn whole (bounds need not be cell-aligned).

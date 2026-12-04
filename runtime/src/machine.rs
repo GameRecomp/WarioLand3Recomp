@@ -48,6 +48,42 @@ pub trait Surroundings {
     /// game's objects made as far as the view reaches: `beyond` the screen in pixels each side
     /// (left and right, above and below). A change to the game's state.
     fn objects_for_view(&mut self, _bus: &mut Bus, _beyond: (usize, usize)) {}
+    /// The world's left and right edges (world pixels, the right exclusive) the view may show
+    /// where the screen is now, asked after `origin`: a view wider than the screen keeps inside
+    /// them where they are farther apart than it is wide (no bars at a level's side), the screen
+    /// then off its middle. None: the screen in the middle always.
+    fn sides(&self) -> Option<(i32, i32)> {
+        None
+    }
+}
+
+/// Where the screen lies across a view `width` pixels wide (`margin` of them each side kept
+/// for moving the view between frames, never shown at rest): its left edge's x. In the middle,
+/// unless the world's `sides` (with the screen's left at world x `screen_x`) leave room for the
+/// whole shown part: then the shown part is kept inside them, as near the middle as they allow.
+pub fn screen_place(
+    width: usize,
+    margin: usize,
+    screen_x: i32,
+    sides: Option<(i32, i32)>,
+) -> usize {
+    let middle = (width - rc_hw::SCREEN_W) / 2;
+    let shown = width.saturating_sub(2 * margin);
+    let Some((left, right)) = sides else {
+        return middle;
+    };
+    if shown <= rc_hw::SCREEN_W || right - left < shown as i32 {
+        return middle;
+    }
+    let half = (shown - rc_hw::SCREEN_W) as i32 / 2;
+    let shown_left = (screen_x - half).clamp(left, right - shown as i32);
+    let at = margin as i32 + screen_x - shown_left;
+    // The screen wholly in the shown part, else the middle (a camera outside its room).
+    if (margin as i32..=(margin + shown - rc_hw::SCREEN_W) as i32).contains(&at) {
+        at as usize
+    } else {
+        middle
+    }
 }
 
 /// No saving (tests, benchmarks).
@@ -328,6 +364,14 @@ impl Ctx {
             w.saturating_sub(rc_hw::SCREEN_W) / 2,
             h.saturating_sub(rc_hw::SCREEN_H) / 2,
         );
+        // The screen kept off the middle (at a level's side): the larger side (the other one
+        // lies beyond the room, where nothing is made).
+        let beyond = match &self.wide {
+            Some(v) if (v.width, v.height) == (w, h) => {
+                (v.inner_x.max(w - rc_hw::SCREEN_W - v.inner_x), beyond.1)
+            }
+            _ => beyond,
+        };
         if beyond == (0, 0) {
             return;
         }
@@ -389,6 +433,17 @@ impl Ctx {
         };
         // OAM's places are the hardware's only where the game keeps no map (see `Wide`).
         view.objects_beside = screen.is_some();
+        // Within a level, a view wider than the screen keeps inside the room's sides.
+        let sides = match (origin, &screen) {
+            (Some(_), None) => surroundings.and_then(|s| s.sides()),
+            _ => None,
+        };
+        view.inner_x = screen_place(
+            view.width,
+            self.host.view_margin(),
+            origin.map_or(0, |o| o.0),
+            sides,
+        );
         let border = if blank { picture[0] } else { 0 };
         bus.ppu
             .draw_wide(bus.vram_banks(), view, origin, &cell, &sprites, border);
@@ -641,5 +696,58 @@ mod tests {
         assert_eq!(f.texture_at(-1, 3), Some((7, 0)));
         assert_eq!(f.texture_at(-2, 4), Some((7, 0x60)));
         assert_eq!(fill(Vec::new()).texture_at(-1, 3), None, "no texture: bars");
+    }
+
+    #[test]
+    fn the_screen_keeps_the_view_inside_a_rooms_sides() {
+        // A 16:9 view (256 wide, 48 each side), no margin; a room from x 0 to 1000.
+        let room = Some((0, 1000));
+        assert_eq!(screen_place(256, 0, 500, None), 48, "no sides: the middle");
+        assert_eq!(
+            screen_place(256, 0, 500, room),
+            48,
+            "far from the sides: the middle"
+        );
+        assert_eq!(
+            screen_place(256, 0, 48, room),
+            48,
+            "just at the side: the middle"
+        );
+        assert_eq!(
+            screen_place(256, 0, 20, room),
+            20,
+            "near the left: the view starts there"
+        );
+        assert_eq!(screen_place(256, 0, 0, room), 0, "at the left");
+        assert_eq!(screen_place(256, 0, 840, room), 96, "at the right");
+        assert_eq!(screen_place(256, 0, 820, room), 76, "near the right");
+        assert_eq!(
+            screen_place(256, 0, 50, Some((0, 200))),
+            48,
+            "a narrow room: the middle"
+        );
+        assert_eq!(
+            screen_place(160, 0, 0, room),
+            0,
+            "the original's width: as it is"
+        );
+        // With a margin (16 each side), kept off the shown part's edge by it.
+        assert_eq!(
+            screen_place(288, 16, 0, room),
+            16,
+            "at the left, the margin beside"
+        );
+        assert_eq!(screen_place(288, 16, 500, room), 64, "the middle");
+        assert_eq!(
+            screen_place(192, 16, 0, room),
+            16,
+            "the original's width with a margin"
+        );
+        // A camera outside its room: the middle.
+        assert_eq!(screen_place(256, 0, -10, room), 48);
+        // Wherever the view is not kept in, the middle as before.
+        for x in [100, 300, 700] {
+            assert_eq!(screen_place(256, 0, x, room), (256 - 160) / 2);
+        }
     }
 }

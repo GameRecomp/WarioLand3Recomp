@@ -91,6 +91,10 @@ impl Host for WebHost {
         shell::sprite_limit()
     }
 
+    fn view_margin(&self) -> usize {
+        shell::view_margin()
+    }
+
     fn audio(&mut self, samples: &[i16]) {
         IO.with(|io| io.borrow_mut().audio.extend_from_slice(samples));
     }

@@ -234,6 +234,13 @@ impl Wide {
         (width & !1, height & !1)
     }
 
+    /// The world pixel at the view's top left (the screen's less its place in the view): what
+    /// moves the view between frames, the screen's own motion where it lies off the middle.
+    pub fn view_origin(&self) -> Option<(i32, i32)> {
+        self.origin
+            .map(|(x, y)| (x - self.inner_x as i32, y - self.inner_y as i32))
+    }
+
     fn inside(&self, x: usize, y: usize) -> bool {
         (self.inner_x..self.inner_x + SCREEN_W).contains(&x)
             && (self.inner_y..self.inner_y + SCREEN_H).contains(&y)

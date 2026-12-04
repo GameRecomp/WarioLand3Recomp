@@ -97,6 +97,12 @@ pub trait Host {
         None
     }
 
+    /// The part of [`Host::view`]'s width and height each side kept for moving the view between
+    /// frames (not shown at rest).
+    fn view_margin(&self) -> usize {
+        0
+    }
+
     /// Whether the wider view should carry the frame's objects and the background under them
     /// (the window moves each object between frames).
     fn wants_objects(&self) -> bool {
