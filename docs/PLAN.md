@@ -81,7 +81,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows and Linux. Everything not original behind a setting. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
-| M6d | Music by instruments | ⬜ | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; off by default. |
+| M6d | Music by instruments | 🔶 | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; off by default. |
 | M6e | More languages | ⬜ | Fan translations the player owns (IPS, BPS) applied to the cartridge at start, their text drawn with the outline font (TrueType) as the game's own; data-only patches keep the lifted code, patches changing code run interpreted; nothing of a patch in the project. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
@@ -523,7 +523,7 @@ of a wider one; the game's state is never changed for the view, except by the op
       before (99 % of the pixels shown alike over `tools/first-level-input`: 19 000 frames, 5 450 in the
       level, 1 257 steps; the rest is what moved)
 
-### M6d – Music played again by instruments (planned)
+### M6d – Music played again by instruments (in progress)
 
 The game's music, its notes read as the game plays them, played by a SoundFont's instruments instead of the
 Color Game Boy's four channels: a setting (`music = original | instruments`, off: the original), the APU stays
@@ -568,19 +568,40 @@ the reference and plays whatever is not understood. Sound effects and Wario's vo
 **Steps**
 
 - [ ] Research: the sound engine's state in WRAM (the song playing, each channel's note, instrument, volume and
-      whether an effect holds it), by the same search as Wario's place (docs/RESEARCH.md)
-- [ ] The APU's event tap and per-channel mute (unit tests: a trigger, a frequency change, a muted channel's
-      silence; the samples unchanged with the tap on)
-- [ ] The generic decoder: events to notes, bends, chords, drums (unit tests from made-up register writes:
-      a scale, a vibrato, an arpeggio, a slide, an envelope fading to silence)
-- [ ] Headless output to check by ear and eye: `RC_MUSIC_MIDI=file.mid` (the notes as MIDI) and
-      `RC_MUSIC_WAV=file.wav` (both renderings side by side); never committed or shared (the game's music)
-- [ ] `rustysynth` in `rc-platform` behind the setting, the SoundFont from the user directory, the window's and
-      the page's audio paths; the cost measured (a phone, the browser's one thread)
-- [ ] The game's knowledge plugged in: per-song maps, effects left to the chip
-- [ ] The default map tuned by ear over the 25 levels, the map file documented (README, docs/DEVELOPMENT.md)
-- [ ] Tests over a recorded session: every music note the engine plays is decoded (no channel left silent
-      that the original sounds in), the original's samples unchanged with the setting off
+      whether an effect holds it), by the same search as Wario's place (docs/RESEARCH.md, item 9: begun
+      2026-12-05; the channels' blocks found in WRAM bank 3, the effect's flag not yet: **(open)**)
+- [x] The APU's event tap and per-channel mute (`Apu::set_tap`, `set_mute`; unit tests: writes at their dot,
+      the samples unchanged with the tap on, a muted channel's silence, notes muting their channel)
+- [x] The generic decoder (`rc_hw::music`): events to notes, bends, chords, drums; besides the plan, a silent
+      trigger only ends a note and a trigger with only a new envelope restarts its loudness (the game makes its
+      own envelopes so: each note is a silent trigger, the frequency, a trigger, and echoes at lower volume).
+      Unit tests from made-up register writes: a scale, a vibrato, an arpeggio (a chord, or bends), a slide past
+      the bend's range, an envelope fading to silence, a length, the DAC and the power, the two halves of a
+      frequency, what stays the chip's (the sweep at work, a held channel, a wave rewritten while it plays)
+- [x] Headless output to check by ear and eye: `RC_MUSIC_MIDI=file.mid` (the notes as MIDI), `RC_WAV=file.wav`
+      (the sound as heard; the original and the instruments from two runs, `RC_MUSIC=original|instruments`),
+      `RC_MUSIC_LOG=1|raw`; never committed or shared (the game's music; the audit refuses `.wav`, `.mid`,
+      `.sf2`)
+- [x] `rustysynth` in `rc-platform` behind the setting (`music`, menu MUSIC), the SoundFont from the user
+      directory or the pack (`music/*.sf2`), the window's and the page's audio paths (the page: "Add SoundFont",
+      kept in its storage; `tools/test-web.mjs` with `RC_WEB_SOUNDFONT` adds one and chooses MUSIC in Firefox
+      without errors, 2026-12-05). Cost measured headless: 0.14 s more for 25 s of the title's music (some 0.5 % of a
+      core); **(open)**: a phone, the browser's one thread
+- [ ] The game's knowledge plugged in: per-song maps, effects left to the chip (the hook is there:
+      `Surroundings::music_held`, each frame the channels an effect holds; nothing fills it yet)
+- [ ] The default map tuned by ear over the 25 levels (**(open)**, the maintainer's ears)
+- [x] The map file documented (README, docs/DEVELOPMENT.md, the file itself)
+- [x] Tests over a recorded session (`games/warioland3/tests/music.rs`, ignored, the player's dump): the
+      samples the same with the tap on; no channel the instruments took over sounding on the chip without a note
+      read (3 000 frames of the title and demo, 19 000 of `tools/first-level-input`: none)
+
+**What works (2026-12-05).** The title's and the first level's music are read as notes on the two squares and
+the wave channel (the noise is left to the chip: the game's effects share it, and the jump's sound uses the
+first square's sweep, which keeps it the chip's); levels of the converted channels match the original's
+(measured over the title, `LEVEL` in `platform/src/music.rs`). **(open)**: effects on the squares that do not use
+the sweep (the jump's second part slides on the second square and is played by an instrument), until the sound
+engine's flag is found; the SoundFont's choice and the map's programs by ear; chords sounded as one patch's keys
+(an instrument meant for one voice may thin out); the browser's cost with a large SoundFont.
 
 **Risks.** Effects and music share channels (without the engine's state an effect could play as a note);
 vibrato, slides and the wave channel's own timbres may sound flat as General MIDI programs; samples on the
@@ -828,6 +849,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | Date | Decision |
 |------|----------|
 | 2026-12-02 | The project follows TechnoMageRecomp: MIT license, the workspace and crate layout, the manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the conventions (`CLAUDE.md`, `CONTRIBUTING.md`). Platforms as `platforms.json` there: Windows, Windows ARM64, Linux, Linux ARM64, macOS, Android, iOS, the browser. |
+| 2026-12-05 | **Music by instruments: notes read as the APU is written, the mute per note** (M6d): the decoder runs inside the APU on each register write while `music = instruments` (nothing when off), so a channel is muted on the chip from the very write that starts a note the instruments play, and unmuted from the one that starts a note they cannot (the sweep at work, a key out of range, a wave rewritten while it plays, a channel an effect holds); notes reach the host each frame placed on their samples by their dots. `rustysynth` (pure Rust, MIT; its crate carries no licence file, so its text is in `LICENSES/` for `recomp licenses`) plays them; the SoundFont is the player's (`music/*.sf2`), none ships. The noise channel stays the chip's by default (the game's effects share it). |
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
 | 2026-12-02 | **"Rust only" means our sources**: no C, C++, assembly or Java in the repository, and no C compiled for our code. SDL3 is the one C dependency, built by its crate; on Android its `SDLActivity` Java classes are compiled by CI from SDL's source into the template (SDL has no NativeActivity backend). |
 | 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain exports for `web/player.js`. |

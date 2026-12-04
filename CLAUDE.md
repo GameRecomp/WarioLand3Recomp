@@ -15,7 +15,9 @@ lifted to Rust, native code (Cranelift, the converter's) and WebAssembly (the br
 interpreter's frames over the recorded session, and difftests hold every instruction form to it. The SDL3
 shell has sound, gamepads, touch, saves, and the tiles as textures (packs, OmniScale smoothing at the screen's resolution, outline
 font), widescreen and zoom-out around the unchanged picture (levels drawn from their map), and an
-interpolation of the camera's and the objects' motion in fractions of a pixel (at 60 Hz half a frame late; untested on a faster display). `recomp convert` and the converter
+interpolation of the camera's and the objects' motion in fractions of a pixel (at 60 Hz half a frame late; untested on a faster display), and
+the music played again by a SoundFont's instruments (M6d: `music = instruments`, notes read from the APU's register writes,
+`rustysynth`, the player's SoundFont; telling effects from music by the sound engine's state is open). `recomp convert` and the converter
 page (`web/`, `rc-web`) make packages for every system of `platforms.json` (macOS and iOS switched off); the page plays in the browser with the window's settings, menu, view and tiles (tested in Firefox
 with `tools/test-web.mjs`). Everything not original is a setting, improved by default (README, "The original, or improved"). A settings menu (F1), saves as JSON (`WarioLand3.json`; a raw `.sav` still read), a save editor (`wl3save`, docs/SAVES.md) and a CMake/VS Code
 front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9). The

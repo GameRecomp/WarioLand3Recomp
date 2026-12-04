@@ -62,6 +62,7 @@ menu, F1); switched off, the picture is the original's 160 × 144 again:
 | `frame_blend` | each picture blended with the one before | off |
 | `sprite_limit = false` (menu: SPRITE LIMIT) | every sprite on a line drawn: the Color Game Boy shows ten a line, so where more share one (Wario beside enemies) some vanish for a frame. The game runs the same | off (every sprite drawn; `true`: the limit, as the original) |
 | `language = english / japanese` (menu: LANGUAGE) | the game's language, whatever the title screen chose; set at once, and kept in the save when the game writes it | game (as the save has it) |
+| `music = instruments` (menu: MUSIC) | the game's music played by a SoundFont's instruments (yours: a `.sf2` in `music/` beside the settings, docs/DEVELOPMENT.md), read note by note from the sound chip; effects, the noise channel and what cannot be placed stay the chip's. Without a SoundFont nothing changes | original (the chip) |
 | `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | smooth |
 | `font` (menu: ROUND FONT) | the game's text drawn from the outline font that comes with the program (M PLUS Rounded 1c) instead of its pixel font; turns tiles on | on |
 | `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture (at a level's side the view stops there, no bars, the picture off the middle); with it, enemies and items made as far beyond the screen as the view reaches and a little more (up to 103 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | window, 100 |
@@ -74,7 +75,8 @@ menu, F1); switched off, the picture is the original's 160 × 144 again:
 
 The browser player has the same settings and the same menu (F1, or its Settings button), all but the window's
 size and vsync, kept by the browser: widescreen and zoom, enemies made for the wider view, smoothed scrolling,
-tiles as textures, smoothed or from a pack (its "Add pack" button keeps a pack's folder in the browser). Its "Save
+tiles as textures, smoothed or from a pack (its "Add pack" button keeps a pack's folder in the browser), the
+music by instruments ("Add SoundFont" keeps one in the browser). Its "Save
 file" button exports the save as `WarioLand3.json` and imports one, or an emulator's `.sav`; the buttons hide while
 the mouse rests, and "Sound" turns the sound off and on. What the runtime does to run faster (lifted code,
 skipped waiting loops) gives the original's pictures frame for frame and needs no setting.
@@ -100,5 +102,7 @@ How it works and how to build it: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 2015-2026 Lior Halphon, under the Expat (MIT) licence, whose notice is in `platform/src/omniscale.rs` and
 `LICENSES/OmniScale.txt`. The outline font is M PLUS Rounded 1c Bold (Copyright 2016 The Rounded M+
 Project Authors, SIL Open Font License 1.1, `LICENSES/MPLUSRounded1c.txt`), cut down to the characters of
-the game's text. Every package carries `LICENSES.txt` (and the page links it): these licences and
+the game's text. `music = instruments` plays with [RustySynth](https://github.com/sinshu/rustysynth)
+(Copyright (C) 2021–2022 Nobuaki Tanaka, MIT, `LICENSES/rustysynth.txt`); no SoundFont comes with it. Every
+package carries `LICENSES.txt` (and the page links it): these licences and
 those of the crates and libraries the program is made of, SDL3 among them (`recomp licenses`).

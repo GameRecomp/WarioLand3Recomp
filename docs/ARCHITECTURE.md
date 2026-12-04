@@ -107,7 +107,8 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
 | Module | Job |
 |--------|-----|
 | `ppu` | Driven lazily from one mode change to the next: modes 2/3/0/1 (mode 3 from dot 84, its length by scroll and objects), STAT and LYC interrupts (the LY=LYC bit kept while the screen is off, VBlank's mode-2 STAT interrupt four dots early, no OAM search on the first line after switching on); BG, window and up to ten objects a line with CGB attributes (bank, palette, flips, priority) and OPRI; eight BG and eight object palettes as RGB555 with a cache of final colours. A line is drawn as mode 3 ends; a register written inside mode 3 first draws the pixels before the write. |
-| `apu` | Square 1 (sweep), square 2, wave, noise; envelopes, lengths, the frame sequencer clocked from DIV; PCM12/PCM34, NR52. Samples at 48 kHz, each the average of the output over its period, then a high-pass filter. |
+| `apu` | Square 1 (sweep), square 2, wave, noise; envelopes, lengths, the frame sequencer clocked from DIV; PCM12/PCM34, NR52. Samples at 48 kHz, each the average of the output over its period, then a high-pass filter. On request a tap of its register writes with their dots, a mask that leaves channels out of the mix, and a `music` decoder fed every write as it happens. |
+| `music` | Notes from the register writes (M6d): per channel a trigger's note at its frequency's key, bends, chords from arpeggios, the envelope's loudness, the ends (envelope, length, DAC, power, the next trigger), the timbre (duty, the wave's harmonics, the noise's clock), panning and master volume; what it cannot place stays the chip's, so the mute mask follows each note. |
 | `timer` | DIV and TIMA from one 16-bit counter in closed form between catch-ups: the falling-edge increments (also those a TAC or DIV write causes) and the overflow's reload a cycle later, which wins over a TIMA write in that cycle. |
 | `color` | RGB555 to `0x00RRGGBB`: raw or with the CGB LCD's colour correction (a 32768-entry table). |
 | `tiles` | The tile layer: for every pixel the BG or window tile and texel, and the object's over it; tiles identified by their 16 bytes and four colours. Recorded only when switched on. |
@@ -123,7 +124,13 @@ VBK and the undocumented `FF72..FF77`. The CPU's OAM accesses are refused in mod
 A small API between the runtime and the host; nothing above it names SDL.
 
 - `Host::frame(picture, tiles, wide) -> Input`, `Host::audio(samples)`, `Host::view()` (the size of a wider
-  view, when wanted); `Options` (title, settings, the pack and dump folders); `user_dir()`.
+  view, when wanted), `Host::music_channels()` and `Host::music(events)` (the channels instruments play, the
+  notes for the next samples, each at its sample); `Options` (title, settings, the pack and dump folders, the
+  game's instrument map); `user_dir()`.
+- **`music`** (M6d, `music = instruments`): the notes to MIDI messages by an instrument map (the game's
+  `assets/music/<game>.toml`, or `music/instruments.toml`), played by `rustysynth` from the player's SoundFont
+  (`music/*.sf2` in the user directory or a pack) at the notes' samples and mixed into the chip's (soft-clipped);
+  `RC_MUSIC_MIDI` writes them as a MIDI file, `RC_WAV` the sound.
 - **`sdl`** (every native system): one window; the picture as a 160×144 XRGB8888 streaming texture scaled by
   SDL's renderer with nearest sampling, letterboxed or in whole multiples; keyboard, gamepads (SDL's mapping
   database, hot plug), touch (an on-screen pad, `touch`); the sound as an audio stream whose playback rate

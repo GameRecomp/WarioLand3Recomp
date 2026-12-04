@@ -195,6 +195,25 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    found as Wario's place was, by searching WRAM for values that follow the APU's register writes (a note's
    frequency, a trigger) over a session; and which songs use the wave channel for samples (Wario's voice).
 
+   Found 2026-12-05 (the register writes from the APU's tap, `RC_MUSIC_LOG=raw`, against WRAM each frame over
+   `tools/first-level-input`'s session; never committed):
+   - **How it writes a note.** Each note is three steps within a millisecond: a silent trigger (NRx2 `0x08`:
+     volume 0, rising, no pace; then NRx4 `0x80`), the duty, NR51 and the frequency without a trigger, then the
+     envelope and a trigger with the frequency's high bits. Some notes are struck again a few frames later with
+     only the envelope new (a lower volume, no frequency written): the engine's own decay. The decoder treats
+     the first as an end and the second as the same note growing louder (docs/PLAN.md M6d).
+   - **Its channels' blocks** lie in WRAM bank 3 (the game leaves SVBK at 7 at the frame's end, so they are not
+     at 0xD000.. then): 0x18 bytes each from 3:D220 (channel 1), 3:D238, 3:D250, 3:D268 (the noise). The first
+     byte changes with nine in ten of a channel's triggers and never otherwise; it reads 0x00 or 0xA0. Bytes 4–5
+     hold a pointer into bank 3 (0xD0xx–0xD1xx), byte 7 counts down a frame at a time (a note's length?).
+   - **No frequency in WRAM.** No word of any of the eight banks equals a channel's 11-bit frequency (either
+     byte order) in most frames: the engine keeps notes, and makes frequencies only as it writes them.
+   - **The jump's sound** writes NR10 `0x15` (the first square's sweep, so the decoder leaves it to the chip)
+     and slides the second square down by a few steps a frame; when it starts, the blocks of channels 1, 2 and
+     4 change together, channel 1's to other contents (its pointer 3:D040), and 0xCA77 (perhaps Wario's own state) and 3:D040–D041
+     change from 0. **(open)**: which byte says that an effect holds a channel (the hook `Surroundings::music_held`
+     waits for it), where the song's number and tempo are, and what the 0xA0 means.
+
 ## The game on the interpreter
 
 - 2026-12-02: boots, shows the copyright screen and runs its intro (Wario in the forest) interpreted, with

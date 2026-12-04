@@ -168,6 +168,10 @@ Studio debugger.
 | `RC_MODE=interp|lifted` | the interpreter or the lifted code (default: lifted when built in) |
 | `RC_TRACE=misses` | the ROM addresses the dispatcher interpreted (headless summary always counts them) |
 | `RC_NO_GENERATED=1` (build) | build without `generated/`, as CI does |
+| `RC_MUSIC=instruments\|original`, `RC_SOUNDFONT=file.sf2` | headless: the setting `music` for this run, the SoundFont (else as the window finds it) |
+| `RC_WAV=file.wav` | headless: the sound as heard, written at the end (the instruments in it when they play) |
+| `RC_MUSIC_MIDI=file.mid` | headless: the notes read from the sound unit as a MIDI file, as the instruments get them (no SoundFont needed; without one the channels read are muted in `RC_WAV`) |
+| `RC_MUSIC_LOG=1`, `=raw` | headless: each note read on stderr (the wave channel's id in hex, for the map), with `raw` the sound unit's register writes too |
 
 Planned: `RC_TRACE=io,fps`, `--bench N`.
 
@@ -226,6 +230,40 @@ browser's stretching then doubled rows (lines across smoothed tiles). `games/war
 the settings, the menu, the wider view (Wario Land 3's surroundings, the window's `wide.rs`), the smoothing between
 frames and the tiles (the shared atlas, `rc_platform::atlas`) and lays out each picture; `web/player.js` draws it
 with WebGL 2.
+
+## Music by instruments (M6d)
+
+`music = instruments` (menu: MUSIC) plays the game's music by a SoundFont's instruments: the APU's register
+writes are read as notes (`rc_hw::music`: a trigger a note at its frequency's key, bends, chords from
+arpeggios, the envelope's loudness), the instrument map turns them into MIDI messages and `rustysynth` (pure
+Rust) plays them into the chip's samples, the channels it plays muted on the chip. Effects that cannot be placed
+(the first channel's sweep at work, a wave rewritten while it plays) and the noise channel stay the chip's.
+
+- **The SoundFont is yours**: the first `.sf2` file (SoundFont 2) in `music/` of the user directory (beside
+  `WarioLand3Recomp.cfg`, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/music/GeneralUser.sf2`), or in
+  `packs/NAME/music/` of the pack chosen. None comes with the program or the repository (the audit refuses
+  `.sf2`, `.mid` and `.wav` files). A General MIDI SoundFont is what the map expects. Without one the setting
+  does nothing: the original plays and the menu says NO SOUNDFONT. It is read when the setting first asks for it
+  (at the start, or when chosen in the menu); one added while the program runs needs a new start.
+- **The map**: `assets/music/warioland3.toml` (built in; ours, ids and program numbers only, explained in the
+  file): the channels played (1–3; the noise as drums when 4 is added), a General MIDI program per square duty,
+  the wave channel a bass below a key and else by its shape (soft, hollow, bright) or by its id, drum keys for
+  the noise's kinds, chords, a gain. `music/instruments.toml` (user directory or pack) takes its place, to tune
+  by ear; `RC_MUSIC_LOG=1` prints the notes with the wave ids.
+- **The browser**: "Add SoundFont" keeps one `.sf2` in the browser's storage (`music/`) and gives it to the
+  runtime at each start (`wl3_soundfont`); MUSIC in its menu as in the window. A large SoundFont costs as much
+  memory in the page.
+- **Checking by ear and eye** (never commit or share the files: the game's music):
+  `RC_MUSIC=instruments RC_SOUNDFONT=font.sf2 RC_WAV=/tmp/instruments.wav target/release/warioland3 --headless
+  --frames 1500` and the same without `RC_MUSIC` for the original; `RC_MUSIC_MIDI=/tmp/title.mid` for the notes
+  alone. The synthesizer costs about a third more of the headless run's time (some 0.1 s for 25 s of music).
+- **Tests**: `cargo test -p rc-hw` (the decoder on made-up register writes: a scale, a vibrato, an arpeggio, a
+  slide, an envelope, lengths, the DAC and the power, what stays the chip's); `RC_TEST_SOUNDFONT=font.sf2 cargo
+  test -p rc-platform music` (the SoundFont plays the key asked for and bends it; nothing without the variable);
+  over the player's dump `cargo test --release -p warioland3 --no-default-features --test music -- --ignored
+  --nocapture` (the samples the same with the register tap on; no channel muted for the instruments while the chip
+  sounds in it without a note read; `RC_INPUT=@file RC_MUSIC_FRAMES=19000` for `tools/first-level-input`'s
+  session); `RC_WEB_SOUNDFONT=font.sf2 node tools/test-web.mjs ...` adds one in the browser and chooses MUSIC.
 
 ## Tiles as textures and packs
 
