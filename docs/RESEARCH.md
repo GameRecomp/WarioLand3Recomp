@@ -67,6 +67,22 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      of 8 pixels, 12 high, kana and kanji alike (89 shapes of 86 characters), some curves softened
      with a few pixels of colour 2. Read with `lines.txt`'s cells: each matched against a CJK font's
      renderings and the name's meaning.
+   - **Rooms and doors** (2026-12-04): a level's map is cut into 256-pixel sectors; the room shown
+     (WRAM 0xC0A0) is Wario's sector, row × 10 + column (0 at the level's start), worked out from his
+     place (0xCA61–0xCA64) when a door is gone through. The stage (0xCA06: the level from 0 times 8 and
+     a part, bit 2 night) picks a table of 30 rooms (bank 0x30's pointers at 0x4319, the rooms in bank
+     0x30 below stage 100, else 0x31), 8 bytes a room: an id, the camera's bands (top and bottom, left
+     and right, a nibble each), their flags (0xC0BA), the object set (0xC0C8: bank 0x19's table at
+     0x5009, 4 bytes a set: the common kinds, and a list of the room's own kinds at its second word plus
+     9), the area's graphics and palette. The level's steps (bank 2's table at 0x4004): 1 the start, 2
+     fading in, 3 playing, 4 fading out for a door, 6 the room loaded (Wario put at its door), 7
+     fading in, back to 3; the start takes the room from 0xCA5D instead of 0 when 0xCEEF & 0x3C (a
+     game continued). Sent to step 4 with Wario's place in another sector while the level fades in
+     at its start, the game goes there as through a door; from step 3 the room stays empty.
+     **Bosses**: rooms whose own kinds are large objects (their first byte 0x40–0x5F, several kinds
+     for one boss); entered so, four fights start: W2 room 26, W4 room 27, S1 room 4, E1 room 23.
+     **(open)**: the other bosses; rooms with large kinds in N1 (6), N4 (16), N6 (13), W1 (15), W3 (9,
+     19) and E1 (14, 21) showed no fight entered this way.
    - **The game's modes** (2026-12-04): WRAM 0xC09B picks the running mode (bank 1's table at 0x4004,
      most entries a far call into their bank), 0xC09C its step. Seen: 0 the title, 0x0E the start's
      menus, 1 the map and the story, 2 a level, 4 a talk; set by hand from a level: 3 a level's end

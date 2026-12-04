@@ -80,6 +80,38 @@ pub struct Teleport {
 /// [`Teleport::level`] for the mini-golf's choice of courses rather than a level.
 pub const TELEPORT_GOLF: u8 = 26;
 
+/// [`Teleport::level`] of the first boss ([`BOSSES`]), the others after it.
+pub const TELEPORT_BOSS: u8 = 27;
+
+/// The bosses the developer menu goes to: the level (1–25) and the room of its fight (the
+/// level's 256-pixel sector, row × 10 + column, docs/RESEARCH.md "Rooms and doors"), entered
+/// through its door as the game does.
+pub const BOSSES: [(u8, u8); 4] = [(8, 26), (10, 27), (13, 4), (19, 23)];
+
+/// What a [`Teleport`] goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// A level from its start.
+    Level(u8),
+    /// The mini-golf's choice of courses.
+    Golf,
+    /// A level's room (a boss's): the level, the room.
+    Room(u8, u8),
+}
+
+impl Teleport {
+    pub fn target(self) -> Target {
+        match self.level {
+            TELEPORT_GOLF => Target::Golf,
+            l if l >= TELEPORT_BOSS => {
+                let (level, room) = BOSSES[usize::from(l - TELEPORT_BOSS).min(BOSSES.len() - 1)];
+                Target::Room(level, room)
+            }
+            l => Target::Level(l),
+        }
+    }
+}
+
 /// How the program starts.
 #[derive(Debug, Clone)]
 pub struct Options {

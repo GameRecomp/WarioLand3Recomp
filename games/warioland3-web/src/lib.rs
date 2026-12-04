@@ -59,7 +59,9 @@ thread_local! {
     static IO: RefCell<Io> = RefCell::new(Io::default());
     /// On the way into a level (the developer menu): frames since starting again, and the
     /// surroundings that tell when the level shows.
-    static ARRIVING: RefCell<Option<(u64, wide::Levels, rc_platform::Teleport)>> =
+    /// On the way into a level: frames so far, the level's place, the target, frames in the
+    /// level so far.
+    static ARRIVING: RefCell<Option<(u64, wide::Levels, rc_platform::Teleport, u64)>> =
         const { RefCell::new(None) };
 }
 
@@ -232,7 +234,7 @@ pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
         {
             m.reset(&sram);
             m.surroundings = Some(Box::new(wide::Levels::default()));
-            ARRIVING.with(|a| *a.borrow_mut() = Some((0, wide::Levels::default(), t)));
+            ARRIVING.with(|a| *a.borrow_mut() = Some((0, wide::Levels::default(), t, 0)));
             started_again = true;
         }
         (m.frames as u32, started_again)
@@ -249,17 +251,21 @@ pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
 fn arrive(m: &mut Machine, run: &dyn Fn(&mut Machine)) {
     let fast_before = IO.with(|io| std::mem::replace(&mut io.borrow_mut().fast_forward, true));
     for _ in 0..60 {
-        let Some((k, t)) = ARRIVING.with(|a| a.borrow().as_ref().map(|a| (a.0, a.2))) else {
+        let Some((k, t, in_level_for)) =
+            ARRIVING.with(|a| a.borrow().as_ref().map(|a| (a.0, a.2, a.3)))
+        else {
             break;
         };
         m.buttons_override = Some(teleport::buttons_for(k, &m.bus, t));
-        teleport::steer(&mut m.bus, t);
+        teleport::steer(&mut m.bus, t, in_level_for);
         run(m);
         let in_level = ARRIVING.with(|a| {
             let mut a = a.borrow_mut();
-            let (n, levels, _) = a.as_mut().unwrap();
+            let (n, levels, _, in_level_for) = a.as_mut().unwrap();
             *n += 1;
-            rc_runtime::Surroundings::origin(levels, &m.bus).is_some()
+            let in_level = rc_runtime::Surroundings::origin(levels, &m.bus).is_some();
+            *in_level_for = if in_level { *in_level_for + 1 } else { 0 };
+            in_level
         });
         let there = teleport::there(&m.bus, t, in_level);
         if teleport::arrived(k, there) || m.teleport.is_some() {

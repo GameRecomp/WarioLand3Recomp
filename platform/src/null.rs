@@ -37,6 +37,17 @@ pub struct Null {
 /// `L[n]@N`: level L (night with `n`) at frame N.
 pub(crate) fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
     let (what, at) = v.split_once('@')?;
+    if let Some(n) = what.strip_prefix("boss") {
+        let n: u8 = n
+            .parse()
+            .ok()
+            .filter(|&n| (1..=crate::BOSSES.len() as u8).contains(&n))?;
+        let t = crate::Teleport {
+            level: crate::TELEPORT_BOSS + n - 1,
+            night: false,
+        };
+        return Some((at.parse().ok()?, t));
+    }
     if what == "golf" {
         let t = crate::Teleport {
             level: crate::TELEPORT_GOLF,

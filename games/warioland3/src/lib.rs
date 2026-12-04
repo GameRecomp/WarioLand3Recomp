@@ -221,29 +221,32 @@ fn teleport(
             return;
         }
     };
-    if t.level == rc_platform::TELEPORT_GOLF {
-        eprintln!("teleport: mini-golf");
-    } else {
-        eprintln!(
-            "teleport: level {} at {}",
-            t.level,
+    match t.target() {
+        rc_platform::Target::Golf => eprintln!("teleport: mini-golf"),
+        rc_platform::Target::Room(level, room) => {
+            eprintln!("teleport: level {level}, room {room}")
+        }
+        rc_platform::Target::Level(level) => eprintln!(
+            "teleport: level {level} at {}",
             if t.night { "night" } else { "day" }
-        );
+        ),
     }
     m.reset(&sram);
     m.surroundings = Some(Box::new(wide::Levels::default()));
     let mut levels = wide::Levels::default();
     m.hurry(true);
     let start = m.frames;
+    let mut in_level_for = 0;
     loop {
         let k = m.frames - start;
         m.buttons_override = Some(teleport::buttons_for(k, &m.bus, t));
-        teleport::steer(&mut m.bus, t);
+        teleport::steer(&mut m.bus, t, in_level_for);
         run(m, 1);
         if m.quit || m.teleport.is_some() {
             break;
         }
         let in_level = rc_runtime::Surroundings::origin(&mut levels, &m.bus).is_some();
+        in_level_for = if in_level { in_level_for + 1 } else { 0 };
         let there = teleport::there(&m.bus, t, in_level);
         if teleport::arrived(k, there) {
             if there {

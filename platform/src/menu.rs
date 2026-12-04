@@ -362,7 +362,7 @@ impl Menu {
         if self.settings.developer {
             l.push(Item::DevLevel);
             match self.dev_level {
-                Some(crate::TELEPORT_GOLF) => l.push(Item::DevStart),
+                Some(l2) if l2 >= crate::TELEPORT_GOLF => l.push(Item::DevStart),
                 Some(_) => l.extend([Item::DevTime, Item::DevStart]),
                 None => {}
             }
@@ -377,6 +377,11 @@ impl Menu {
         match item {
             Item::DevLevel => match self.dev_level {
                 Some(crate::TELEPORT_GOLF) => "MINI-GOLF".into(),
+                Some(l) if l >= crate::TELEPORT_BOSS => {
+                    let n = l - crate::TELEPORT_BOSS;
+                    let (level, _) = crate::BOSSES[usize::from(n)];
+                    format!("BOSS {} {}", n + 1, LEVEL_NAMES[usize::from(level) - 1])
+                }
                 Some(l) => {
                     let code = LEVEL_NAMES[usize::from(l) - 1];
                     match self.level_names.get(usize::from(l) - 1) {
@@ -418,8 +423,8 @@ impl Menu {
                 return Outcome::Changed(Effect::Live);
             }
             (_, Item::DevLevel) if step != 0 => {
-                // The levels, then the mini-golf.
-                let n = i32::from(crate::TELEPORT_GOLF);
+                // The levels, the mini-golf, the bosses.
+                let n = i32::from(crate::TELEPORT_BOSS) - 1 + crate::BOSSES.len() as i32;
                 let now = self
                     .dev_level
                     .map_or(if step > 0 { 0 } else { 1 }, i32::from);
@@ -704,16 +709,21 @@ mod tests {
         m.press(Press::Left);
         assert_eq!(
             m.shown_value(Item::DevLevel),
-            "MINI-GOLF",
+            "BOSS 4 E1",
             "left from none: the last"
         );
         assert_eq!(
             m.lines(),
             [&[Item::DevOn, Item::DevLevel, Item::DevStart][..], &tools].concat()
         );
-        m.press(Press::Right);
-        m.press(Press::Right);
-        m.press(Press::Right);
+        for _ in 0..4 {
+            m.press(Press::Left);
+        }
+        assert_eq!(m.shown_value(Item::DevLevel), "MINI-GOLF");
+        // The bosses, then round to the levels.
+        for _ in 0..7 {
+            m.press(Press::Right);
+        }
         assert_eq!(m.shown_value(Item::DevLevel), "N3");
         assert_eq!(
             m.lines(),
