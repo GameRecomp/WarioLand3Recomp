@@ -37,6 +37,9 @@ pub struct Settings {
     /// The hardware's ten objects a line: more on a line vanish for the frame (Wario or an enemy
     /// see-through for a moment). Off draws them all; the game runs the same.
     pub sprite_limit: bool,
+    /// `game` (as the save has it, chosen on the title), `english` or `japanese`: the game's
+    /// language, set by the game module each frame (and so kept in the save when it is written).
+    pub language: String,
     /// 0..=100.
     pub volume: u32,
     pub gamepad: PadLayout,
@@ -95,6 +98,7 @@ impl Default for Settings {
             colors: "raw".into(),
             frame_blend: false,
             sprite_limit: false,
+            language: "game".into(),
             volume: 100,
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
@@ -141,6 +145,8 @@ colors = {colors}
 frame_blend = {frame_blend}
 # The hardware's ten objects a line (more vanish for a moment, as on the Game Boy); false shows them all.
 sprite_limit = {sprite_limit}
+# The game's language: game (as the save has it, chosen on the title screen), english, japanese.
+language = {language}
 # 0 to 100.
 volume = {volume}
 # positional: A is the right button, B the bottom one (as on the Game Boy);
@@ -231,6 +237,10 @@ impl Settings {
                 ),
                 "frame_blend" => set(&mut s.frame_blend, flag(v)),
                 "sprite_limit" => set(&mut s.sprite_limit, flag(v)),
+                "language" => set(
+                    &mut s.language,
+                    matches!(v, "game" | "english" | "japanese").then(|| v.to_string()),
+                ),
                 "volume" => set(&mut s.volume, v.parse().ok().filter(|&x| x <= 100)),
                 "gamepad" => set(
                     &mut s.gamepad,
@@ -309,6 +319,7 @@ impl Settings {
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{sprite_limit}", b(self.sprite_limit))
+            .replace("{language}", &self.language)
             .replace("{volume}", &self.volume.to_string())
             .replace(
                 "{gamepad}",
@@ -370,6 +381,15 @@ impl Settings {
 const SCREEN_ASPECT: f32 = 160.0 / 144.0;
 
 impl Settings {
+    /// The language the settings ask for: none as the game has it, else whether English.
+    pub fn english(&self) -> Option<bool> {
+        match self.language.as_str() {
+            "english" => Some(true),
+            "japanese" => Some(false),
+            _ => None,
+        }
+    }
+
     /// How tiles are drawn: as `tiles` says, but at least plain when an outline font is set (the
     /// text is drawn from tiles).
     pub fn tile_mode(&self) -> crate::tiles::Mode {

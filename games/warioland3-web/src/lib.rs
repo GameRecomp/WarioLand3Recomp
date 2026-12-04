@@ -102,6 +102,10 @@ impl Host for WebHost {
         shell::sprite_limit()
     }
 
+    fn english(&self) -> Option<bool> {
+        shell::english()
+    }
+
     fn view_margin(&self) -> usize {
         shell::view_margin()
     }

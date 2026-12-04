@@ -18,12 +18,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 19] = [
+const ITEMS: [Item; 20] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
     Item::FrameBlend,
     Item::SpriteLimit,
+    Item::Language,
     Item::Volume,
     Item::Gamepad,
     Item::Touch,
@@ -258,6 +259,10 @@ pub fn view_margin() -> usize {
 /// The levels' names, read from the cartridge, for the developer menu.
 pub fn set_level_names(names: Vec<String>) {
     SHELL.with(|s| s.borrow_mut().level_names = names);
+}
+
+pub fn english() -> Option<bool> {
+    SHELL.with(|s| s.borrow().settings.english())
 }
 
 pub fn sprite_limit() -> bool {

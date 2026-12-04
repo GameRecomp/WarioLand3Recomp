@@ -36,6 +36,7 @@ pub enum Item {
     Colors,
     FrameBlend,
     SpriteLimit,
+    Language,
     Volume,
     Gamepad,
     Touch,
@@ -66,7 +67,7 @@ pub const LEVEL_NAMES: [&str; 25] = [
     "S5", "S6", "E1", "E2", "E3", "E4", "E5", "E6", "E7",
 ];
 
-pub const ITEMS: [Item; 21] = [
+pub const ITEMS: [Item; 22] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -74,6 +75,7 @@ pub const ITEMS: [Item; 21] = [
     Item::Colors,
     Item::FrameBlend,
     Item::SpriteLimit,
+    Item::Language,
     Item::Volume,
     Item::Gamepad,
     Item::Touch,
@@ -157,6 +159,7 @@ impl Item {
             Item::Colors => "COLOURS",
             Item::FrameBlend => "FRAME BLEND",
             Item::SpriteLimit => "SPRITE LIMIT",
+            Item::Language => "LANGUAGE",
             Item::Volume => "VOLUME",
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
@@ -190,6 +193,7 @@ impl Item {
             Item::Colors => s.colors.to_uppercase(),
             Item::FrameBlend => b(s.frame_blend),
             Item::SpriteLimit => b(s.sprite_limit),
+            Item::Language => s.language.to_uppercase(),
             Item::Volume => format!("{}%", s.volume),
             Item::Gamepad => match s.gamepad {
                 PadLayout::Positional => "POSITION".into(),
@@ -250,6 +254,10 @@ impl Item {
             }
             Item::SpriteLimit => {
                 s.sprite_limit = !s.sprite_limit;
+                Effect::Live
+            }
+            Item::Language => {
+                s.language = cycle_str(&["game", "english", "japanese"], &s.language, step);
                 Effect::Live
             }
             Item::Volume => {

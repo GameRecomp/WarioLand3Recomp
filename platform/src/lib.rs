@@ -139,6 +139,12 @@ pub trait Host {
         true
     }
 
+    /// The game's language as the settings ask (`language`): none as the game has it, else
+    /// whether English; the game module applies it (the runtime's `Surroundings::language`).
+    fn english(&self) -> Option<bool> {
+        None
+    }
+
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
 

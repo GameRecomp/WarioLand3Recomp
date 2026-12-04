@@ -48,6 +48,9 @@ pub trait Surroundings {
     /// game's objects made as far as the view reaches: `beyond` the screen in pixels each side
     /// (left and right, above and below). A change to the game's state.
     fn objects_for_view(&mut self, _bus: &mut Bus, _beyond: (usize, usize)) {}
+    /// Each frame, when the host's settings ask for a language (true: English): the game's
+    /// language set so.
+    fn language(&mut self, _bus: &mut Bus, _english: bool) {}
     /// The world's left and right edges (world pixels, the right exclusive) the view may show
     /// where the screen is now, asked after `origin`: a view wider than the screen keeps inside
     /// them where they are farther apart than it is wide (no bars at a level's side), the screen
@@ -358,6 +361,9 @@ impl Ctx {
         let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
         self.objects_for_view();
         self.bus.ppu.all_objects = !self.host.sprite_limit();
+        if let (Some(english), Some(s)) = (self.host.english(), self.surroundings.as_mut()) {
+            s.language(&mut self.bus, english);
+        }
         let wide = self.draw_wide();
         self.input = self.host.frame(
             &self.bus.ppu.picture,

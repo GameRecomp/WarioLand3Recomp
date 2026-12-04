@@ -1402,6 +1402,10 @@ impl Host for Window {
         self.options.settings.sprite_limit
     }
 
+    fn english(&self) -> Option<bool> {
+        self.options.settings.english()
+    }
+
     fn hurry(&mut self, on: bool) {
         self.hurry = on;
     }

@@ -365,6 +365,10 @@ fn matches(bus: &Bus, wx: i32, wy: i32, rows: &[i32]) -> usize {
 /// The game's scene state (WRAM 0xC09C, docs/RESEARCH.md): 19 while the story after "New Game"
 /// plays (the forest, the cave, the music box, the temple's talk).
 const SCENE_STATE: u16 = 0xc09c;
+
+/// The game's language (0 Japanese, 1 English), as the title screen sets it and the save keeps
+/// it (docs/SAVES.md).
+const LANGUAGE: u16 = 0xca46;
 const STORY: u8 = 19;
 
 /// The frame textures of screens without a map (their tiles' shapes, `TileKey::shape_hash`): the
@@ -379,6 +383,11 @@ const FRAME_TEXTURES: [u64; 4] = [
 ];
 
 impl Surroundings for Levels {
+    fn language(&mut self, bus: &mut Bus, english: bool) {
+        let (wram, _) = bus.wram_and_sram_mut();
+        wram[usize::from(LANGUAGE - 0xc000)] = u8::from(english);
+    }
+
     fn original_only(&self, bus: &Bus) -> bool {
         bus.peek(SCENE_STATE) == STORY
     }
