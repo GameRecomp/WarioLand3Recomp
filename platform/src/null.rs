@@ -48,6 +48,13 @@ pub(crate) fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
         };
         return Some((at.parse().ok()?, t));
     }
+    if what == "final" {
+        let t = crate::Teleport {
+            level: crate::TELEPORT_FINAL,
+            night: false,
+        };
+        return Some((at.parse().ok()?, t));
+    }
     if what == "golf" {
         let t = crate::Teleport {
             level: crate::TELEPORT_GOLF,

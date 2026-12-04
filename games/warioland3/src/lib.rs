@@ -223,9 +223,10 @@ fn teleport(
     };
     match t.target() {
         rc_platform::Target::Golf => eprintln!("teleport: mini-golf"),
-        rc_platform::Target::Room(level, room) => {
+        rc_platform::Target::Room(level, room, _) => {
             eprintln!("teleport: level {level}, room {room}")
         }
+        rc_platform::Target::Final => eprintln!("teleport: the last fight"),
         rc_platform::Target::Level(level) => eprintln!(
             "teleport: level {level} at {}",
             if t.night { "night" } else { "day" }
@@ -250,6 +251,7 @@ fn teleport(
         let there = teleport::there(&m.bus, t, in_level);
         if teleport::arrived(k, there) {
             if there {
+                teleport::settle(&mut m.bus, t);
                 eprintln!("teleport: there after {k} frames");
             } else {
                 eprintln!("teleport: not there after {k} frames");

@@ -79,10 +79,14 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      fading in, back to 3; the start takes the room from 0xCA5D instead of 0 when 0xCEEF & 0x3C (a
      game continued). Sent to step 4 with Wario's place in another sector while the level fades in
      at its start, the game goes there as through a door; from step 3 the room stays empty.
-     **Bosses**: rooms whose own kinds are large objects (their first byte 0x40–0x5F, several kinds
-     for one boss); entered so, four fights start: W2 room 26, W4 room 27, S1 room 4, E1 room 23.
-     **(open)**: the other bosses; rooms with large kinds in N1 (6), N4 (16), N6 (13), W1 (15), W3 (9,
-     19) and E1 (14, 21) showed no fight entered this way.
+     A room's first byte is the sector its door leads to (BCD); Wario comes out at the matching door
+     there, which may be a pipe (the game's rise out of it is not part of the door steps: Wario is
+     stuck in it) or far from a fight in a tall room. **Bosses**: rooms whose own kinds are large
+     objects (their first byte 0x40–0x5F); a slot holding such a kind marks the boss as made. Nine
+     found and entered (`rc_platform::BOSSES`, with where Wario is put): N1, N4, N6, W1, W2, W3, W4,
+     S1, E1. The last fight is stage 0xC8 (one room, object set 0xF0), which the map sets (with 0xFF
+     for the golf) and the level mode then plays. **(open)**: the tenth boss; E1's rooms 14 and 21 have
+     large kinds that are no boss (a creature in the water).
    - **The game's modes** (2026-12-04): WRAM 0xC09B picks the running mode (bank 1's table at 0x4004,
      most entries a far call into their bank), 0xC09C its step. Seen: 0 the title, 0x0E the start's
      menus, 1 the map and the story, 2 a level, 4 a talk; set by hand from a level: 3 a level's end

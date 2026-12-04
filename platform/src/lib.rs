@@ -83,10 +83,35 @@ pub const TELEPORT_GOLF: u8 = 26;
 /// [`Teleport::level`] of the first boss ([`BOSSES`]), the others after it.
 pub const TELEPORT_BOSS: u8 = 27;
 
-/// The bosses the developer menu goes to: the level (1–25) and the room of its fight (the
-/// level's 256-pixel sector, row × 10 + column, docs/RESEARCH.md "Rooms and doors"), entered
-/// through its door as the game does.
-pub const BOSSES: [(u8, u8); 4] = [(8, 26), (10, 27), (13, 4), (19, 23)];
+/// The bosses the developer menu goes to: the level (1–25), the room whose door leads to the
+/// fight (the level's 256-pixel sector, row × 10 + column, docs/RESEARCH.md "Rooms and doors"),
+/// entered through that door as the game does, and where Wario is put then.
+pub const BOSSES: [(u8, u8, Arrival); 9] = [
+    (1, 6, Arrival::Lift),
+    (4, 16, Arrival::At(0x0100, 0x0930)),
+    (6, 13, Arrival::At(0x0100, 0x0560)),
+    (7, 15, Arrival::Door),
+    (8, 26, Arrival::Lift),
+    (9, 9, Arrival::At(0x00d0, 0x0678)),
+    (10, 27, Arrival::Door),
+    (13, 4, Arrival::Door),
+    (19, 23, Arrival::Lift),
+];
+
+/// [`Teleport::level`] for the last fight (the clown, the game's own stage 0xC8 from the map).
+pub const TELEPORT_FINAL: u8 = TELEPORT_BOSS + BOSSES.len() as u8;
+
+/// Where Wario is once through a boss's door.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arrival {
+    /// Where the door puts him.
+    Door,
+    /// Out of the pipe the door puts him in (the game's own way out of it is a rise the door
+    /// steps leave out): 48 pixels higher, falling onto it.
+    Lift,
+    /// At this world place (y, x) in the fight's part of the room.
+    At(u16, u16),
+}
 
 /// What a [`Teleport`] goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,17 +120,20 @@ pub enum Target {
     Level(u8),
     /// The mini-golf's choice of courses.
     Golf,
-    /// A level's room (a boss's): the level, the room.
-    Room(u8, u8),
+    /// A level's room (a boss's): the level, the room, where Wario is put.
+    Room(u8, u8, Arrival),
+    /// The last fight.
+    Final,
 }
 
 impl Teleport {
     pub fn target(self) -> Target {
         match self.level {
             TELEPORT_GOLF => Target::Golf,
+            l if l >= TELEPORT_FINAL => Target::Final,
             l if l >= TELEPORT_BOSS => {
-                let (level, room) = BOSSES[usize::from(l - TELEPORT_BOSS).min(BOSSES.len() - 1)];
-                Target::Room(level, room)
+                let (level, room, at) = BOSSES[usize::from(l - TELEPORT_BOSS)];
+                Target::Room(level, room, at)
             }
             l => Target::Level(l),
         }

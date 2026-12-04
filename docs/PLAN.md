@@ -334,9 +334,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
-- [x] Developer menu: GO TO a boss (4 so far: W2, W4, S1, E1), the fight's room entered through its
-      door as the game does (the level sent to its door steps with Wario's place in the room, while it
-      fades in; docs/RESEARCH.md "Rooms and doors"); `RC_TELEPORT=bossK@N`. **(open)** the other bosses
+- [x] Developer menu: GO TO a boss (9 of 10: N1, N4, N6, W1, W2, W3, W4, S1, E1) or the LAST BOSS
+      (the clown, stage 0xC8 from the map), the fight's room entered through its door as the game does
+      (the level sent to its door steps with Wario's place in the room while it fades in), then Wario
+      put where the fight is: lifted out of the pipe some doors leave him in, or set beside the boss
+      (docs/RESEARCH.md "Rooms and doors"); `RC_TELEPORT=bossK@N`, `final@N`. **(open)** the tenth
+      boss; in N1 Wario stands hidden behind the floor at first
 - [x] The Japanese map names from the outline font: their pictures (bank 36) are read as cells on a
       fixed 8-pixel pitch where a group of a line is not proportional pieces (the code and the name
       are groups apart), each cell keyed in `lines.txt` (89 shapes of 86 characters, matched against

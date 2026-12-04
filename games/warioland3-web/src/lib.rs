@@ -269,6 +269,9 @@ fn arrive(m: &mut Machine, run: &dyn Fn(&mut Machine)) {
         });
         let there = teleport::there(&m.bus, t, in_level);
         if teleport::arrived(k, there) || m.teleport.is_some() {
+            if there {
+                teleport::settle(&mut m.bus, t);
+            }
             ARRIVING.with(|a| *a.borrow_mut() = None);
             m.buttons_override = None;
             break;
