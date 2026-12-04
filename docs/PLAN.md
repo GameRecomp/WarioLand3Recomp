@@ -340,6 +340,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] Setting `language` (menu LANGUAGE: GAME, ENGLISH, JAPANESE): the game module sets WRAM 0xCA46
       each frame when one is chosen (`Surroundings::language`), so it applies at once, in the window
       and the browser, and the save keeps it once written; headless runs leave the game's own
+- [x] The developer menu's SET COINS and 100% SAVE (every treasure, all musical coins, the game
+      beaten): made by `wl3save` in the battery RAM and written into WRAM at once; checked on the map
+      after a new start (all ways open, 100 treasures, 999 coins)
 - [x] The developer menu's GO TO with the level's name (read from the cartridge's map pictures with
       the outline font's table, nothing of the game's text in the project; cut to the line) and the
       mini-golf as a target (the map switched to mode 0x0A, docs/RESEARCH.md "The game's modes"), in

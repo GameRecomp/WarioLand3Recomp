@@ -196,7 +196,10 @@ kept with SAVE AND CLOSE) shows them. GO TO chooses a level by the map's code an
 E1–E7, the game's order 1–25; the names read from the cartridge's map pictures, `games/warioland3/src/names.rs`,
 cut to the line), or MINI-GOLF; then TIME OF DAY (day or night; not for the golf) and START. The mini-golf
 is reached as the map is, which is then switched to the golf's choice of courses (a course costs the
-game's coins, as ever). Going there starts the console
+game's coins, as ever). SET COINS (left and right in hundreds, A sets them) and 100% SAVE (every treasure, every
+level's musical coins, the game beaten) change the progress at once, in WRAM where the running game keeps
+it and in the save as the save editor would (`games/warioland3/src/progress.rs`); the menu stays open. The
+map shows the new progress when it is drawn again. Going there starts the console
 again with the save as it is, the game in progress dropped and the level and the time of day set (as
 `warioland3-save` does), and presses A on the title and the map, unpaced, until the level shows (a few
 hundred frames). **The save is changed so** once the game writes it: a game in progress (saved in a

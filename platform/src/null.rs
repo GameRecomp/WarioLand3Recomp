@@ -191,6 +191,7 @@ impl Host for Null {
             quit: self.limit != 0 && self.frames >= self.limit,
             fast_forward: true,
             teleport: self.teleport.filter(|(at, _)| *at == n).map(|(_, t)| t),
+            edit: None,
         }
     }
     fn view(&self) -> Option<(usize, usize)> {

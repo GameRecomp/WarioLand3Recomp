@@ -57,6 +57,8 @@ pub enum Item {
     DevOn,
     DevLevel,
     DevTime,
+    DevCoins,
+    DevComplete,
     DevStart,
     DevBack,
 }
@@ -114,6 +116,8 @@ pub enum Outcome {
     },
     /// Close and go into a level (the developer page).
     Teleport(crate::Teleport),
+    /// A change to the game's progress (the menu stays open).
+    Edit(crate::DevEdit),
 }
 
 /// The menu's state: the line chosen, the settings as changed so far.
@@ -135,6 +139,8 @@ pub struct Menu {
     main_at: usize,
     pub dev_level: Option<u8>,
     pub dev_night: bool,
+    /// The coins SET COINS gives.
+    pub dev_coins: u16,
     /// The levels' names (1–25, from the cartridge; empty where unknown), shown after the codes.
     pub level_names: Vec<String>,
 }
@@ -176,6 +182,8 @@ impl Item {
             Item::Close => "CLOSE",
             Item::DevOn => "ENABLED",
             Item::DevLevel => "GO TO",
+            Item::DevCoins => "SET COINS",
+            Item::DevComplete => "100% SAVE",
             Item::DevTime => "TIME OF DAY",
             Item::DevStart => "START",
             Item::DevBack => "BACK",
@@ -219,6 +227,8 @@ impl Item {
             Item::DevLevel
             | Item::DevTime
             | Item::DevStart
+            | Item::DevCoins
+            | Item::DevComplete
             | Item::DevBack
             | Item::Save
             | Item::Close => String::new(),
@@ -310,6 +320,8 @@ impl Item {
             | Item::DevLevel
             | Item::DevTime
             | Item::DevStart
+            | Item::DevCoins
+            | Item::DevComplete
             | Item::DevBack
             | Item::Save
             | Item::Close => return None,
@@ -335,6 +347,7 @@ impl Menu {
             main_at: 0,
             dev_level: None,
             dev_night: false,
+            dev_coins: 999,
             level_names: Vec::new(),
         }
     }
@@ -353,6 +366,7 @@ impl Menu {
                 Some(_) => l.extend([Item::DevTime, Item::DevStart]),
                 None => {}
             }
+            l.extend([Item::DevCoins, Item::DevComplete]);
         }
         l.push(Item::DevBack);
         l
@@ -374,6 +388,8 @@ impl Menu {
                 None => "CHOOSE".into(),
             },
             Item::DevTime => if self.dev_night { "NIGHT" } else { "DAY" }.into(),
+            Item::DevCoins => format!("< {} >", self.dev_coins),
+            Item::DevComplete => "SET".into(),
             _ => item.value(&self.settings),
         }
     }
@@ -410,6 +426,23 @@ impl Menu {
                 self.dev_level = Some(((now - 1 + step).rem_euclid(n) + 1) as u8);
             }
             (_, Item::DevTime) if step != 0 => self.dev_night = !self.dev_night,
+            (Press::Confirm, Item::DevCoins) => {
+                return Outcome::Edit(crate::DevEdit::Coins(self.dev_coins));
+            }
+            (Press::Left | Press::Right, Item::DevCoins) => {
+                // Steps of 100, the ends in between.
+                let to = i32::from(self.dev_coins) + 100 * step;
+                self.dev_coins = match to {
+                    t if t > 999 && self.dev_coins < 999 => 999,
+                    t if t > 999 => 0,
+                    t if t < 0 && self.dev_coins > 0 => 0,
+                    t if t < 0 => 999,
+                    t => t as u16,
+                };
+            }
+            (Press::Confirm, Item::DevComplete) => {
+                return Outcome::Edit(crate::DevEdit::Complete);
+            }
             (Press::Confirm, Item::DevStart) => {
                 if let Some(level) = self.dev_level {
                     return Outcome::Teleport(crate::Teleport {
@@ -659,8 +692,13 @@ mod tests {
         assert_eq!(m.lines(), vec![Item::DevOn, Item::DevBack]);
         assert_eq!(m.press(Press::Confirm), Outcome::Changed(Effect::Live));
         assert!(m.settings.developer);
-        // On: the level to choose; once chosen, the time of day and going.
-        assert_eq!(m.lines(), vec![Item::DevOn, Item::DevLevel, Item::DevBack]);
+        // On: the level to choose; once chosen, the time of day and going. The progress's tools
+        // below.
+        let tools = [Item::DevCoins, Item::DevComplete, Item::DevBack];
+        assert_eq!(
+            m.lines(),
+            [&[Item::DevOn, Item::DevLevel][..], &tools].concat()
+        );
         m.press(Press::Down);
         assert_eq!(m.shown_value(Item::DevLevel), "CHOOSE");
         m.press(Press::Left);
@@ -671,7 +709,7 @@ mod tests {
         );
         assert_eq!(
             m.lines(),
-            vec![Item::DevOn, Item::DevLevel, Item::DevStart, Item::DevBack]
+            [&[Item::DevOn, Item::DevLevel, Item::DevStart][..], &tools].concat()
         );
         m.press(Press::Right);
         m.press(Press::Right);
@@ -679,13 +717,11 @@ mod tests {
         assert_eq!(m.shown_value(Item::DevLevel), "N3");
         assert_eq!(
             m.lines(),
-            vec![
-                Item::DevOn,
-                Item::DevLevel,
-                Item::DevTime,
-                Item::DevStart,
-                Item::DevBack
+            [
+                &[Item::DevOn, Item::DevLevel, Item::DevTime, Item::DevStart][..],
+                &tools
             ]
+            .concat()
         );
         m.press(Press::Down);
         m.press(Press::Right);
@@ -697,6 +733,25 @@ mod tests {
                 level: 3,
                 night: true
             })
+        );
+        // The coins: 999 to start with, steps of 100 with the ends between.
+        m.press(Press::Down);
+        assert_eq!(m.lines()[m.at], Item::DevCoins);
+        assert_eq!(m.shown_value(Item::DevCoins), "< 999 >");
+        m.press(Press::Left);
+        assert_eq!(m.dev_coins, 899);
+        m.press(Press::Right);
+        assert_eq!(m.dev_coins, 999);
+        m.press(Press::Right);
+        assert_eq!(m.dev_coins, 0, "past the end: round");
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Edit(crate::DevEdit::Coins(0))
+        );
+        m.press(Press::Down);
+        assert_eq!(
+            m.press(Press::Confirm),
+            Outcome::Edit(crate::DevEdit::Complete)
         );
         // Back to the settings, on the line it was opened from.
         m.press(Press::Back);

@@ -51,6 +51,8 @@ pub trait Surroundings {
     /// Each frame, when the host's settings ask for a language (true: English): the game's
     /// language set so.
     fn language(&mut self, _bus: &mut Bus, _english: bool) {}
+    /// The developer menu's change to the game's progress, between frames.
+    fn edit(&mut self, _bus: &mut Bus, _edit: rc_platform::DevEdit) {}
     /// The world's left and right edges (world pixels, the right exclusive) the view may show
     /// where the screen is now, asked after `origin`: a view wider than the screen keeps inside
     /// them where they are farther apart than it is wide (no bars at a level's side), the screen
@@ -380,6 +382,9 @@ impl Ctx {
         if let Some(t) = self.input.teleport.take() {
             self.teleport = Some(t);
             self.stop = true;
+        }
+        if let (Some(e), Some(s)) = (self.input.edit.take(), self.surroundings.as_mut()) {
+            s.edit(&mut self.bus, e);
         }
         if let Some(b) = self.buttons_override {
             self.input.buttons = b;

@@ -39,6 +39,9 @@ use std::cell::RefCell;
 /// The levels' names from the cartridge, the window's own (games/warioland3).
 #[path = "../../warioland3/src/names.rs"]
 mod names;
+/// The developer menu's changes to the progress, the window's own (games/warioland3).
+#[path = "../../warioland3/src/progress.rs"]
+mod progress;
 mod shell;
 /// The developer menu's way into a level, the window's own (games/warioland3).
 #[path = "../../warioland3/src/teleport.rs"]
@@ -86,6 +89,7 @@ impl Host for WebHost {
             buttons,
             fast_forward,
             teleport: shell::take_teleport(),
+            edit: shell::take_edit(),
             ..Input::default()
         }
     }

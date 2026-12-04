@@ -383,6 +383,13 @@ const FRAME_TEXTURES: [u64; 4] = [
 ];
 
 impl Surroundings for Levels {
+    fn edit(&mut self, bus: &mut Bus, edit: rc_platform::DevEdit) {
+        match crate::progress::edit(bus, edit) {
+            Ok(()) => eprintln!("developer: {edit:?}"),
+            Err(e) => eprintln!("developer: {edit:?}: {e}"),
+        }
+    }
+
     fn language(&mut self, bus: &mut Bus, english: bool) {
         let (wram, _) = bus.wram_and_sram_mut();
         wram[usize::from(LANGUAGE - 0xc000)] = u8::from(english);

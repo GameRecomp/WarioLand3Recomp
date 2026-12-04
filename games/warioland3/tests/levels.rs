@@ -69,6 +69,7 @@ impl Host for Script {
             quit: false,
             fast_forward: true,
             teleport: None,
+            edit: None,
         }
     }
 

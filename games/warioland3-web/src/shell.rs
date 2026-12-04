@@ -72,6 +72,7 @@ struct Shell {
     last_oam: Option<([u8; 160], rc_runtime::hw::objects::Anchors)>,
     /// The developer menu's way into a level, for the next frame.
     teleport: Option<rc_platform::Teleport>,
+    edit: Option<rc_platform::DevEdit>,
     obj_steps: Option<[(i32, i32); 40]>,
     textures: Option<Textures>,
     atlas: Atlas,
@@ -174,6 +175,11 @@ fn apply_to_machine() {
 /// The developer menu's way into a level, for the next frame's input.
 pub fn take_teleport() -> Option<rc_platform::Teleport> {
     SHELL.with(|s| s.borrow_mut().teleport.take())
+}
+
+/// The developer menu's change to the progress, for the next frame's input.
+pub fn take_edit() -> Option<rc_platform::DevEdit> {
+    SHELL.with(|s| s.borrow_mut().edit.take())
 }
 
 pub fn machine_changed() {
@@ -461,6 +467,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                             s.teleport = Some(t);
                             s.menu = None;
                         }
+                        Outcome::Edit(e) => s.edit = Some(e),
                     }
                 }
             }

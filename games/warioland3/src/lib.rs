@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 pub mod names;
+pub mod progress;
 pub mod teleport;
 pub mod wide;
 

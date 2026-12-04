@@ -56,6 +56,17 @@ pub struct Input {
     pub fast_forward: bool,
     /// The developer menu asked to go into a level (the game module does it).
     pub teleport: Option<Teleport>,
+    /// The developer menu asked to change the game's progress (the game module does it).
+    pub edit: Option<DevEdit>,
+}
+
+/// A change to the game's progress from the developer menu, made at once and kept in the save.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DevEdit {
+    /// The coins (0–999).
+    Coins(u16),
+    /// Everything found and done: a whole game's progress.
+    Complete,
 }
 
 /// Into a level (1–25, the game's order) at a time of day, or to the mini-golf

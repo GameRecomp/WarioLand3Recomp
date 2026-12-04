@@ -76,6 +76,7 @@ pub struct Window {
     smoother: Option<crate::background::Pool>,
     /// The developer menu's way into a level, for the next frame's input.
     teleport: Option<crate::Teleport>,
+    edit: Option<crate::DevEdit>,
     /// The game drives itself: no pacing (`Host::hurry`).
     hurry: bool,
     /// The quads prepared for this frame (the frame's number, the textures' side, the tile
@@ -296,6 +297,7 @@ impl Window {
                 tile_atlas: Default::default(),
                 smoother: None,
                 teleport: None,
+                edit: None,
                 hurry: false,
                 prepared: Vec::new(),
                 prepared_for: None,
@@ -1028,6 +1030,8 @@ impl Window {
                 self.teleport = Some(t);
                 self.menu = None;
             }
+            // The game module makes it with the next frame's input; the menu stays.
+            Outcome::Edit(e) => self.edit = Some(e),
         }
     }
 
@@ -1601,6 +1605,7 @@ impl Host for Window {
                     .filter(|(at, _)| *at == self.frames)
                     .map(|(_, t)| t)
             }),
+            edit: self.edit.take(),
         }
     }
 }
