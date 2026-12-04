@@ -452,7 +452,8 @@ of a wider one; the game's state is never changed for the view, except by the op
       with tiles off and plain checked
 - [x] Fast displays reached (the maintainer: a 120 Hz phone and the browser ran at 60): Android keeps an
       app at 60 Hz unless it asks, so with smoothing on the window asks for 120 Hz
-      (`ANativeWindow_setFrameRate` from libandroid, Android 11 on; again when the surface is new). SDL
+      (`ANativeWindow_setFrameRate` from libandroid, Android 11 on; again when the surface is new; from
+      Android 12 with the change strategy "always", since the default, only where seamless, left a phone at 60). SDL
       reports Android's rate only when the surface changes, so the window measures the display itself
       from presents that follow each other directly and takes the measured rate (else vsync at 120 Hz
       taken for 60 would run the game twice as fast). `show_fps` shows the pictures a second beside the

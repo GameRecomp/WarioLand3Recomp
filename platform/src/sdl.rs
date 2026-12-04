@@ -600,7 +600,8 @@ impl Window {
 
     /// Android: with smoothing on, asks the system to show the window's surface at 120 Hz (a
     /// phone otherwise keeps a game at 60 unless it asks), else lets it choose; again when the
-    /// surface is made anew. `ANativeWindow_setFrameRate` came with Android 11: before, nothing.
+    /// surface is made anew. `ANativeWindow_setFrameRate` came with Android 11 (before, nothing),
+    /// the change strategy with Android 12.
     #[cfg(target_os = "android")]
     fn ask_frame_rate(&mut self) {
         use std::ffi::{c_char, c_int, c_void};
@@ -630,12 +631,24 @@ impl Window {
             if lib.is_null() {
                 return;
             }
-            let f = dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr());
-            if f.is_null() {
-                return;
-            }
-            let set: extern "C" fn(*mut c_void, f32, i8) -> i32 = std::mem::transmute(f);
-            let r = set(native, rate, 0);
+            // Android 12 on: the change asked for always (strategy 1), not only where the switch
+            // is seamless (the default, which many phones turn down from 60 to 120 Hz).
+            let always = dlsym(
+                lib,
+                c"ANativeWindow_setFrameRateWithChangeStrategy".as_ptr(),
+            );
+            let r = if !always.is_null() {
+                let set: extern "C" fn(*mut c_void, f32, i8, i8) -> i32 =
+                    std::mem::transmute(always);
+                set(native, rate, 0, 1)
+            } else {
+                let f = dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr());
+                if f.is_null() {
+                    return;
+                }
+                let set: extern "C" fn(*mut c_void, f32, i8) -> i32 = std::mem::transmute(f);
+                set(native, rate, 0)
+            };
             eprintln!("display: asked for {rate:.0} Hz ({r})");
         }
     }
