@@ -5,9 +5,10 @@
 //!
 //! A run plays into the first level and saves; the save editor drops the game in progress and
 //! sets the level; each level is entered from the map and walked through to the right. In every
-//! level the screen's place in the level map must be found in most frames, and every object
+//! level the screen's place in the level map must be found in most frames, every object
 //! sprite read from the game's object table that lies on the screen must be in OAM as the
-//! game put it there.
+//! game put it there, and every cell of the screen read from the level map must be the one the
+//! background shows (the view draws the map beyond the screen).
 
 use rc_platform::{button, Host, Input, Picture};
 use rc_runtime::bus::Bus;
@@ -92,11 +93,43 @@ impl Battery for Kept {
 
 /// The levels' surroundings, and the objects' sprites on the screen checked against OAM.
 /// With RC_WIDE_OBJECTS, objects are made for the view too: (sprites, in OAM, objects made).
-struct Checked(warioland3::wide::Levels, Rc<RefCell<(u64, u64, u64)>>);
+/// And the map's cells under the screen against the background's: (cells, the same).
+struct Checked(
+    warioland3::wide::Levels,
+    Rc<RefCell<(u64, u64, u64)>>,
+    Rc<RefCell<(u64, u64)>>,
+);
 
 impl Surroundings for Checked {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
         let o = self.0.origin(bus);
+        if let Some((wx, wy)) = o {
+            // Each cell under the screen (its middle pixel) from the map and from the BG map.
+            let p = &bus.ppu;
+            let map = if p.lcdc & 8 != 0 { 0x1c00 } else { 0x1800 };
+            let vram = bus.vram_banks();
+            let mut c = self.2.borrow_mut();
+            for cy in 0..18 {
+                for cx in 0..20 {
+                    let (px, py) = (cx * 8 + 4, cy * 8 + 4);
+                    let Some(cell) =
+                        self.0
+                            .cell(bus, (wx + px).div_euclid(8), (wy + py).div_euclid(8))
+                    else {
+                        continue;
+                    };
+                    let (rx, ry) = (
+                        (i32::from(p.scx) + px).div_euclid(8).rem_euclid(32),
+                        (i32::from(p.scy) + py).div_euclid(8).rem_euclid(32),
+                    );
+                    let at = map + (ry * 32 + rx) as usize;
+                    c.0 += 1;
+                    if cell == (vram[at], vram[0x2000 + at]) {
+                        c.1 += 1;
+                    }
+                }
+            }
+        }
         let oam = &bus.ppu.oam;
         let mut c = self.1.borrow_mut();
         for s in self.0.drawn_by_the_game() {
@@ -130,7 +163,14 @@ impl Surroundings for Checked {
 }
 
 fn run(rom: &[u8], sram: Option<Vec<u8>>, script: Script, frames: u64) -> Option<Vec<u8>> {
-    run_checked(rom, sram, script, frames, Default::default())
+    run_checked(
+        rom,
+        sram,
+        script,
+        frames,
+        Default::default(),
+        Default::default(),
+    )
 }
 
 fn run_checked(
@@ -139,10 +179,11 @@ fn run_checked(
     script: Script,
     frames: u64,
     sprites: Rc<RefCell<(u64, u64, u64)>>,
+    cells: Rc<RefCell<(u64, u64)>>,
 ) -> Option<Vec<u8>> {
     let kept = Rc::new(RefCell::new(sram));
     let mut m = Machine::new(rom, 0x8000, Box::new(script), Box::new(Kept(kept.clone())));
-    m.surroundings = Some(Box::new(Checked(Default::default(), sprites)));
+    m.surroundings = Some(Box::new(Checked(Default::default(), sprites, cells)));
     m.run_interpreted_for(frames);
     m.save();
     let out = kept.borrow().clone();
@@ -196,6 +237,7 @@ fn every_level_has_its_place_found() {
         .unwrap_or(8000);
     let mut weak = Vec::new();
     let mut wrong_objects = Vec::new();
+    let mut wrong_cells = Vec::new();
     let only: Option<usize> = std::env::var("RC_LEVEL").ok().and_then(|n| n.parse().ok());
     for level in (1..=wl3save::LEVELS).filter(|l| only.is_none_or(|o| o == *l)) {
         let mut s = base.clone();
@@ -213,6 +255,7 @@ fn every_level_has_its_place_found() {
         p.extend((6050..9000).step_by(90).map(|f| (f, button::A, 25)));
         let counts = Rc::new(RefCell::new((0, 0)));
         let sprites = Rc::new(RefCell::new((0, 0, 0)));
+        let cells = Rc::new(RefCell::new((0, 0)));
         run_checked(
             &rom,
             Some(s.bytes),
@@ -227,15 +270,21 @@ fn every_level_has_its_place_found() {
             },
             9000,
             sprites.clone(),
+            cells.clone(),
         );
         let (all, found) = *counts.borrow();
         let share = found as f64 / all.max(1) as f64;
         let (drawn, in_oam, made) = *sprites.borrow();
+        let (cells_all, cells_same) = *cells.borrow();
         eprintln!(
             "level {level:2}: the place found in {:5.1} % of {all} frames; \
-             {in_oam} of {drawn} object sprites on the screen in OAM; {made} made for the view",
+             {in_oam} of {drawn} object sprites on the screen in OAM; {made} made for the view; \
+             {cells_same} of {cells_all} cells the background's",
             share * 100.0
         );
+        if cells_same != cells_all {
+            wrong_cells.push(level);
+        }
         if share < 0.8 {
             weak.push(level);
         }
@@ -250,5 +299,9 @@ fn every_level_has_its_place_found() {
     assert!(
         wrong_objects.is_empty(),
         "levels whose objects are not drawn as the game draws them: {wrong_objects:?}"
+    );
+    assert!(
+        wrong_cells.is_empty(),
+        "levels whose map gives other cells than the background shows: {wrong_cells:?}"
     );
 }

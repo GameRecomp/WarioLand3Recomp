@@ -336,7 +336,8 @@ fn cell(bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
     }
     let sram = bus.sram();
     let wram = bus.wram_banks();
-    let block = usize::from(*sram.get(MAP + by * ROW + bx)?);
+    // Bit 7 marks a block whose object is not made yet (`make_objects`): not part of the block.
+    let block = usize::from(*sram.get(MAP + by * ROW + bx)? & 0x7f);
     let k = (cy as usize & 1) * 2 + (cx as usize & 1);
     Some((wram[TILES + block * 4 + k], wram[ATTRS + block * 4 + k]))
 }
