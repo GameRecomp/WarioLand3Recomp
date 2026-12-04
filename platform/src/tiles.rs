@@ -119,14 +119,19 @@ pub fn quads(layer: &[u32], width: usize) -> Vec<Quad> {
                     dx = tx2 as i8 - tx0 as i8;
                 }
             }
-            while end < width && row[end] != NONE {
-                let (t2, tx2, ty2) = unpack(row[end]);
-                let want = tx0 as i16 + dx as i16 * (end - x) as i16;
-                if t2 != tile
-                    || ty2 != ty
-                    || (row[end] >> 24) as u8 != slot
-                    || i16::from(tx2) != want
-                {
+            // The run goes on while each pixel is the one before with the next texel column: as
+            // raw values, the column (bits 16-18) one up or down. Past 7 or below 0 the column
+            // reaches bit 19, which no pixel has set (nor a texel outside 0..8): the run ends
+            // there, as it must.
+            let step = if dx > 0 {
+                1u32 << 16
+            } else {
+                (1u32 << 16).wrapping_neg()
+            };
+            let mut want = row[x];
+            while end < width {
+                want = want.wrapping_add(step);
+                if row[end] != want {
                     break;
                 }
                 end += 1;
@@ -297,11 +302,34 @@ pub fn patch_into(q: &Quad, pixels: &[Px], width: usize, tile: &[Px; 64], out: &
     // The picture pixel showing texel 0 (mirrored: the one showing texel 7, counting back).
     let (u0, v0) = (q.u0 as i32, q.v0 as i32);
     let c = CONTEXT as i32;
+    // The picture pixels of the patch's first and last column.
+    let x_first = i32::from(q.x) + if flip_x { u0 - 1 + c } else { -c - u0 };
+    let x_last = x_first
+        + if flip_x {
+            1 - PATCH as i32
+        } else {
+            PATCH as i32 - 1
+        };
+    let columns_inside = x_first.min(x_last) >= 0 && (x_first.max(x_last) as usize) < width;
     for py in 0..PATCH {
         // Texel (tx, ty) of the tile, -CONTEXT..8+CONTEXT, sits at this picture pixel.
         let ty = py as i32 - c;
         let y = i32::from(q.y) + if flip_y { v0 - 1 - ty } else { ty - v0 };
         let row = &mut out[py * PATCH..(py + 1) * PATCH];
+        // A row wholly inside the picture: its pixels in one go (as below, pixel by pixel).
+        if columns_inside && y >= 0 && (y as usize) < height {
+            let line = y as usize * width;
+            let from = x_first.min(x_last) as usize;
+            let src = &pixels[line + from..line + from + PATCH];
+            if flip_x {
+                for (o, p) in row.iter_mut().zip(src.iter().rev()) {
+                    *o = *p;
+                }
+            } else {
+                row.copy_from_slice(src);
+            }
+            continue;
+        }
         for (px, o) in row.iter_mut().enumerate() {
             let tx = px as i32 - c;
             let x = i32::from(q.x) + if flip_x { u0 - 1 - tx } else { tx - u0 };
@@ -560,6 +588,12 @@ impl Textures {
             .into_iter()
             .map(|t| t.expect("every texture made"))
             .collect()
+    }
+
+    /// The tile's texture unsmoothed (nearest neighbour, the slot's size): drawn until the
+    /// smoothed one is made.
+    pub fn plain(&self, k: &TileKey) -> Texture {
+        own(Mode::Plain, self.factor, k, None)
     }
 
     /// As [`Textures::make_many`], but at most `budget` of them smoothed, in their order; the

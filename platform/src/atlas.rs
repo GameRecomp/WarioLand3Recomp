@@ -5,7 +5,12 @@
 
 use crate::tiles::{self, Quad, Textures};
 use rc_hw::tiles::{TileFrame, TileKey};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasherDefault;
+
+/// The atlas's maps by texture, with the tile layer's fast hash (SipHash cost the frame's quads
+/// a lookup each several times over).
+type Fast = BuildHasherDefault<rc_hw::tiles::KeyHasher>;
 
 /// The largest atlas made (a side, in pixels): every graphics API the window and the page use
 /// takes textures this large.
@@ -49,9 +54,10 @@ pub struct Prepared {
 }
 
 /// The time a frame may spend smoothing textures (`tiles = smooth`), in seconds: the textures
-/// beyond it are left out of the frame's quads (the plain picture under the tiles shows there)
-/// and made in the frames after, so a new screen or a fade (every tile in new colours each step)
-/// does not hold up a frame. A frame usually lacks a few textures, well within it.
+/// beyond it are drawn plain this frame (a tile left out would leave a hole: an object gone for
+/// a moment, the background's quads covering it) and smoothed in the frames after, so a new
+/// screen or a fade (every tile in new colours each step) does not hold up a frame. A frame
+/// usually lacks a few textures, well within it.
 pub const SMOOTH_TIME: f32 = 0.002;
 
 /// Textures smoothed a frame at the least, and where the time is not measured (the browser's
@@ -65,13 +71,17 @@ const SMOOTH_UNMEASURED: usize = 12;
 pub struct Atlas {
     slot: usize,
     size: usize,
-    slots: HashMap<TextureId, u32>,
+    slots: HashMap<TextureId, u32, Fast>,
     slot_ids: Vec<Option<TextureId>>,
     slot_used: Vec<u64>,
     free_slots: Vec<u32>,
     frames: u64,
     /// What smoothing a texture took lately (seconds, measured over the frames' batches).
     smooth_cost: f32,
+    /// Textures in the atlas drawn plain for now, still to be smoothed.
+    plain_for_now: HashSet<TextureId, Fast>,
+    /// Every texture smoothed in its frame, whatever the time (tests: the same output each run).
+    no_time_limit: bool,
 }
 
 impl Default for Atlas {
@@ -89,13 +99,21 @@ impl Atlas {
         Atlas {
             slot,
             size,
-            slots: HashMap::new(),
+            slots: HashMap::default(),
             slot_ids: vec![None; n as usize],
             slot_used: vec![0; n as usize],
             free_slots: (0..n).rev().collect(),
             frames: 0,
             smooth_cost: 0.0,
+            plain_for_now: HashSet::default(),
+            no_time_limit: false,
         }
+    }
+
+    /// Every texture smoothed in the frame that needs it, however long it takes: the atlas's
+    /// output then depends on the frames only (to compare builds).
+    pub fn without_time_limit(&mut self) {
+        self.no_time_limit = true;
     }
 
     /// A texture's side.
@@ -110,7 +128,15 @@ impl Atlas {
 
     /// Forgets every texture (the textures' source changed: mode or pack).
     pub fn clear(&mut self) {
-        *self = Atlas::new(self.slot);
+        *self = self.anew(self.slot);
+    }
+
+    /// An empty atlas for `slot`, keeping how it smooths.
+    fn anew(&self, slot: usize) -> Atlas {
+        Atlas {
+            no_time_limit: self.no_time_limit,
+            ..Atlas::new(slot)
+        }
     }
 
     /// Textures `slot` a side from now on: when that changes, the atlas starts over (and may
@@ -119,7 +145,7 @@ impl Atlas {
         if slot == self.slot {
             return false;
         }
-        *self = Atlas::new(slot);
+        *self = self.anew(slot);
         true
     }
 
@@ -144,6 +170,7 @@ impl Atlas {
                 if self.slot_used[s] + keep < self.frames {
                     if let Some(id) = self.slot_ids[s].take() {
                         self.slots.remove(&id);
+                        self.plain_for_now.remove(&id);
                     }
                     self.free_slots.push(s as u32);
                 }
@@ -155,6 +182,9 @@ impl Atlas {
 
     /// Textures to smooth this frame: what [`SMOOTH_TIME`] allows at the cost measured lately.
     fn smooth_budget(&self) -> usize {
+        if self.no_time_limit {
+            return usize::MAX;
+        }
         if cfg!(target_family = "wasm") || self.smooth_cost <= 0.0 {
             return SMOOTH_UNMEASURED;
         }
@@ -233,7 +263,9 @@ impl Atlas {
                     }
                     _ => (key, 0),
                 };
-                let source = if id.1 != 0 && !self.slots.contains_key(&id) {
+                let source = if id.1 != 0
+                    && (!self.slots.contains_key(&id) || self.plain_for_now.contains(&id))
+                {
                     Source::Tile(Some(patch.to_vec()))
                 } else {
                     Source::Tile(None)
@@ -245,10 +277,16 @@ impl Atlas {
         let mut missing: Vec<(TileKey, Option<Vec<tiles::Px>>)> = Vec::new();
         let mut missing_ids = Vec::new();
         let mut missing_text: Vec<(TextureId, tiles::Texture)> = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen: HashSet<TextureId, Fast> = HashSet::default();
         for (_, id, source) in &mut wanted {
-            match self.slots.get(id) {
-                Some(&s) => self.slot_used[s as usize] = self.frames,
+            let slot = self.slots.get(id).copied();
+            if let Some(s) = slot {
+                self.slot_used[s as usize] = self.frames;
+            }
+            // In the atlas plain for now: smoothed when the time allows.
+            let again = slot.is_some() && self.plain_for_now.contains(id);
+            match slot.filter(|_| !again) {
+                Some(_) => {}
                 None => {
                     if seen.insert(*id) {
                         match source {
@@ -274,10 +312,22 @@ impl Atlas {
             }
             made
         };
-        for (id, t) in missing_ids.into_iter().zip(made) {
-            // Not made this frame: its quads wait for a later one.
-            if let Some(t) = t {
-                uploads.push((self.take_slot(id), t));
+        for ((id, t), (key, _)) in missing_ids.into_iter().zip(made).zip(&missing) {
+            let had = self.slots.get(&id).copied();
+            match (t, had) {
+                // Smoothed: into its slot (taking the plain one's place).
+                (Some(t), Some(s)) => {
+                    self.plain_for_now.remove(&id);
+                    uploads.push((s, t));
+                }
+                (Some(t), None) => uploads.push((self.take_slot(id), t)),
+                // Not smoothed this frame: plain until it is.
+                (None, Some(_)) => {}
+                (None, None) => {
+                    let s = self.take_slot(id);
+                    self.plain_for_now.insert(id);
+                    uploads.push((s, textures.plain(key)));
+                }
             }
         }
         for (id, t) in missing_text {
@@ -381,6 +431,38 @@ mod tests {
             (42.0, 79.0),
             "object 3 half a pixel right, a quarter up"
         );
+    }
+
+    #[test]
+    fn tiles_beyond_the_smoothing_time_are_drawn_plain_not_left_out() {
+        // 40 tiles never seen, more than a frame smooths: every quad drawn the first frame (the
+        // rest plain), all smoothed in the frames after.
+        let mut frame = TileFrame::new(8 * 40, 8);
+        frame.clear();
+        for t in 0..40u8 {
+            let id = frame.id(TileKey {
+                data: [t; 16],
+                colors: [0x00ff_0000, 0x0000_ff00, 0x0000_00ff, u32::from(t)],
+                transparent: false,
+            });
+            for y in 0..8 {
+                for x in 0..8 {
+                    frame.bg[y * frame.width + usize::from(t) * 8 + x] =
+                        rc_hw::tiles::pack(id, x as u8, y as u8);
+                }
+            }
+        }
+        let mut textures = Textures::new(tiles::Mode::Smooth, None, None);
+        let mut atlas = Atlas::default();
+        let first = atlas.prepare(&frame, &mut textures);
+        assert_eq!(first.quads.len(), 40, "every tile drawn");
+        assert_eq!(first.uploads.len(), 40, "every tile in the atlas");
+        assert!(!atlas.plain_for_now.is_empty(), "some plain for now");
+        for _ in 0..20 {
+            let p = atlas.prepare(&frame, &mut textures);
+            assert_eq!(p.quads.len(), 40);
+        }
+        assert!(atlas.plain_for_now.is_empty(), "all smoothed since");
     }
 
     #[test]

@@ -440,6 +440,8 @@ fn tiles_cost() {
         draw: Vec<Duration>,
         uploads: usize,
         left: Option<Instant>,
+        /// The atlas's output, every frame's uploads, quads and corners hashed in.
+        output: u64,
     }
     impl Host for Bench {
         fn frame(
@@ -461,9 +463,26 @@ fn tiles_cost() {
                     f.height,
                     None,
                 );
-                std::hint::black_box(c);
                 self.draw.push(t0.elapsed());
                 self.uploads += p.uploads.len();
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                self.output.hash(&mut h);
+                for (s, t) in &p.uploads {
+                    (s, t.size, &t.pixels).hash(&mut h);
+                }
+                for (q, s) in &p.quads {
+                    (q.x, q.y, q.w, q.h, q.tile, q.slot, s).hash(&mut h);
+                    for f in [q.u0, q.u1, q.v0, q.v1] {
+                        f.to_bits().hash(&mut h);
+                    }
+                }
+                for corner in &c {
+                    for f in corner {
+                        f.to_bits().hash(&mut h);
+                    }
+                }
+                self.output = h.finish();
             }
             let input = self.input.frame(picture, tiles, None);
             self.left = Some(Instant::now());
@@ -503,15 +522,22 @@ fn tiles_cost() {
     textures.set_factor(factor);
     let stats = Rc::new(RefCell::new(None));
     struct Done(Rc<RefCell<Option<Bench>>>, Option<Bench>);
+    // RC_BENCH_EXACT: every texture smoothed in its frame (the output the same each run, to
+    // compare builds by its hash; the times then include all the smoothing).
+    let mut atlas = Atlas::default();
+    if std::env::var_os("RC_BENCH_EXACT").is_some() {
+        atlas.without_time_limit();
+    }
     let bench = Bench {
         input: rc_platform::null::Null::default(),
         view: (w + 2 * MARGIN, h + 2 * MARGIN),
-        atlas: Atlas::default(),
+        atlas,
         textures,
         game: Vec::new(),
         draw: Vec::new(),
         uploads: 0,
         left: None,
+        output: 0,
     };
     // The host goes into the machine; its numbers come back through a shared cell on drop.
     impl Drop for Done {
@@ -570,5 +596,8 @@ fn tiles_cost() {
     eprintln!("view {w}x{h} (+{MARGIN} around), factor {factor}");
     summary("game (interpreted)", &b.game);
     summary("tiles", &b.draw);
-    eprintln!("{} textures made", b.uploads);
+    eprintln!(
+        "{} textures made; the output's hash {:016x}",
+        b.uploads, b.output
+    );
 }
