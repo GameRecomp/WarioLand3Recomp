@@ -33,6 +33,11 @@ const SAMPLE_ROWS: [i32; 5] = [0, 4, 8, 12, 17];
 const OBJECTS: usize = 0x1000;
 const SLOT: usize = 32;
 
+/// How far (pixels) an object's place on the screen may lie from its world position less the
+/// camera's: a few pixels behind when it moves (at most 8 seen in every level), far off when the
+/// slot holds another object's place.
+const STALE: i32 = 16;
+
 /// The sprites of the game's objects, as the game's own drawing gives them (bank 0, 0x3000): in
 /// slot order, first those with flag bit 7 (in front), then the rest. A slot's byte 0 holds the
 /// flags (bit 0 in use; bit 1 drawn, which the game clears beyond 24 pixels of the screen and
@@ -45,7 +50,9 @@ const SLOT: usize = 32;
 /// has bit 1); the others lie beyond its window, though their frames may reach onto the screen.
 /// Slots in `fresh` (a bit each) are left out unless the game draws them: taken this frame, they
 /// may still hold the place and frame of the object before (a thrown one's first frame), which
-/// the game puts right when its code first runs.
+/// the game puts right when its code first runs. So is an object beyond the window whose place
+/// lies more than `STALE` pixels from its world position (the same, should the slot's new object
+/// look like the old one).
 pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<(Sprite, bool)> {
     let w = bus.wram_banks();
     let rom = bus.rom();
@@ -72,6 +79,12 @@ pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<(Sprite, bool)> 
             };
             let y = near(o[0x0d], 16, wy);
             let x = near(o[0x0e], 8, wx);
+            // Beyond the window, a place far from the world position is another object's (the
+            // slot taken over without a frame free between, the frame stale with it): drawn
+            // objects lag their world position by a few pixels at most.
+            if o[0] & 2 == 0 && ((y - wy).abs() > STALE || (x - wx).abs() > STALE) {
+                continue;
+            }
             let bank = 0x60 | usize::from(o[7] >> 4 & 7);
             let at = |a: usize| -> Option<u8> {
                 (0x4000..0x8000)

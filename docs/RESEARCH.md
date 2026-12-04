@@ -93,6 +93,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      game does not draw it then (bit 1 clear) and its code puts both right in the next frame. Objects
      made at a block start with bit 4 set (not drawn) for two frames. The wider view leaves out a slot
      taken since the frame before unless the game draws it (an enemy showed another's tiles for a frame).
+     In the 25 level runs an object beyond the window has its place within 8 pixels of its world
+     position less the camera's (it lags when moving); only such first frames lie further off (up to
+     128). So the wider view also leaves out an object beyond the window whose place lies more than 16
+     pixels off: a slot taken over with no frame free between, by an object that looks the same to the
+     first test (still seen now and then in play, 2026-12-04).
    - **The object table** (2026-12-03): eight slots of 32 bytes at WRAM 0xD000 (bank 1); a slot is
      copied to 0xD100 while it runs. Byte 0 the flags (bit 0 in use, bit 1 drawn: set by the window
      test above and cleared for hidden objects too, bit 4 not drawn, bit 7 drawn in front), bytes
