@@ -79,6 +79,15 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      bits (an object 40 pixels left of the screen reads like one 40 pixels right of it), and the view
      leaves out objects wholly off screen because games park unused ones there. It would take drawing
      them from the game's object table instead (decision log).
+   - **Ten objects a line** (2026-12-04): in the 25 level runs of `tests/levels.rs` (3001 frames each)
+     about 100 frames have a line with more than ten objects; the hardware drops the rest, and Wario or
+     an enemy is see-through for that frame (as on the console). `sprite_limit = false` draws them all;
+     mode 3 is timed for the first ten still, so the game sees no difference.
+   - **A slot's first frame** (2026-12-04): a slot just taken can hold the screen place (0x0D/0x0E) and
+     frame of the object before it for one frame (seen with thrown objects, flags 0xC1, then 0xCB); the
+     game does not draw it then (bit 1 clear) and its code puts both right in the next frame. Objects
+     made at a block start with bit 4 set (not drawn) for two frames. The wider view leaves out a slot
+     taken since the frame before unless the game draws it (an enemy showed another's tiles for a frame).
    - **The object table** (2026-12-03): eight slots of 32 bytes at WRAM 0xD000 (bank 1); a slot is
      copied to 0xD100 while it runs. Byte 0 the flags (bit 0 in use, bit 1 drawn: set by the window
      test above and cleared for hidden objects too, bit 4 not drawn, bit 7 drawn in front), bytes
