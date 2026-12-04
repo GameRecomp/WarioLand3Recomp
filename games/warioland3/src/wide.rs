@@ -43,7 +43,10 @@ const SLOT: usize = 32;
 /// object's place, ended by 0x80. `camera` (the screen's world position) tells which of the
 /// places OAM's 8 bits could mean. With each sprite whether the game draws it too (its object
 /// has bit 1); the others lie beyond its window, though their frames may reach onto the screen.
-pub fn objects(bus: &Bus, camera: (i32, i32)) -> Vec<(Sprite, bool)> {
+/// Slots in `fresh` (a bit each) are left out unless the game draws them: taken this frame, they
+/// may still hold the place and frame of the object before (a thrown one's first frame), which
+/// the game puts right when its code first runs.
+pub fn objects(bus: &Bus, camera: (i32, i32), fresh: u8) -> Vec<(Sprite, bool)> {
     let w = bus.wram_banks();
     let rom = bus.rom();
     let mut out = Vec::new();
@@ -57,6 +60,9 @@ pub fn objects(bus: &Bus, camera: (i32, i32)) -> Vec<(Sprite, bool)> {
             // Within the game's window (bank 0x18, 0x707B) only what the game draws.
             let (wy, wx) = (word(3) - camera.1, word(5) - camera.0);
             if o[0] & 2 == 0 && (-24..176).contains(&wy) && (-24..184).contains(&wx) {
+                continue;
+            }
+            if o[0] & 2 == 0 && fresh & 1 << slot != 0 {
                 continue;
             }
             // The 8-bit place nearest the world position less the camera's.
@@ -232,6 +238,26 @@ pub struct Levels {
     /// The blocks within reach of `make_objects` the frame before, and in which room.
     reach: Option<(Rect, Rect)>,
     made: u64,
+    /// Each slot's object as of the frame before.
+    slots: Slots,
+}
+
+/// Each slot's object: its back-pointer and byte 7 (none: the slot is free).
+type Slots = [Option<(u8, u8, u8)>; 8];
+
+/// The slots taken since `before` (a bit each), and what each holds now.
+fn fresh_slots(bus: &Bus, before: &Slots) -> (u8, Slots) {
+    let w = bus.wram_banks();
+    let mut now = [None; 8];
+    let mut fresh = 0;
+    for (slot, n) in now.iter_mut().enumerate() {
+        let o = &w[OBJECTS + slot * SLOT..][..SLOT];
+        *n = (o[0] & 1 != 0).then_some((o[1], o[2], o[7]));
+        if n.is_some() && *n != before[slot] {
+            fresh |= 1 << slot;
+        }
+    }
+    (fresh, now)
 }
 
 /// The world the camera can show in this room: its bounds for the screen's top left (Wario
@@ -314,7 +340,9 @@ impl Surroundings for Levels {
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
         let o = self.find(bus);
         self.room = o.map(|_| room(bus));
-        let now = o.map(|c| objects(bus, c)).unwrap_or_default();
+        let (fresh, slots) = fresh_slots(bus, &self.slots);
+        self.slots = slots;
+        let now = o.map(|c| objects(bus, c, fresh)).unwrap_or_default();
         self.shown = std::mem::replace(&mut self.next, now);
         if o.is_none() {
             self.shown.clear();
