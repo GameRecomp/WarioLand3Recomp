@@ -156,10 +156,13 @@ const WARIO_REACH: (i32, i32, i32, i32) = (40, 40, 56, 16);
 type Rect = (i32, i32, i32, i32);
 
 /// How far beyond the screen objects are made at most: inside the game's window where it keeps
-/// them (111 pixels left, right and below, 92 above; bank 0x18, 0x7116), less a block.
-const MAKE_SIDES: i32 = 95;
+/// them (111 pixels left, right and below, 92 above; bank 0x18, 0x7116), less half a block to
+/// the sides and below. An object's sprites reach up to 16 pixels beyond its place (a stilt's cap
+/// left of its pole, over a pole of background tiles): made only as its place comes into view,
+/// the pole showed without its cap for a few frames at the view's edge.
+const MAKE_SIDES: i32 = 103;
 const MAKE_ABOVE: i32 = 76;
-const MAKE_BELOW: i32 = 95;
+const MAKE_BELOW: i32 = 103;
 /// Slots left free for the game's own (it makes the objects of the column it streams in).
 const KEEP_FREE: usize = 2;
 

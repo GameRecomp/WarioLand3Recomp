@@ -334,6 +334,11 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] W3's stilts at the view's edge (the maintainer: parts of them flickering): a stilt is a pole of
+      background tiles under an object (its cap and the pole's top), and objects were made only as
+      their place came into the view, so the pole showed without its cap for a few frames; now
+      made up to 103 pixels beyond the screen (the game keeps them to 111), so the sprites reaching
+      16 pixels beyond their place show with the pole
 - [x] A screen continued from its own background keeps a side that fitted for 8 frames more
       (`FIT_HOLD`): the golf's choice of courses rewrites the map beside the screen as it scrolls,
       and each press of left or right showed black bars for a few frames
@@ -450,7 +455,7 @@ of a wider one; the game's state is never changed for the view, except by the op
       alive; those ahead from 24 pixels beyond the screen, where the game makes them
 - [x] A gameplay change (as sml2-rs), part of the wider view (no setting since 2026-12-03, the maintainer's
       call: `rc_platform::WIDE_OBJECTS`, a constant, keeps it apart in the code): objects
-      made as far beyond the screen as the view reaches (at most 95 pixels to the sides and below, 76
+      made as far beyond the screen as the view reaches (at most 103 pixels to the sides and below, 76
       above, inside the game's window where it keeps them), as the game makes them (docs/RESEARCH.md),
       by the game module between frames while the game waits (`Surroundings::objects_for_view`); a block
       only as it comes into reach, as the game's columns; two slots left to the game. A slot made so is
