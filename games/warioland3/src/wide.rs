@@ -334,11 +334,13 @@ const STORY: u8 = 19;
 
 /// The frame textures of screens without a map (their tiles' shapes, `TileKey::shape_hash`): the
 /// orange checks around the map and the level names, the green ones around the attract demo's
-/// lesson. The tiles at the picture's edge carry its border line, so the texture comes from these.
-const FRAME_TEXTURES: [u64; 3] = [
+/// lesson, the red and green ones around the pause menu (one tile in two palettes). The tiles at
+/// the picture's edge carry its border line, so the texture comes from these.
+const FRAME_TEXTURES: [u64; 4] = [
     0x4c8c_2d06_23b7_90d5,
     0xd519_a355_a976_1bad,
     0x8463_251c_d857_f4dd,
+    0x83f0_d668_e6d7_fcd3,
 ];
 
 impl Surroundings for Levels {

@@ -56,8 +56,9 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    - **Frame textures** (2026-12-03): the map's frame is the orange check 4c8c2d0623b790d5, flipped
      both ways every other row; the tiles at the map picture's edge (63ee98...) carry its dark border.
      The attract demo's lesson sits in green checks of two tiles (d519a355..., 8463251c...)
-     alternating by row and column; its edge tiles differ left and right. (Shapes as
-     `TileKey::shape_hash`.)
+     alternating by row and column; its edge tiles differ left and right. The pause menu's red and
+     green checks are one tile (83f0d668e6d7fcd3) in palettes 1 and 2 alternating by row and column,
+     the screen's outer columns (2026-12-04). (Shapes as `TileKey::shape_hash`.)
    - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often
