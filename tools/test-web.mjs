@@ -7,7 +7,8 @@
 //   tools/build-web build/site && node tools/test-web.mjs build/site "orig/Wario Land 3 (World) (En,Ja).gbc"
 //
 // Needs firefox and geckodriver on the PATH. Screenshots (RC_WEB_SHOTS=DIR) show the game: keep
-// them on your machine.
+// them on your machine. RC_WEB_SOUNDFONT=file.sf2: a SoundFont of yours added as "Add SoundFont"
+// does and MUSIC INSTRUMENTS chosen (docs/PLAN.md M6d).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -22,6 +23,7 @@ if (!siteArg || !romArg) {
 const site = path.resolve(siteArg);
 const rom = path.resolve(romArg);
 const shots = process.env.RC_WEB_SHOTS;
+const soundFont = process.env.RC_WEB_SOUNDFONT && path.resolve(process.env.RC_WEB_SOUNDFONT);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const TYPES = {
@@ -168,7 +170,7 @@ try {
   const settingsText = () => js('return window.__player.settings()');
   const scene = () => js('return window.__player.scene()');
   // A line of the browser's menu, by its place (shell.rs ITEMS), from the first.
-  const LINE = { colours: 2, tiles: 8, pack: 10, view: 11, fps: 15 };
+  const LINE = { colours: 2, music: 7, tiles: 10, pack: 12, view: 13, fps: 17 };
   async function change(line, presses = 1) {
     await key(K.f1);
     for (let i = 0; i < line; i++) await key(K.down);
@@ -192,7 +194,8 @@ try {
     return /^\d+ FPS \d+ Hz$/.test(t) && Number(t.split(' ')[0]) > 30 && t;
   }, 10);
   check(!!shownFps, `the frames a second shown (${shownFps})`);
-  await change(LINE.view);
+  // From the default (the window's shape) past the original to 16:9.
+  await change(LINE.view, 2);
   const wide = await until(async () => {
     const sc = await scene();
     return Math.abs(sc[8] / sc[9] - 16 / 9) < 0.02 && sc;
@@ -300,6 +303,25 @@ try {
   check(!!was && same(await progress(), was), 'the exported JSON save comes back by import');
   const e3 = await errors();
   check(e3.length === 0, `no errors with the pack ${e3.length ? JSON.stringify(e3) : ''}`);
+  if (soundFont) {
+    // A SoundFont as "Add SoundFont" keeps it, then the music by its instruments.
+    const el = await wd('POST', `${S}/element`, { using: 'css selector', value: '#soundfont-input' });
+    await js("document.getElementById('soundfont-input').hidden = false");
+    await wd('POST', `${S}/element/${Object.values(el)[0]}/value`, { text: soundFont });
+    const added = await until(async () => {
+      const t = await text('message');
+      return t.startsWith('SoundFont') && t;
+    }, 60);
+    check(!!added, `a SoundFont is added (${added})`);
+    await change(LINE.music);
+    check((await settingsText()).includes('music = instruments'), 'the menu plays the music by instruments');
+    await go(`${base}/play.html`);
+    await watchErrors();
+    check(!!(await until(async () => (await colours()) > 4, 30)), 'with the SoundFont kept the game runs again');
+    await sleep(3000);
+    const e4 = await errors();
+    check(e4.length === 0, `no errors with the instruments ${e4.length ? JSON.stringify(e4) : ''}`);
+  }
   await js("localStorage.removeItem('warioland3.cfg')");
   await go(`${base}/index.html`);
   const again = await until(() => js("return [...document.querySelectorAll('#systems button')].some((b) => b.textContent.startsWith('Continue'))"), 10);

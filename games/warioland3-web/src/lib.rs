@@ -117,9 +117,26 @@ impl Host for WebHost {
     }
 
     fn audio(&mut self, samples: &[i16]) {
-        IO.with(|io| io.borrow_mut().audio.extend_from_slice(samples));
+        let mut samples = samples.to_vec();
+        shell::mix_music(&mut samples);
+        IO.with(|io| io.borrow_mut().audio.extend_from_slice(&samples));
+    }
+
+    fn music_channels(&self) -> u8 {
+        shell::music_channels()
+    }
+
+    fn music_chords(&self) -> bool {
+        shell::music_chords()
+    }
+
+    fn music(&mut self, events: &[(usize, rc_runtime::hw::music::Event)]) {
+        shell::music(events);
     }
 }
+
+/// The game's instrument map for `music = instruments` (the window's).
+const MUSIC_MAP: &str = include_str!("../../../assets/music/warioland3.toml");
 
 /// `len` bytes for the page to fill (never freed: the page asks a few times).
 #[no_mangle]

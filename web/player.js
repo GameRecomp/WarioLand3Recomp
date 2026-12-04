@@ -222,6 +222,36 @@ packInput.addEventListener('change', async () => {
   packInput.value = '';
 });
 
+// The SoundFont for `music = instruments` (the window's music/): one .sf2 file, kept in this
+// browser's storage (music/), given to the runtime at the start and when added.
+const musicDir = await dir.getDirectoryHandle('music', { create: true });
+async function loadSoundFont() {
+  for await (const [n, h] of musicDir.entries()) {
+    if (h.kind !== 'file' || !n.toLowerCase().endsWith('.sf2')) continue;
+    const data = new Uint8Array(await (await h.getFile()).arrayBuffer());
+    // The runtime takes the copy over (and frees it once read).
+    return rt.wl3_soundfont(copyIn(data), data.length) === 1;
+  }
+  return false;
+}
+await loadSoundFont();
+const soundFontInput = document.getElementById('soundfont-input');
+document.getElementById('soundfont-add').onclick = () => soundFontInput.click();
+soundFontInput.addEventListener('change', async () => {
+  const f = soundFontInput.files[0];
+  soundFontInput.value = '';
+  if (!f) return;
+  const old = [];
+  for await (const [n] of musicDir.entries()) old.push(n);
+  for (const n of old) await musicDir.removeEntry(n);
+  const w = await (await musicDir.getFileHandle(f.name.toLowerCase().endsWith('.sf2') ? f.name : `${f.name}.sf2`, { create: true })).createWritable();
+  await w.write(await f.arrayBuffer());
+  await w.close();
+  message(await loadSoundFont()
+    ? `SoundFont "${f.name}" added: choose MUSIC INSTRUMENTS in the settings (F1).`
+    : `"${f.name}" is no SoundFont 2 file the player can read.`);
+});
+
 // Input.
 let keys = 0;
 let fast = false;

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 20] = [
+const ITEMS: [Item; 21] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -26,6 +26,7 @@ const ITEMS: [Item; 20] = [
     Item::SpriteLimit,
     Item::Language,
     Item::Volume,
+    Item::Music,
     Item::Gamepad,
     Item::Touch,
     Item::Tiles,
@@ -83,6 +84,9 @@ struct Shell {
     prepared_for: Option<(u64, usize, bool)>,
     /// The levels' names (from the cartridge) for the developer menu.
     level_names: Vec<String>,
+    /// `music = instruments`: the SoundFont's instruments, when the page gave one
+    /// ([`wl3_soundfont`]).
+    instruments: Option<rc_platform::music::Instruments>,
     out: Out,
 }
 
@@ -275,6 +279,65 @@ pub fn sprite_limit() -> bool {
     SHELL.with(|s| s.borrow().settings.sprite_limit)
 }
 
+/// The channels the instruments play (none without a SoundFont or with `music = original`).
+pub fn music_channels() -> u8 {
+    SHELL.with(|s| {
+        let s = s.borrow();
+        match &s.instruments {
+            Some(i) if s.settings.instruments() => i.translator.map.channels,
+            _ => 0,
+        }
+    })
+}
+
+pub fn music_chords() -> bool {
+    SHELL.with(|s| {
+        let s = s.borrow();
+        s.instruments
+            .as_ref()
+            .is_none_or(|i| i.translator.map.chords)
+    })
+}
+
+/// The music's notes for the next samples.
+pub fn music(events: &[(usize, rc_runtime::hw::music::Event)]) {
+    SHELL.with(|s| {
+        if let Some(i) = &mut s.borrow_mut().instruments {
+            i.notes(events);
+        }
+    });
+}
+
+/// The instruments played into the samples (while `music = instruments`).
+pub fn mix_music(samples: &mut [i16]) {
+    SHELL.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if let (Some(i), true) = (&mut s.instruments, s.settings.instruments()) {
+            i.mix(samples);
+        }
+    });
+}
+
+/// The SoundFont the page keeps (`music/` in its storage, the first `.sf2`): `len` bytes at `p`
+/// from [`crate::wl3_alloc`], taken over (freed once read). 1 when its instruments loaded.
+#[no_mangle]
+pub extern "C" fn wl3_soundfont(p: *mut u8, len: usize) -> u32 {
+    if len == 0 {
+        return 0;
+    }
+    // SAFETY: `p` is a vector of exactly `len` bytes `wl3_alloc` made and forgot, filled by the
+    // page, which does not use it again.
+    let data = unsafe { Vec::from_raw_parts(p, len, len) };
+    let map = rc_platform::music::load_map(None, None, crate::MUSIC_MAP);
+    let loaded = rc_platform::music::Instruments::new(&data, map);
+    drop(data);
+    SHELL.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.instruments = loaded.ok();
+        u32::from(s.instruments.is_some())
+    })
+}
+
 pub fn wants_objects() -> bool {
     SHELL.with(|s| {
         let s = s.borrow();
@@ -432,6 +495,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                         let mut m = Menu::with_items(s.settings.clone(), &ITEMS);
                         m.packs = s.packs.clone();
                         m.level_names = s.level_names.clone();
+                        m.soundfont = s.instruments.is_some();
                         Some(m)
                     }
                     None => None,
@@ -452,6 +516,12 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                         Outcome::Changed(_) => {
                             // Everything takes effect at once here.
                             m.restart = false;
+                            if m.settings.instruments() != s.settings.instruments() {
+                                // What the instruments play ends; on, from the next note.
+                                if let Some(i) = &mut s.instruments {
+                                    i.silence();
+                                }
+                            }
                             s.settings = m.settings.clone();
                             changed = true;
                             out |= 2;
