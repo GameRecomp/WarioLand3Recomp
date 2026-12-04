@@ -61,7 +61,7 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture (at a level's side the view stops there, no bars, the picture off the middle); with it, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | original, 100 |
 | `interpolate` (menu: SMOOTH SCROLL) | the camera and the objects drawn between the game's frames, in fractions of a pixel: at 60 Hz each frame half way from the one before (half a frame later), on faster displays a picture each refresh | off |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
-| `show_fps` | the game's frames a second in the top left corner, and the pictures shown a second (the display's rate when smoothing) | off |
+| `show_fps` | the game's frames a second in the top left corner, and the pictures shown a second (the display's rate when smoothing); on Android a second line with the display's measured rate and what the system answered the rate asked | off |
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 

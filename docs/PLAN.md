@@ -595,6 +595,12 @@ exact model (a deadline check per instruction) already costs only about 0.075 ms
     The PPU's own tile layer (any view, tiles as textures) fell from 250 to 160 µs a frame (103 without
     it). Every frame's view, its pixels and its tile layer, is the same as before to the bit
     (`RC_VIEWHASH`, the title and demo and the first level at three view sizes).
+11. **The tiles' atlas** (2026-12-04): its maps with the fast hash, a run of a quad continued by one
+    compare of the raw pixel source, a patch's rows inside the picture copied whole. The first level
+    (`tiles_cost` in `tests/wide.rs`), the time a frame for the tiles, median: 16:9 at factor 8 from
+    0.67 to 0.43 ms, 21:9 at zoom 75 % and factor 4 from 1.21 to 0.78 ms. The atlas's output, every
+    upload, quad and corner, is the same to the bit (`RC_BENCH_EXACT=1`: every texture smoothed in its
+    frame, so the output does not depend on the time; its hash compared).
 
 ## Tiles as textures
 
@@ -696,3 +702,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **Wide enemies with the wider view, not a setting** (the maintainer's call): making objects as far beyond the screen as the view reaches comes with `view`/`zoom`; the `wide_objects` setting and its menu line are gone (an old file's line is read and ignored). The change to the game stays apart in the code only, by a constant (`rc_platform::WIDE_OBJECTS`) that nothing in the game can change. |
 | 2026-12-04 | **The sprite limit a setting, on by default** (the maintainer: Wario and enemies see-through for a moment): the PPU drops objects past ten a line as the hardware does; `sprite_limit = false` draws them all but times mode 3 for ten, so the frames the game sees, and the frame hashes, stay the original's. |
 | 2026-12-04 | **The wider view stops at a room's sides** (the maintainer: no bars left and right in a level, Wario in the middle as long as possible, rooms narrower than the view as they were, the original untouched): where the room's left and right edges (the camera's bounds plus the screen) lie farther apart than the shown view is wide, the view is kept inside them and the screen moves off its middle (`screen_place`; the game module gives the sides). The picture itself, the game's frames and the view without a room are unchanged; smoothing moves the view by its own step and the objects by the camera's, which are the same wherever the view is in the middle. In the 25 level runs the frames with a bar at the view's left edge fell from 63 070 to 13 186, at the right from 34 044 to 12 709 (narrow rooms, fades). |
+| 2026-12-04 | **Android: asked for 120 Hz again and again, not a game** (the maintainer: still 60 Hz on a 120 Hz phone): the request is repeated every ten seconds (one made before the window shows may be lost), the manifest no longer says `appCategory="game"` (systems cap games' frame rate: a default of 60 for games, a maker's game service), and with `show_fps` a second line shows the display's measured rate and what the system answered. Untested on a phone. |

@@ -83,6 +83,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      about 100 frames have a line with more than ten objects; the hardware drops the rest, and Wario or
      an enemy is see-through for that frame (as on the console). `sprite_limit = false` draws them all;
      mode 3 is timed for the first ten still, so the game sees no difference.
+   - **Objects gone with smoothed tiles** (2026-12-04): with `tiles = smooth` an object's tiles are
+     smoothed with what is around them, so a moving object needs new textures most frames; only so
+     many are smoothed a frame (2 ms; about 26 at factor 8 while 183 were wanted in the first level),
+     and the rest were left out of the frame, the background's quads covering the object: Wario or an
+     enemy gone for a frame or more, the limit off or not. They are drawn plain now until smoothed.
    - **A slot's first frame** (2026-12-04): a slot just taken can hold the screen place (0x0D/0x0E) and
      frame of the object before it for one frame (seen with thrown objects, flags 0xC1, then 0xCB); the
      game does not draw it then (bit 1 clear) and its code puts both right in the next frame. Objects
