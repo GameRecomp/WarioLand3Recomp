@@ -103,8 +103,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] CI skeleton: audit, fmt/clippy/test on Linux, Windows, macOS (SDL3 built from source), the wasm crates
 - [ ] CI green on GitHub (not pushed yet)
 - [x] SDL3 from source, linked statically (`--features sdl-static`), builds and runs here
-- [x] Icon (`tools/icons/warioland3.svg`, a drawing of our own: no Nintendo artwork), used by the AppImage
-      and the page
+- [x] Icon (`tools/icons/warioland3.svg`, a yellow cap with a W and a 3, a drawing of our own: no Nintendo
+      artwork), used by the AppImage and the page
 - [x] `CMakeLists.txt` + `.vscode/` as the optional IDE front end (as TechnoMageRecomp): cargo underneath,
       the default target lifts again when the dump, the manifest, the seeds or the recompiler changed
       (48 s from nothing here), `run`, `run-headless`, `wl3save`, the checks as CTest tests, launch

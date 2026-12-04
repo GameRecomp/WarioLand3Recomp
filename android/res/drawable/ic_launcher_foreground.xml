@@ -1,26 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- The launcher icon's foreground layer: the music box and the note of
-     tools/icons/warioland3.svg (its 128 units, the same shapes), scaled into the middle of the
-     adaptive icon's 108 so every launcher's mask leaves it whole (the safe circle is 66 wide). -->
+<!-- The launcher icon's foreground layer: the cap and the 3 of tools/icons/warioland3.svg (its 128
+     units, the same shapes), scaled into the middle of the adaptive icon's 108 so every launcher's
+     mask leaves it whole (the safe circle is 66 wide). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- The drawing spans x 22..106 and y 16..104 of the SVG: its middle (64, 60) to (54, 54), at
-         0.52 so its farthest corner stays 31.6 from the middle, inside the safe circle (33). -->
-    <group android:scaleX="0.52" android:scaleY="0.52"
-        android:translateX="20.72" android:translateY="22.8">
-        <!-- rect x22 y70 84x34 rx8 -->
+    <!-- The drawing spans x 14..119 and y 16..123 of the SVG: its middle (66, 70) to (54, 54), at
+         0.5 so its farthest point (the 3's lower right, 66 away) stays inside the safe circle (33). -->
+    <group android:scaleX="0.5" android:scaleY="0.5"
+        android:translateX="21" android:translateY="19">
+        <!-- the crown and the light on it -->
+        <path android:fillColor="#F2C318"
+            android:pathData="M18,72 C18,34 38,16 62,16 C86,16 106,34 106,72 C96,80 28,80 18,72 Z" />
+        <path android:fillColor="#FBE27A"
+            android:pathData="M30,50 C34,33 46,24 58,23 C48,30 40,40 36,54 Z" />
+        <!-- the visor and its band -->
         <path android:fillColor="#D9A520"
-            android:pathData="M30,70 H98 A8,8 0 0 1 106,78 V96 A8,8 0 0 1 98,104 H30 A8,8 0 0 1 22,96 V78 A8,8 0 0 1 30,70 Z" />
-        <!-- rect x28 y78 72x18 rx9 -->
-        <path android:fillColor="#8A5A10"
-            android:pathData="M37,78 H91 A9,9 0 0 1 100,87 A9,9 0 0 1 91,96 H37 A9,9 0 0 1 28,87 A9,9 0 0 1 37,78 Z" />
-        <!-- the cylinder's pins: circles r3 -->
-        <path android:fillColor="#F6DD7A"
-            android:pathData="M35,83 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M49,91 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M63,83 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M77,91 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z M89,85 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
-        <!-- the note -->
-        <path android:fillColor="#F6DD7A"
-            android:pathData="M74,22 v34 a10,9 0 1,1 -6,-8.5 v-20 l22,-6 v8 z" />
+            android:pathData="M14,70 C28,77 96,77 110,70 C112,81 94,92 62,92 C30,92 12,81 14,70 Z" />
+        <path android:fillColor="#A8740E"
+            android:pathData="M14,70 C28,77 96,77 110,70 C110,74 108,77 106,79 C90,84 34,84 18,79 C16,77 14,74 14,70 Z" />
+        <!-- the badge and its W -->
+        <path android:fillColor="#FFFFFF"
+            android:pathData="M40,48 A22,20 0 0 1 84,48 A22,20 0 0 1 40,48 Z" />
+        <path android:strokeColor="#3B1F6E" android:strokeWidth="6.5"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M48,39 L54.5,58 L62,45 L69.5,58 L76,39" />
+        <!-- the 3: white on a violet outline -->
+        <path android:strokeColor="#3B1F6E" android:strokeWidth="15"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M89,89 C91,82 109,81 109,91 C109,97 103,99 98,99 C104,99 111,101 111,109 C111,120 91,120 88,112" />
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="8"
+            android:strokeLineJoin="round" android:strokeLineCap="round"
+            android:pathData="M89,89 C91,82 109,81 109,91 C109,97 103,99 98,99 C104,99 111,101 111,109 C111,120 91,120 88,112" />
     </group>
 </vector>

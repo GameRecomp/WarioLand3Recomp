@@ -1,13 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: MIT -->
-<!-- WarioLand3Recomp's icon: a music box's comb and cylinder under a note, our own drawing. -->
+<!-- WarioLand3Recomp's icon: a yellow cap with a W on its badge and a 3, our own drawing. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <rect x="6" y="6" width="116" height="116" rx="26" fill="#3b1f6e"/>
-  <rect x="22" y="70" width="84" height="34" rx="8" fill="#d9a520"/>
-  <rect x="28" y="78" width="72" height="18" rx="9" fill="#8a5a10"/>
-  <g fill="#f6dd7a">
-    <circle cx="38" cy="83" r="3"/><circle cx="52" cy="91" r="3"/><circle cx="66" cy="83" r="3"/>
-    <circle cx="80" cy="91" r="3"/><circle cx="92" cy="85" r="3"/>
-  </g>
-  <path d="M74 22 v34 a10 9 0 1 1 -6 -8.5 v-20 l22 -6 v8 z" fill="#f6dd7a"/>
+  <!-- the crown and the light on it -->
+  <path d="M18,72 C18,34 38,16 62,16 C86,16 106,34 106,72 C96,80 28,80 18,72 Z" fill="#f2c318"/>
+  <path d="M30,50 C34,33 46,24 58,23 C48,30 40,40 36,54 Z" fill="#fbe27a"/>
+  <!-- the visor and its band -->
+  <path d="M14,70 C28,77 96,77 110,70 C112,81 94,92 62,92 C30,92 12,81 14,70 Z" fill="#d9a520"/>
+  <path d="M14,70 C28,77 96,77 110,70 C110,74 108,77 106,79 C90,84 34,84 18,79 C16,77 14,74 14,70 Z" fill="#a8740e"/>
+  <!-- the badge and its W -->
+  <path d="M40,48 A22,20 0 0 1 84,48 A22,20 0 0 1 40,48 Z" fill="#ffffff"/>
+  <path d="M48,39 L54.5,58 L62,45 L69.5,58 L76,39" fill="none" stroke="#3b1f6e" stroke-width="6.5"
+        stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- the 3: white on a violet outline -->
+  <path d="M89,89 C91,82 109,81 109,91 C109,97 103,99 98,99 C104,99 111,101 111,109 C111,120 91,120 88,112"
+        fill="none" stroke="#3b1f6e" stroke-width="15" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M89,89 C91,82 109,81 109,91 C109,97 103,99 98,99 C104,99 111,101 111,109 C111,120 91,120 88,112"
+        fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
 </svg>
