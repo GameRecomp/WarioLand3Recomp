@@ -92,6 +92,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      Smoothing took the background's textures first, so while the background brought many new ones
      (Wario climbing a ladder: the view scrolling up, a wider view a wide row a few frames) Wario
      stayed plain for long; the objects' textures are smoothed first now (few, and the same again).
+   - **Wario's place** (2026-12-04): his place in the world is WRAM 0xCA61 (y) and 0xCA63 (x), words
+     high byte first (found by searching WRAM for a word that follows his sprites plus the camera; it
+     holds in 98.5 % of the frames to the pixel, the rest a pixel or two of bobbing). His 6–8 OAM
+     entries (palette 0, bank 0) are written in an order that changes with his animation frame, and an
+     effect (dust) put before them moves them all one index on.
    - **A slot's first frame** (2026-12-04): a slot just taken can hold the screen place (0x0D/0x0E) and
      frame of the object before it for one frame (seen with thrown objects, flags 0xC1, then 0xCB); the
      game does not draw it then (bit 1 clear) and its code puts both right in the next frame. Objects
