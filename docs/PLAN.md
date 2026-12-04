@@ -339,7 +339,8 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       (the level sent to its door steps with Wario's place in the room while it fades in), then Wario
       put where the fight is: lifted out of the pipe some doors leave him in, or set beside the boss
       (docs/RESEARCH.md "Rooms and doors"); `RC_TELEPORT=bossK@N`, `final@N`. **(open)** the tenth
-      boss; in N1 Wario stands hidden behind the floor at first
+      boss; in N1 the door's pipe leaves Wario below the arena, out of the picture while the camera
+      shows the boss (the game's rise out of the pipe is not reproduced)
 - [x] The Japanese map names from the outline font: their pictures (bank 36) are read as cells on a
       fixed 8-pixel pitch where a group of a line is not proportional pieces (the code and the name
       are groups apart), each cell keyed in `lines.txt` (89 shapes of 86 characters, matched against
