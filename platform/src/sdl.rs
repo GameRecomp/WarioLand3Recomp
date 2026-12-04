@@ -102,6 +102,9 @@ pub struct Window {
     /// The frame rate asked of Android for the window's surface, and for which surface.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     rate_asked: (usize, u32),
+    /// What Android answered the frame rate asked (shown under the frames a second; empty
+    /// elsewhere).
+    rate_status: String,
 }
 
 /// The atlas texture's side until the first frame with tiles sets it.
@@ -310,6 +313,7 @@ impl Window {
                 measure_next: false,
                 present_gaps: Vec::new(),
                 rate_asked: (0, 0),
+                rate_status: String::new(),
             })
         }
     }
@@ -627,12 +631,18 @@ impl Window {
                 std::ptr::null_mut(),
             );
             let asked = (native as usize, rate.to_bits());
-            if native.is_null() || asked == self.rate_asked {
+            if native.is_null() {
+                self.rate_status = "NO SURFACE".into();
+                return;
+            }
+            // Again every ten seconds too: a request made before the window shows may be lost.
+            if asked == self.rate_asked && self.frames % 600 != 1 {
                 return;
             }
             self.rate_asked = asked;
             let lib = dlopen(c"libandroid.so".as_ptr(), 2);
             if lib.is_null() {
+                self.rate_status = "NO LIBANDROID".into();
                 return;
             }
             // Android 12 on: the change asked for always (strategy 1), not only where the switch
@@ -648,12 +658,18 @@ impl Window {
             } else {
                 let f = dlsym(lib, c"ANativeWindow_setFrameRate".as_ptr());
                 if f.is_null() {
+                    self.rate_status = "ANDROID TOO OLD".into();
                     return;
                 }
                 let set: extern "C" fn(*mut c_void, f32, i8) -> i32 = std::mem::transmute(f);
                 set(native, rate, 0)
             };
             eprintln!("display: asked for {rate:.0} Hz ({r})");
+            self.rate_status = match (rate, r) {
+                (0.0, _) => "ASK NONE".into(),
+                (_, 0) => format!("ASK {rate:.0} OK"),
+                (_, e) => format!("ASK {rate:.0} ERR {}", e.unsigned_abs()),
+            };
         }
     }
 
@@ -1048,11 +1064,22 @@ impl Window {
     fn draw_fps(&mut self) {
         // The game's frames a second, and the pictures shown (more when smoothing on a fast
         // display).
-        const W: usize = 6 * 15 + 3;
-        const H: usize = 9;
+        // On Android a second line: the display's rate as measured, and what the system
+        // answered the rate asked of it.
+        const W: usize = 6 * 20 + 3;
+        const H: usize = 18;
         let text = format!("{:.0} FPS {:.0} HZ", self.fps, self.hz);
-        let mut px = vec![[16, 16, 32, 180]; W * H];
+        let second = (!self.rate_status.is_empty())
+            .then(|| format!("{:.0} HZ {}", self.refresh, self.rate_status));
+        let lines = 1 + usize::from(second.is_some());
+        let h = 9 * lines;
+        let mut px = vec![[0, 0, 0, 0]; W * H];
+        px[..W * h].fill([16, 16, 32, 180]);
         crate::menu::text_in(&mut px, W, 2, 1, &text, [240, 240, 240, 255]);
+        if let Some(t) = &second {
+            crate::menu::text_in(&mut px, W, 2, 10, t, [240, 240, 240, 255]);
+        }
+        let longest = text.len().max(second.as_ref().map_or(0, String::len));
         let scale = self.picture_rect().w / SCREEN_W as f32;
         // SAFETY: the renderer is alive; the texture is W × H RGBA, filled with as many pixels.
         unsafe {
@@ -1076,19 +1103,19 @@ impl Window {
                 px.as_ptr().cast(),
                 (W * 4) as i32,
             );
-            // As wide as the text.
-            let w = (6 * text.len() + 3).min(W) as f32;
+            // As wide as the text, its lines high.
+            let w = (6 * longest + 3).min(W) as f32;
             let src = SDL_FRect {
                 x: 0.0,
                 y: 0.0,
                 w,
-                h: H as f32,
+                h: h as f32,
             };
             let dst = SDL_FRect {
                 x: scale,
                 y: scale,
                 w: w * scale,
-                h: H as f32 * scale,
+                h: h as f32 * scale,
             };
             SDL_RenderTexture(self.renderer, self.fps_texture, &src, &dst);
         }

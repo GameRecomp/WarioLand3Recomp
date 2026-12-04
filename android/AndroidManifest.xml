@@ -5,7 +5,8 @@
      and calling SDL_main. The launcher icon is in res/ (vector drawables of
      tools/icons/warioland3.svg's shapes, an adaptive icon). The converter adds the game's code
      and the player's dump to assets/data. tools/build-android puts the version (VERSION) in place of versionCode and
-     versionName. -->
+     versionName. No appCategory "game": systems that cap games' frame rate (a default of 60 for games, a
+     maker's game service) would keep the display at 60 Hz whatever the window asks. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.gamerecomp.warioland3recomp"
     android:versionCode="1"
@@ -26,7 +27,6 @@
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:hardwareAccelerated="true"
-        android:appCategory="game"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity
             android:name="org.libsdl.app.SDLActivity"
