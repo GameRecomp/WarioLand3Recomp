@@ -229,7 +229,12 @@ impl Atlas {
         let tile_px = smooth.then(|| tiles::tile_pixels(frame));
         let mut wanted: Vec<(Quad, TextureId, Source)> = Vec::new();
         let mut patch = [[0u8; 4]; tiles::PATCH * tiles::PATCH];
+        // Where the objects' quads begin in `wanted`.
+        let mut objects_from = 0;
         for (n, layer) in [&frame.bg, &frame.obj].into_iter().enumerate() {
+            if n == 1 {
+                objects_from = wanted.len();
+            }
             let pixels = tile_px.as_deref().map(|t| tiles::layer_pixels_of(t, layer));
             for q in tiles::quads(layer, frame.width) {
                 let key = frame.tiles[usize::from(q.tile)];
@@ -273,12 +278,16 @@ impl Atlas {
                 wanted.push((q, id, source));
             }
         }
-        // The slots this frame keeps, then the textures it lacks, made together.
+        // The slots this frame keeps, then the textures it lacks, made together: the objects'
+        // first, as smoothing takes them in this order while the time lasts (a scrolling
+        // background brings many new tiles a frame, Wario and the enemies few, the same again).
         let mut missing: Vec<(TileKey, Option<Vec<tiles::Px>>)> = Vec::new();
         let mut missing_ids = Vec::new();
         let mut missing_text: Vec<(TextureId, tiles::Texture)> = Vec::new();
         let mut seen: HashSet<TextureId, Fast> = HashSet::default();
-        for (_, id, source) in &mut wanted {
+        let len = wanted.len();
+        for i in (objects_from..len).chain(0..objects_from) {
+            let (_, id, source) = &mut wanted[i];
             let slot = self.slots.get(id).copied();
             if let Some(s) = slot {
                 self.slot_used[s as usize] = self.frames;
@@ -463,6 +472,52 @@ mod tests {
             assert_eq!(p.quads.len(), 40);
         }
         assert!(atlas.plain_for_now.is_empty(), "all smoothed since");
+    }
+
+    #[test]
+    fn objects_are_smoothed_before_the_background() {
+        // 40 background tiles never seen and one object's: the object's smoothed in the first
+        // frame, however many background tiles wait.
+        let mut frame = TileFrame::new(8 * 40, 16);
+        frame.clear();
+        let key = |t: u8| TileKey {
+            data: [t; 16],
+            colors: [0x00ff_0000, 0x0000_ff00, 0x0000_00ff, u32::from(t)],
+            transparent: false,
+        };
+        for t in 0..40u8 {
+            let id = frame.id(key(t));
+            for y in 0..8 {
+                for x in 0..8 {
+                    frame.bg[y * frame.width + usize::from(t) * 8 + x] =
+                        rc_hw::tiles::pack(id, x as u8, y as u8);
+                }
+            }
+        }
+        let object = frame.id(TileKey {
+            transparent: true,
+            ..key(200)
+        });
+        for y in 0..8 {
+            for x in 0..8 {
+                frame.obj[(8 + y) * frame.width + 100 + x] =
+                    rc_hw::tiles::pack(object, x as u8, y as u8);
+            }
+        }
+        let mut textures = Textures::new(tiles::Mode::Smooth, None, None);
+        let mut atlas = Atlas::default();
+        atlas.prepare(&frame, &mut textures);
+        assert!(
+            !atlas.plain_for_now.is_empty(),
+            "background tiles plain for now"
+        );
+        assert!(
+            atlas
+                .plain_for_now
+                .iter()
+                .all(|id| id.0 != frame.tiles[usize::from(object)]),
+            "the object smoothed"
+        );
     }
 
     #[test]

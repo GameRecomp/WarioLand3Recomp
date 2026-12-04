@@ -600,7 +600,9 @@ exact model (a deadline check per instruction) already costs only about 0.075 ms
     (`tiles_cost` in `tests/wide.rs`), the time a frame for the tiles, median: 16:9 at factor 8 from
     0.67 to 0.43 ms, 21:9 at zoom 75 % and factor 4 from 1.21 to 0.78 ms. The atlas's output, every
     upload, quad and corner, is the same to the bit (`RC_BENCH_EXACT=1`: every texture smoothed in its
-    frame, so the output does not depend on the time; its hash compared).
+    frame, so the output does not depend on the time; its hash compared). The bench prints a second
+    hash, the picture's: each quad's place and its texture's pixels, wherever the texture lies in the
+    atlas (for changes that only move textures to other slots).
 
 ## Tiles as textures
 
@@ -704,3 +706,4 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-04 | **The wider view stops at a room's sides** (the maintainer: no bars left and right in a level, Wario in the middle as long as possible, rooms narrower than the view as they were, the original untouched): where the room's left and right edges (the camera's bounds plus the screen) lie farther apart than the shown view is wide, the view is kept inside them and the screen moves off its middle (`screen_place`; the game module gives the sides). The picture itself, the game's frames and the view without a room are unchanged; smoothing moves the view by its own step and the objects by the camera's, which are the same wherever the view is in the middle. In the 25 level runs the frames with a bar at the view's left edge fell from 63 070 to 13 186, at the right from 34 044 to 12 709 (narrow rooms, fades). |
 | 2026-12-04 | **Android: asked for 120 Hz again and again, not a game** (the maintainer: still 60 Hz on a 120 Hz phone): the request is repeated every ten seconds (one made before the window shows may be lost), the manifest no longer says `appCategory="game"` (systems cap games' frame rate: a default of 60 for games, a maker's game service), and with `show_fps` a second line showed the display's measured rate and what the system answered (dropped again the same day: the maintainer wants one line, the game's frames a second and the display's Hz; the answer goes to the log). Untested on a phone. |
 | 2026-12-04 | **Wide view: an object's place far from its world position is not drawn** (the maintainer: an enemy still shows wrong tiles now and then beyond the screen): besides a slot taken since the frame before, an object beyond the game's window is left out while its place (0x0D/0x0E) lies more than 16 pixels from its world position less the camera's (at most 8 for every object drawn in the 25 level runs; a slot's stale first frame lies further off). The view hashes of the demo and the first level are unchanged. |
+| 2026-12-04 | **Smoothing: the objects' textures first** (the maintainer: Wario shown unsmoothed while climbing a ladder): the 2 ms a frame smooth the objects' missing textures before the background's, which a scrolling view brings by the row. Without the time limit the picture is the same (`tiles_cost`'s new picture hash, wherever the textures lie in the atlas). |

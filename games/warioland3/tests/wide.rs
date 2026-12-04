@@ -442,6 +442,10 @@ fn tiles_cost() {
         left: Option<Instant>,
         /// The atlas's output, every frame's uploads, quads and corners hashed in.
         output: u64,
+        /// What the frames show, wherever in the atlas: each quad's place and its texture's
+        /// pixels (`slots`: the hash of each slot's).
+        picture: u64,
+        slots: std::collections::HashMap<u32, u64>,
     }
     impl Host for Bench {
         fn frame(
@@ -483,6 +487,23 @@ fn tiles_cost() {
                     }
                 }
                 self.output = h.finish();
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                self.picture.hash(&mut h);
+                for (s, t) in &p.uploads {
+                    let mut th = std::collections::hash_map::DefaultHasher::new();
+                    (t.size, &t.pixels).hash(&mut th);
+                    self.slots.insert(*s, th.finish());
+                }
+                for ((q, s), corners) in p.quads.iter().zip(c.chunks(4)) {
+                    (q.x, q.y, q.w, q.h, self.slots.get(s)).hash(&mut h);
+                    for f in [q.u0, q.u1, q.v0, q.v1] {
+                        f.to_bits().hash(&mut h);
+                    }
+                    for corner in corners {
+                        (corner[0].to_bits(), corner[1].to_bits()).hash(&mut h);
+                    }
+                }
+                self.picture = h.finish();
             }
             let input = self.input.frame(picture, tiles, None);
             self.left = Some(Instant::now());
@@ -538,6 +559,8 @@ fn tiles_cost() {
         uploads: 0,
         left: None,
         output: 0,
+        picture: 0,
+        slots: Default::default(),
     };
     // The host goes into the machine; its numbers come back through a shared cell on drop.
     impl Drop for Done {
@@ -597,7 +620,7 @@ fn tiles_cost() {
     summary("game (interpreted)", &b.game);
     summary("tiles", &b.draw);
     eprintln!(
-        "{} textures made; the output's hash {:016x}",
-        b.uploads, b.output
+        "{} textures made; the output's hash {:016x}, the picture's {:016x}",
+        b.uploads, b.output, b.picture
     );
 }
