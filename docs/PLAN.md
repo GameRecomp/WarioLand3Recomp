@@ -82,6 +82,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
 | M6d | Music by instruments | ⬜ | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; off by default. |
+| M6e | More languages | ⬜ | Fan translations the player owns (IPS, BPS) applied to the cartridge at start, their text drawn with the outline font (TrueType) as the game's own; data-only patches keep the lifted code, patches changing code run interpreted; nothing of a patch in the project. |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -584,6 +585,41 @@ the reference and plays whatever is not understood. Sound effects and Wario's vo
 vibrato, slides and the wave channel's own timbres may sound flat as General MIDI programs; samples on the
 wave channel must be recognised and left alone; a SoundFont costs memory (tens of MB) and CPU on a phone;
 how good it sounds is a matter of taste, so the original stays the default.
+
+### M6e – More languages from translation patches (planned)
+
+The game has English and Japanese. Fan translations exist as patches to the same cartridge; looked at
+(a French, an Italian and a Spanish one, each made for our dump): all keep the 2 MiB, 128 banks and the
+header (but its sum), use no new bank and change the text banks (0x2C, 0x57, parts of 0x58, 0x7C), the
+menu strings (bank 0x01), and some pictures (the font's compressed tiles in 0x7C for accented letters,
+the map's name pictures in bank 37, title and menu graphics in 0x01 and 0x7D). The French and the Spanish
+change no known code; the Italian moves three text blocks to bank 0x16 and changes the 9 operand bytes in
+bank 0x2B's code that name them (bank and address), plus one operand in bank 0 code that is not in the
+code map. Their text is drawn by the game's 8 × 8 font, a tile at a time, which the outline font already
+replaces by shape: so a translation needs no text table of ours, only its new shapes known.
+
+- [ ] IPS and BPS readers (generic, `rc-runtime` or the recompiler's crates), BPS's CRC32s checked; tests
+      with made-up patches only.
+- [ ] The manifest knows each translation by facts only: the patch's SHA-256, the dump it is for, the
+      result's SHA-256, its language, whether and where it changes code (docs/TARGETS.md first).
+- [ ] The player's patches from `lang/` in the user directory (and `orig/lang/` in the source tree);
+      the setting `language` gains a value per patch found; the patch applied in memory before the
+      console starts, the game's language byte (0xCA46) set to English (the patches replace the English
+      text); a change of language starts the console again.
+- [ ] Code: a patch changing no byte of the code map keeps the lifted and native code; one that does
+      runs interpreted (lifted calls go straight to their targets, so leaving single functions out of
+      the table is not enough). Later: the converter lifts and compiles a patched cartridge as its own.
+      **(open)**: whether changes beside known code (not yet in the map) should count as code.
+- [ ] Glyphs: each language's new tile shapes (accented letters, inverted marks) found by playing its
+      text screens headless and named by matching TrueType renderings, as the Japanese names were; kept
+      per language beside `glyphs.txt`; the redrawn map names' pieces into `lines.txt`. **(open)**: what
+      the Italian's codes from 0x81 show; whether shape keys of a fan patch's tiles may be committed (keys,
+      not pixels, as for the game's own).
+- [ ] The converter and the page take the player's patch files as they take the cartridge, into the
+      private package only.
+- Words drawn as pictures (title, credits, the Italian's graphics banks) stay pixels unless the line
+  table covers them. Nothing of a patch (nor a patched cartridge, nor a translator's tools) is committed
+  or shipped.
 
 ### M7 – Converter and native platforms
 
