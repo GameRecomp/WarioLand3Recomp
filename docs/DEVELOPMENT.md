@@ -186,8 +186,8 @@ Everything is in `WarioLand3Recomp.cfg` in the user directory (`RC_USER_DIR`, el
 directory, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/` on Linux), written with explanations on the
 first start; the command line's `--scale`, `--fullscreen` and `--integer-scale` win over it.
 
-Everything that is not the original is a setting, off unless the README's table ("As the original") says
-otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu, and
+Everything that is not the original is a setting, with the defaults the README's table ("The original, or
+improved") gives; `fast_forward = false` and `menu = false` switch off fast forward and the menu, and
 `show_fps = true` shows the game's frames a second in the top left corner (window and browser), and beside
 them the display's rate in Hz (in the window as measured from the pictures presented).
 

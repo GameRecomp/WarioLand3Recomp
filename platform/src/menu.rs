@@ -692,7 +692,11 @@ mod tests {
 
     #[test]
     fn moving_and_changing() {
-        let mut m = Menu::new(Settings::default());
+        let mut m = Menu::new(Settings {
+            view: "original".into(),
+            tiles: "off".into(),
+            ..Settings::default()
+        });
         assert_eq!(m.press(Press::Up), Outcome::Stay);
         assert_eq!(ITEMS[m.at], Item::Close, "wraps to the last line");
         m.at = ITEMS.iter().position(|&i| i == Item::Volume).unwrap();

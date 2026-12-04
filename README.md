@@ -45,21 +45,22 @@ page in other browsers and the smoothed scrolling are untested so far. See [docs
    in `WarioLand3Recomp.cfg`, written with explanations on the first start, or in the menu (F1)
    ([docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), "Keys and settings").
 
-## As the original, unless you choose otherwise
+## The original, or improved: every change a setting
 
-Out of the box the game looks, sounds and plays as on a Color Game Boy: the 160 × 144 picture, the game's own
-colours, no smoothing, no wider view. Everything that is not the original is a setting (in
-`WarioLand3Recomp.cfg` or the menu, F1), and off unless noted:
+Out of the box the game is drawn improved: the view as wide as the window, its tiles smoothed, the text in a
+round outline font, the motion smooth between frames, every sprite on a line shown. The game itself plays as
+on a Color Game Boy. Everything that is not the original is a setting (in `WarioLand3Recomp.cfg` or the
+menu, F1); switched off, the picture is the original's 160 × 144 again:
 
 | Setting | What it changes | Default |
 |---|---|---|
 | `colors = lcd` | colours closer to the Color Game Boy's screen | raw (the game's own) |
 | `frame_blend` | each picture blended with the one before | off |
-| `sprite_limit = false` (menu: SPRITE LIMIT) | every sprite on a line drawn: the Color Game Boy shows ten a line, so where more share one (Wario beside enemies) some vanish for a frame. The game runs the same | on (the limit, as the original) |
-| `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | off |
-| `font` (menu: ROUND FONT) | the game's text drawn from the outline font that comes with the program (M PLUS Rounded 1c) instead of its pixel font; turns tiles on | off |
-| `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture (at a level's side the view stops there, no bars, the picture off the middle); with it, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | original, 100 |
-| `interpolate` (menu: SMOOTH SCROLL) | the camera and the objects drawn between the game's frames, in fractions of a pixel: at 60 Hz each frame half way from the one before (half a frame later), on faster displays a picture each refresh | off |
+| `sprite_limit = false` (menu: SPRITE LIMIT) | every sprite on a line drawn: the Color Game Boy shows ten a line, so where more share one (Wario beside enemies) some vanish for a frame. The game runs the same | off (every sprite drawn; `true`: the limit, as the original) |
+| `tiles = plain / smooth`, `pack` | the picture drawn from tiles as textures; smoothed, a pack's pictures, an outline font for the text | smooth |
+| `font` (menu: ROUND FONT) | the game's text drawn from the outline font that comes with the program (M PLUS Rounded 1c) instead of its pixel font; turns tiles on | on |
+| `view = 16:9 / 21:9 / window`, `zoom` | more of the level around the unchanged picture (at a level's side the view stops there, no bars, the picture off the middle); with it, enemies and items made as far beyond the screen as the view reaches (up to 95 pixels, the game makes them 24 beyond it), so they are alive where they are seen: a change to the game that comes with the wider view | window, 100 |
+| `interpolate` (menu: SMOOTH SCROLL) | the camera and the objects drawn between the game's frames, in fractions of a pixel: at 60 Hz each frame half way from the one before (half a frame later), on faster displays a picture each refresh | on |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
 | `show_fps` | the game's frames a second in the top left corner, and the display's rate (Hz) | off |
 | `developer` (menu: DEVELOPER, ENABLED) | the menu's developer page shows its tools: TELEPORT TO any level (N1–E7) by day or night | off |

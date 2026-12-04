@@ -94,17 +94,17 @@ impl Default for Settings {
             vsync: true,
             colors: "raw".into(),
             frame_blend: false,
-            sprite_limit: true,
+            sprite_limit: false,
             volume: 100,
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
-            tiles: "off".into(),
+            tiles: "smooth".into(),
             pack: String::new(),
-            font: false,
+            font: true,
             dump_tiles: false,
-            view: "original".into(),
+            view: "window".into(),
             zoom: 100,
-            interpolate: false,
+            interpolate: true,
             fast_forward: true,
             menu: true,
             show_fps: false,
@@ -388,13 +388,15 @@ mod tests {
 
     #[test]
     fn the_font_turns_tiles_on() {
-        let (s, w) = Settings::parse("font = on\n");
+        let (s, w) = Settings::parse("font = on\ntiles = off\n");
         assert!(w.is_empty(), "{w:?}");
         assert_eq!(s.tile_mode(), crate::tiles::Mode::Plain);
         assert!(s.to_text().contains("font = true"));
         let (s, _) = Settings::parse("font = on\ntiles = smooth\n");
         assert_eq!(s.tile_mode(), crate::tiles::Mode::Smooth);
-        assert_eq!(Settings::default().tile_mode(), crate::tiles::Mode::Off);
+        let (s, _) = Settings::parse("font = off\ntiles = off\n");
+        assert_eq!(s.tile_mode(), crate::tiles::Mode::Off);
+        assert_eq!(Settings::default().tile_mode(), crate::tiles::Mode::Smooth);
     }
 
     #[test]
