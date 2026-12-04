@@ -128,7 +128,10 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      y = 16 by + 16), the kind's bytes (7–9, the frame table 0x10–0x11, the code 0x1E–0x1F, the
      flags: the kind's last byte with bits 0 and 4), 0x7F at 0x14, 0x21 at 0x1A, 0x82 at 0x1C; bit 7
      of the block is cleared. When the game removes an object it sets bit 7 again, so it is made
-     anew the next time its column comes into reach. Nothing is made while 0xCED4 is set. So
+     anew the next time its column comes into reach. Bit 7 is no part of the block: its tiles are
+     those of the block number without it (2026-12-04: the wider view looked the cells up with it and
+     drew another block, a box where an enemy, a ghost, was still to be made or had been removed;
+     `tests/levels.rs` now holds every cell under the screen from the map to the background's). Nothing is made while 0xCED4 is set. So
      objects appear about 24 pixels beyond the screen; a wider view saw those ahead only from there
      (a wider view makes them as far as it reaches, `WIDE_OBJECTS`, decision log).
    - The **attract demo** shows no level with a map: its scenes play small inside a framed screen (with a
