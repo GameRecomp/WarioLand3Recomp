@@ -718,13 +718,13 @@ mod tests {
             [&[Item::DevOn, Item::DevLevel, Item::DevStart][..], &tools].concat()
         );
         m.press(Press::Left);
-        assert_eq!(m.shown_value(Item::DevLevel), "BOSS 9 E1");
-        for _ in 0..9 {
+        assert_eq!(m.shown_value(Item::DevLevel), "BOSS 10 E1");
+        for _ in 0..10 {
             m.press(Press::Left);
         }
         assert_eq!(m.shown_value(Item::DevLevel), "MINI-GOLF");
         // The bosses, the last one, then round to the levels.
-        for _ in 0..13 {
+        for _ in 0..14 {
             m.press(Press::Right);
         }
         assert_eq!(m.shown_value(Item::DevLevel), "N3");

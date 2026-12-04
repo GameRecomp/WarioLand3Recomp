@@ -149,7 +149,7 @@ Studio debugger.
 | `--check` | identify the dump and stop |
 | `--any-rom` | run a cartridge the manifest does not pin (test ROMs) |
 | `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture (or the wider view) of frame N as PNG (keep them out of the repository) |
-| `RC_TELEPORT=L[n]@N` | headless and in the window: at frame N into level L (1–25, `n` at night), or `golf@N` to the mini-golf, or `bossK@N` to boss K (1–9), `final@N` to the last fight, as the developer menu does (needs a save with a game, `RC_USER_DIR`) |
+| `RC_TELEPORT=L[n]@N` | headless and in the window: at frame N into level L (1–25, `n` at night), or `golf@N` to the mini-golf, or `bossK@N` to boss K (1–10), `final@N` to the last fight, as the developer menu does (needs a save with a game, `RC_USER_DIR`) |
 | `RC_INPUT=N:buttons:frames,...`, `RC_INPUT=@file` | hold buttons (`udlrabst`) from frame N for some frames, headless and in the window |
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
 | `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |
@@ -195,8 +195,9 @@ them the display's rate in Hz (in the window as measured from the pictures prese
 The menu's last page, **DEVELOPER**, holds tools for working on the game: ENABLED (`developer = true`,
 kept with SAVE AND CLOSE) shows them. GO TO chooses a level by the map's code and name (N1–N6, W1–W6, S1–S6,
 E1–E7, the game's order 1–25; the names read from the cartridge's map pictures, `games/warioland3/src/names.rs`,
-cut to the line), MINI-GOLF, a BOSS (1–9: N1, N4, N6, W1, W2, W3, W4, S1, E1; the fight's room entered through its door as
-the game does, Wario then put where the fight is, `rc_platform::BOSSES`) or the LAST BOSS; then TIME OF DAY (day or night; levels only) and START. The mini-golf
+cut to the line), MINI-GOLF, a BOSS (1–10: N1, N4, N6, W1, W2, W3, W4, S1, E1 twice; the fight's room entered through its door
+as the game does, Wario then put where the fight is, `rc_platform::BOSSES`; for E1's swamp boss ride the turtle
+to the right and climb the lattice where it stops) or the LAST BOSS; then TIME OF DAY (day or night; levels only) and START. The mini-golf
 is reached as the map is, which is then switched to the golf's choice of courses (a course costs the
 game's coins, as ever). SET COINS (left and right in hundreds, A sets them) and 100% SAVE (every treasure, every
 level's musical coins, the game beaten) change the progress at once, in WRAM where the running game keeps

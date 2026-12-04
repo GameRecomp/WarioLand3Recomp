@@ -86,7 +86,7 @@ pub const TELEPORT_BOSS: u8 = 27;
 /// The bosses the developer menu goes to: the level (1–25), the room whose door leads to the
 /// fight (the level's 256-pixel sector, row × 10 + column, docs/RESEARCH.md "Rooms and doors"),
 /// entered through that door as the game does, and where Wario is put then.
-pub const BOSSES: [(u8, u8, Arrival); 9] = [
+pub const BOSSES: [(u8, u8, Arrival); 10] = [
     (1, 6, Arrival::Lift),
     (4, 16, Arrival::At(0x0100, 0x0930)),
     (6, 13, Arrival::At(0x0100, 0x0560)),
@@ -95,6 +95,7 @@ pub const BOSSES: [(u8, u8, Arrival); 9] = [
     (9, 9, Arrival::At(0x00d0, 0x0678)),
     (10, 27, Arrival::Door),
     (13, 4, Arrival::Door),
+    (19, 14, Arrival::Door),
     (19, 23, Arrival::Lift),
 ];
 
