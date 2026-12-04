@@ -39,6 +39,8 @@ pub struct Objects {
     obj_rgb: [u32; 32],
     lcdc: u8,
     opri: u8,
+    /// Every object on a line, not the first ten (the PPU's `all_objects`).
+    all: bool,
 }
 
 impl std::fmt::Debug for Objects {
@@ -59,6 +61,7 @@ impl Objects {
             obj_rgb: *ppu.colors_now().1,
             lcdc: ppu.lcdc,
             opri: ppu.opri,
+            all: ppu.all_objects,
         })
     }
 
@@ -108,14 +111,15 @@ impl Objects {
         let span = height * s as i32;
         let mut taken = vec![false; w];
         for r in 0..h as i32 {
-            // This row's objects: the first ten in OAM order whose rows cover it.
-            let mut picked = [0usize; 10];
+            // This row's objects: the first ten in OAM order whose rows cover it (all of them
+            // without the limit, as the PPU drew them).
+            let mut picked = [0usize; 40];
             let mut n = 0;
             for (i, &(_, y)) in at.iter().enumerate() {
                 if r >= y && r < y + span {
                     picked[n] = i;
                     n += 1;
-                    if n == 10 {
+                    if n == 10 && !self.all {
                         break;
                     }
                 }
