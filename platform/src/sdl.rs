@@ -981,6 +981,7 @@ impl Window {
             None => {
                 let mut m = crate::menu::Menu::new(self.options.settings.clone());
                 m.packs = self.packs();
+                m.level_names = self.options.level_names.clone();
                 Some(m)
             }
         };

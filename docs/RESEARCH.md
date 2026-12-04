@@ -63,6 +63,13 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often
      touching ("Th", "of"). **(open)**: where the Japanese names lie.
+   - **The game's modes** (2026-12-04): WRAM 0xC09B picks the running mode (bank 1's table at 0x4004,
+     most entries a far call into their bank), 0xC09C its step. Seen: 0 the title, 0x0E the start's
+     menus, 1 the map and the story, 2 a level, 4 a talk; set by hand from a level: 3 a level's end
+     (CLEAR), 5 the golf hut (one play 10 coins), 9 a treasure chest, 0x0A the mini-golf's choice of
+     courses (a course 50 coins; B leaves it), 0x0C game over. The map's step is 8 and above once it
+     shows. The level names' pictures carry their codes (N1 … E7), so they are found by reading them
+     (all 25 read with the outline font's table).
    - **The scene state** (2026-12-03): WRAM 0xC09C counts the steps of the running scene (0–3 as one
      begins, the title 4–7, the language menu 17–18, the map 8–11 and 24–33); it is 19 exactly while the
      story after "New Game" plays, from the forest to the end of the temple's talk (frames 2461–8932 of

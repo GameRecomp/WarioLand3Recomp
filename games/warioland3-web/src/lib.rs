@@ -36,6 +36,9 @@ impl Battery for PageBattery {
 }
 use std::cell::RefCell;
 
+/// The levels' names from the cartridge, the window's own (games/warioland3).
+#[path = "../../warioland3/src/names.rs"]
+mod names;
 mod shell;
 /// The developer menu's way into a level, the window's own (games/warioland3).
 #[path = "../../warioland3/src/teleport.rs"]
@@ -53,7 +56,8 @@ thread_local! {
     static IO: RefCell<Io> = RefCell::new(Io::default());
     /// On the way into a level (the developer menu): frames since starting again, and the
     /// surroundings that tell when the level shows.
-    static ARRIVING: RefCell<Option<(u64, wide::Levels)>> = const { RefCell::new(None) };
+    static ARRIVING: RefCell<Option<(u64, wide::Levels, rc_platform::Teleport)>> =
+        const { RefCell::new(None) };
 }
 
 /// What the page and the machine exchange.
@@ -138,6 +142,7 @@ pub extern "C" fn wl3_init(
     let Ok(header) = rc_gb::Header::parse(rom) else {
         return 1;
     };
+    shell::set_level_names(names::level_names(rom));
     let mut m = Machine::new(
         rom,
         header.ram_size,
@@ -212,14 +217,14 @@ pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
             run(m);
         }
         // A save the game cannot read (no game played yet): nothing happens.
-        if let Some(Ok(sram)) = m
+        if let Some((t, Ok(sram))) = m
             .teleport
             .take()
-            .map(|t| teleport::save_for(m.bus.sram(), t))
+            .map(|t| (t, teleport::save_for(m.bus.sram(), t)))
         {
             m.reset(&sram);
             m.surroundings = Some(Box::new(wide::Levels::default()));
-            ARRIVING.with(|a| *a.borrow_mut() = Some((0, wide::Levels::default())));
+            ARRIVING.with(|a| *a.borrow_mut() = Some((0, wide::Levels::default(), t)));
             started_again = true;
         }
         (m.frames as u32, started_again)
@@ -236,16 +241,20 @@ pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
 fn arrive(m: &mut Machine, run: &dyn Fn(&mut Machine)) {
     let fast_before = IO.with(|io| std::mem::replace(&mut io.borrow_mut().fast_forward, true));
     for _ in 0..60 {
-        let k = ARRIVING.with(|a| a.borrow().as_ref().map_or(0, |a| a.0));
-        m.buttons_override = Some(teleport::buttons(k));
+        let Some((k, t)) = ARRIVING.with(|a| a.borrow().as_ref().map(|a| (a.0, a.2))) else {
+            break;
+        };
+        m.buttons_override = Some(teleport::buttons_for(k, &m.bus, t));
+        teleport::steer(&mut m.bus, t);
         run(m);
         let in_level = ARRIVING.with(|a| {
             let mut a = a.borrow_mut();
-            let (n, levels) = a.as_mut().unwrap();
+            let (n, levels, _) = a.as_mut().unwrap();
             *n += 1;
             rc_runtime::Surroundings::origin(levels, &m.bus).is_some()
         });
-        if teleport::arrived(k, in_level) || m.teleport.is_some() {
+        let there = teleport::there(&m.bus, t, in_level);
+        if teleport::arrived(k, there) || m.teleport.is_some() {
             ARRIVING.with(|a| *a.borrow_mut() = None);
             m.buttons_override = None;
             break;

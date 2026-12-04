@@ -133,6 +133,8 @@ pub struct Menu {
     main_at: usize,
     pub dev_level: Option<u8>,
     pub dev_night: bool,
+    /// The levels' names (1–25, from the cartridge; empty where unknown), shown after the codes.
+    pub level_names: Vec<String>,
 }
 
 fn cycle<T: PartialEq + Copy>(list: &[T], now: T, step: i32) -> T {
@@ -170,7 +172,7 @@ impl Item {
             Item::Save => "SAVE AND CLOSE",
             Item::Close => "CLOSE",
             Item::DevOn => "ENABLED",
-            Item::DevLevel => "TELEPORT TO",
+            Item::DevLevel => "GO TO",
             Item::DevTime => "TIME OF DAY",
             Item::DevStart => "START",
             Item::DevBack => "BACK",
@@ -325,6 +327,7 @@ impl Menu {
             main_at: 0,
             dev_level: None,
             dev_night: false,
+            level_names: Vec::new(),
         }
     }
 
@@ -337,8 +340,10 @@ impl Menu {
         let mut l = vec![Item::DevOn];
         if self.settings.developer {
             l.push(Item::DevLevel);
-            if self.dev_level.is_some() {
-                l.extend([Item::DevTime, Item::DevStart]);
+            match self.dev_level {
+                Some(crate::TELEPORT_GOLF) => l.push(Item::DevStart),
+                Some(_) => l.extend([Item::DevTime, Item::DevStart]),
+                None => {}
             }
         }
         l.push(Item::DevBack);
@@ -349,7 +354,15 @@ impl Menu {
     fn shown_value(&self, item: Item) -> String {
         match item {
             Item::DevLevel => match self.dev_level {
-                Some(l) => LEVEL_NAMES[usize::from(l) - 1].into(),
+                Some(crate::TELEPORT_GOLF) => "MINI-GOLF".into(),
+                Some(l) => {
+                    let code = LEVEL_NAMES[usize::from(l) - 1];
+                    match self.level_names.get(usize::from(l) - 1) {
+                        // The menu's font has a plain apostrophe only.
+                        Some(n) if !n.is_empty() => format!("{code} {}", n.replace('’', "'")),
+                        _ => code.into(),
+                    }
+                }
                 None => "CHOOSE".into(),
             },
             Item::DevTime => if self.dev_night { "NIGHT" } else { "DAY" }.into(),
@@ -381,7 +394,8 @@ impl Menu {
                 return Outcome::Changed(Effect::Live);
             }
             (_, Item::DevLevel) if step != 0 => {
-                let n = LEVEL_NAMES.len() as i32;
+                // The levels, then the mini-golf.
+                let n = i32::from(crate::TELEPORT_GOLF);
                 let now = self
                     .dev_level
                     .map_or(if step > 0 { 0 } else { 1 }, i32::from);
@@ -498,8 +512,8 @@ impl Menu {
             }
             let colour = if chosen { white } else { grey };
             text(&mut px, 8, y, item.label(), colour);
-            let v = self.shown_value(*item);
-            let x = W.saturating_sub(4 + 6 * v.len());
+            let v = fit(&self.shown_value(*item), item.label());
+            let x = W.saturating_sub(4 + 6 * v.chars().count());
             text(&mut px, x, y, &v, colour);
         }
         if lines.len() > SHOWN {
@@ -549,6 +563,21 @@ pub fn text_in(px: &mut [[u8; 4]], width: usize, x: usize, y: usize, s: &str, co
     }
 }
 
+/// A value cut to the room right of its label (a level's name: its beginning), ending in a full
+/// stop where cut.
+fn fit(value: &str, label: &str) -> String {
+    // Letters are 6 pixels; the label starts at 8, the value ends 4 before the edge, a letter's
+    // room between them.
+    let room = (W - 8 - 4 - 6 * (label.chars().count() + 1)) / 6;
+    if value.chars().count() <= room {
+        return value.to_string();
+    }
+    let mut cut: String = value.chars().take(room.saturating_sub(1)).collect();
+    cut.truncate(cut.trim_end().len());
+    cut.push('.');
+    cut
+}
+
 /// A letter's seven rows, five bits each (bit 4 the left column). Lower case is drawn as capitals;
 /// letters the font lacks are blank.
 pub fn glyph(ch: char) -> [u8; 7] {
@@ -593,6 +622,7 @@ pub fn glyph(ch: char) -> [u8; 7] {
         '.' => [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
         ',' => [0x00, 0x00, 0x00, 0x00, 0x0c, 0x04, 0x08],
         '-' => [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00],
+        '\'' => [0x04, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00],
         '/' => [0x01, 0x01, 0x02, 0x04, 0x08, 0x10, 0x10],
         '%' => [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03],
         '*' => [0x00, 0x04, 0x15, 0x0e, 0x15, 0x04, 0x00],
@@ -628,8 +658,12 @@ mod tests {
         m.press(Press::Left);
         assert_eq!(
             m.shown_value(Item::DevLevel),
-            "E7",
+            "MINI-GOLF",
             "left from none: the last"
+        );
+        assert_eq!(
+            m.lines(),
+            vec![Item::DevOn, Item::DevLevel, Item::DevStart, Item::DevBack]
         );
         m.press(Press::Right);
         m.press(Press::Right);
@@ -662,6 +696,24 @@ mod tests {
         assert_eq!(m.items[m.at], Item::Developer);
         let px = m.draw();
         assert_eq!(px.len(), W * H);
+    }
+
+    #[test]
+    fn a_level_shows_its_name_cut_to_the_line() {
+        let mut m = Menu::new(Settings::default());
+        m.level_names = vec!["The Volcano’s Base".into(); 25];
+        m.dev_level = Some(8);
+        let v = m.shown_value(Item::DevLevel);
+        assert_eq!(v, "W2 The Volcano's Base");
+        let shown = fit(&v, Item::DevLevel.label());
+        assert_eq!(shown, "W2 The Volcano's.");
+        assert!(8 + 6 * (Item::DevLevel.label().len() + 1) + 6 * shown.len() + 4 <= W);
+        m.level_names.clear();
+        assert_eq!(
+            m.shown_value(Item::DevLevel),
+            "W2",
+            "without names: the code"
+        );
     }
 
     #[test]

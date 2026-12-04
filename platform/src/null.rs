@@ -10,7 +10,7 @@
 //!   left, right, A, B, Select, Start) for `frames` frames; `RC_INPUT=@file` reads the list from a
 //!   file (as `RC_RECORD` writes it).
 //! - `RC_TELEPORT=L[n]@N`: at frame N go into level L (1–25; `n`: at night), as the window's
-//!   developer menu does.
+//!   developer menu does; `RC_TELEPORT=golf@N` to the mini-golf.
 
 use crate::{button, Host, Input, Picture, SCREEN_H, SCREEN_W};
 
@@ -37,6 +37,13 @@ pub struct Null {
 /// `L[n]@N`: level L (night with `n`) at frame N.
 fn parse_teleport(v: &str) -> Option<(u64, crate::Teleport)> {
     let (what, at) = v.split_once('@')?;
+    if what == "golf" {
+        let t = crate::Teleport {
+            level: crate::TELEPORT_GOLF,
+            night: false,
+        };
+        return Some((at.parse().ok()?, t));
+    }
     let night = what.ends_with('n');
     let level = what.trim_end_matches('n').parse().ok()?;
     Some((at.parse().ok()?, crate::Teleport { level, night }))

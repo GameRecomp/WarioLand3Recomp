@@ -58,12 +58,16 @@ pub struct Input {
     pub teleport: Option<Teleport>,
 }
 
-/// Into a level (1–25, the game's order) at a time of day, from the developer menu.
+/// Into a level (1–25, the game's order) at a time of day, or to the mini-golf
+/// ([`TELEPORT_GOLF`]), from the developer menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Teleport {
     pub level: u8,
     pub night: bool,
 }
+
+/// [`Teleport::level`] for the mini-golf's choice of courses rather than a level.
+pub const TELEPORT_GOLF: u8 = 26;
 
 /// How the program starts.
 #[derive(Debug, Clone)]
@@ -76,6 +80,9 @@ pub struct Options {
     pub dump_dir: Option<std::path::PathBuf>,
     /// Where the settings file is (the menu saves to it).
     pub settings_dir: Option<std::path::PathBuf>,
+    /// The levels' names as the game shows them (1–25; read from the cartridge by the game
+    /// module, empty where unknown), for the developer menu.
+    pub level_names: Vec<String>,
 }
 
 impl Default for Options {
@@ -86,6 +93,7 @@ impl Default for Options {
             pack_dir: None,
             dump_dir: None,
             settings_dir: None,
+            level_names: Vec::new(),
         }
     }
 }

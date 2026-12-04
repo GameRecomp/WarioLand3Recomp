@@ -10,6 +10,7 @@ use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+pub mod names;
 pub mod teleport;
 pub mod wide;
 
@@ -219,11 +220,15 @@ fn teleport(
             return;
         }
     };
-    eprintln!(
-        "teleport: level {} at {}",
-        t.level,
-        if t.night { "night" } else { "day" }
-    );
+    if t.level == rc_platform::TELEPORT_GOLF {
+        eprintln!("teleport: mini-golf");
+    } else {
+        eprintln!(
+            "teleport: level {} at {}",
+            t.level,
+            if t.night { "night" } else { "day" }
+        );
+    }
     m.reset(&sram);
     m.surroundings = Some(Box::new(wide::Levels::default()));
     let mut levels = wide::Levels::default();
@@ -231,17 +236,19 @@ fn teleport(
     let start = m.frames;
     loop {
         let k = m.frames - start;
-        m.buttons_override = Some(teleport::buttons(k));
+        m.buttons_override = Some(teleport::buttons_for(k, &m.bus, t));
+        teleport::steer(&mut m.bus, t);
         run(m, 1);
         if m.quit || m.teleport.is_some() {
             break;
         }
         let in_level = rc_runtime::Surroundings::origin(&mut levels, &m.bus).is_some();
-        if teleport::arrived(k, in_level) {
-            if in_level {
-                eprintln!("teleport: in the level after {k} frames");
+        let there = teleport::there(&m.bus, t, in_level);
+        if teleport::arrived(k, there) {
+            if there {
+                eprintln!("teleport: there after {k} frames");
             } else {
-                eprintln!("teleport: no level after {k} frames");
+                eprintln!("teleport: not there after {k} frames");
             }
             break;
         }
@@ -422,6 +429,7 @@ fn run() -> Result<(), String> {
         dump_dir: Some(user.join("dump")),
         // The menu saves there (headless runs never write the file).
         settings_dir: (!args.headless).then(|| user.clone()),
+        level_names: names::level_names(&bytes),
         ..Options::default()
     };
     let host = rc_platform::open(&options, args.headless)?;

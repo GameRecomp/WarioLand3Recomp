@@ -334,6 +334,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] The developer menu's GO TO with the level's name (read from the cartridge's map pictures with
+      the outline font's table, nothing of the game's text in the project; cut to the line) and the
+      mini-golf as a target (the map switched to mode 0x0A, docs/RESEARCH.md "The game's modes"), in
+      the window and the browser
 - [x] Clean transitions (the maintainer: darker squares, a 4:3 box at doors): the texture standing in
       for a fade's step showed the step before's colours, so tiles not yet smoothed were squares of
       another shade across the fade; now it is recoloured (each channel mapped through the two

@@ -79,6 +79,8 @@ struct Shell {
     frames: u64,
     prepared: Vec<(rc_platform::tiles::Quad, u32)>,
     prepared_for: Option<(u64, usize, bool)>,
+    /// The levels' names (from the cartridge) for the developer menu.
+    level_names: Vec<String>,
     out: Out,
 }
 
@@ -253,6 +255,11 @@ pub fn view_margin() -> usize {
     SHELL.with(|s| s.borrow().margin())
 }
 
+/// The levels' names, read from the cartridge, for the developer menu.
+pub fn set_level_names(names: Vec<String>) {
+    SHELL.with(|s| s.borrow_mut().level_names = names);
+}
+
 pub fn sprite_limit() -> bool {
     SHELL.with(|s| s.borrow().settings.sprite_limit)
 }
@@ -413,6 +420,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                     None if s.settings.menu => {
                         let mut m = Menu::with_items(s.settings.clone(), &ITEMS);
                         m.packs = s.packs.clone();
+                        m.level_names = s.level_names.clone();
                         Some(m)
                     }
                     None => None,
