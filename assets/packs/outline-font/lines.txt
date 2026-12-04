@@ -3,8 +3,8 @@
 # piece of a line = its characters, for the outline font (docs/DEVELOPMENT.md, "Tiles as textures
 # and packs"). A piece is a run of columns with ink, cut to its own rows; letters the game sets
 # touching are one piece ("Th", "of"). The shape: FNV-1a 64 over its width, its height and each row
-# as two bytes (bit x for column x, low byte first). English only; a line with a piece not here
-# keeps the game's own letters.
+# as two bytes (bit x for column x, low byte first). A line with a piece not here keeps the game's
+# own letters.
 e332e21b1c634988 = 1
 3c2d81814e82e033 = 2
 9fc869b35d3457ac = 3
@@ -66,3 +66,96 @@ c4896b93f66ed666 = t
 7f2505ffcc74b12f = v
 9c0f71f1b009c06d = w
 dd3c1f1877005935 = y
+
+# The Japanese names: characters on a fixed pitch of 8 pixels, each cell keyed as a piece 0x88
+# wide (its rows cut to its ink), read from the map's pictures (bank 36) and matched against a CJK
+# font's renderings and the names' meanings.
+012618615c909455 = 辺
+04d0e342099f597e = 沼
+0ca6aa39d201d9b3 = 広
+10cc8ccbc0d1178d = ふ
+111e50ca29c92fdf = ど
+11b12b427a296f1a = 上
+12c3d934af2b97e8 = 空
+185e633cc7b6c154 = 跡
+18949102b7f7ecac = み
+18a968de042d74fe = 東
+18d1171dfcefe520 = ん
+1a1641762e106602 = た
+1a1dc847981643a7 = 深
+1c5dc8df91f6f67c = 沌
+1eadcd5088c4aaec = 付
+20797873d84f11f9 = し
+23d0300109b68ac7 = 塔
+24b7ffa932eeb352 = 洞
+276ec1de9bc2fc9d = 西
+2788d8de7ad075bf = 活
+2ecf2940c2ba2a75 = 復
+30ae47e81c28b9bf = 池
+313a0004a20d4ae8 = 殿
+37a600fb8b43b908 = ち
+37f405a3dc298201 = 窟
+3a995b52f31d1b82 = 火
+3ad809c0882b7e35 = 恐
+3d9ed70723a15670 = 森
+4028059224717fe1 = ガ
+402f3ae5f7586e7c = 幻
+443b9ef095e512d8 = 火
+466766ca15507a50 = 満
+4b82ca92bbd545cb = 険
+4d43a6007ebfd399 = 海
+4e4bcfce33174e72 = 橋
+5334a2211f5aecf5 = 巨
+5362d78ff13dcedd = 雲
+5856121bae5f81b0 = な
+5ae4907b1eede587 = 凍
+5f4d6142109641f4 = だ
+6447068e76fb5e70 = 平
+645e0d23abc00b6f = 大
+64ae8f639ae26de0 = 引
+6880d97fa9a49b2f = 間
+6a49326e3bbaa295 = り
+6be423fb2e1dbb7a = ゆ
+6eee1a80c3bf5f97 = 原
+7ba3ff1ea47f32bf = メ
+7de8ce90e5b1d749 = と
+7e931a8e631e68bc = ウ
+8796d77c0e6c5f79 = ミ
+8d6fb2104f910be0 = 岩
+8eb95f9c61d7eb89 = 渓
+8f08ef3142f324fb = 岸
+942ed598e493af4f = い
+94a5a21f844a492d = 川
+9d54b622076cb8d5 = 巨
+9ea9bfa4e2951327 = 発
+a28b8ddf1eed7783 = も
+a47770bfab42c76d = 砂
+a4a9e29a6319b2c3 = 漠
+a62a245e8afea483 = 々
+a9ed43443625bbef = か
+ac61143ddcc9b9fb = 海
+b073b75f7248ee05 = 影
+b715922623cabe92 = 静
+be939402158c40e2 = 村
+bff30744fdb7d281 = 遺
+c2a444f89c5b4422 = 水
+c5d4cb8450da6e1b = 街
+c6586c8e29fbdd77 = 草
+c8436201cd35dd2f = 谷
+d112e2ff8aff7f36 = 穴
+d22873684f9a2903 = 城
+d8c1978df9fb1961 = 出
+d8ccb1cbe8f724df = 場
+da1d369646b3e860 = 混
+e084235b7b38d62c = 雨
+e243744d2577eca9 = 怖
+e3cb6f6740cb6b79 = が
+e5af96dba282cb81 = 口
+e96efc849c68568b = 激
+ed8d3235d706dff8 = 炎
+f309ea7ffe1d1a15 = 神
+fa2973a41381cb97 = よ
+fa517e37f1e0530f = の
+fb6fc54bc980ca37 = 流
+fbee24f2d2baed33 = 山
+fd3290ec8e9b972f = き

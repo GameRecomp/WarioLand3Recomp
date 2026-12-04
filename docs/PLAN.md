@@ -296,7 +296,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       `font.ttf`; checked on a window capture. The glyph's colours: the background is the tile's most used
       colour (this font draws its letters in colour 0)
 - [x] Setting `font` (on/off, menu ROUND FONT): the game's text from the outline font that comes with the
-      program, M PLUS Rounded 1c Bold (OFL), cut down to the table's characters (45 KB, built in); the
+      program, M PLUS Rounded 1c Bold (OFL), cut down to the tables' characters (73 KB, built in); the
       glyph table built in, tiles turned on, characters a font lacks keep the game's tile. Each glyph
       fills the game's letter's ink box in its cell (stretched at most a third beyond its proportions),
       so the text keeps the game's size and spacing; set by the font's em it looked far apart
@@ -334,6 +334,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] The Japanese map names from the outline font: their pictures (bank 36) are read as cells on a
+      fixed 8-pixel pitch where a group of a line is not proportional pieces (the code and the name
+      are groups apart), each cell keyed in `lines.txt` (89 shapes of 86 characters, matched against
+      a CJK font's renderings and checked by the names' meanings); a third colour used by a few
+      pixels of a tile (their curves softened) counts as background. Every name of both languages
+      read (`games/warioland3/tests/names.rs`); the shipped font cut again with those kanji (73 KB)
 - [x] W3's stilts at the view's edge (the maintainer: parts of them flickering): a stilt is a pole of
       background tiles under an object (its cap and the pole's top), and objects were made only as
       their place came into the view, so the pole showed without its cap for a few frames; now
@@ -807,7 +813,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The original by default, everything else a setting** (the maintainer's call): what changes the picture, the sound or the play is off unless chosen; conveniences that leave the game as it is (fast forward, the settings menu) are on but can be switched off. Exact speed-ups (lifted code, a waiting loop run at once) are not settings: the frames are the original's. |
 | 2026-12-04 | **Improved by default** (the maintainer's call, replacing "the original by default"): the settings start with `tiles = smooth`, `font = on`, `interpolate = on` (SMOOTH SCROLL), `view = window` and `sprite_limit = off`; `frame_blend` stays off. Every change is still a setting, and headless runs keep the original's frames (no tile layer, the sprite limit, no view unless asked). |
 | 2026-12-04 | **Smoothing at 60 Hz by drawing half a frame late** (the maintainer: smooth scrolling and sprite motion on 60 Hz phones and browsers): a display no faster than the game shows one picture a frame, so smoothing can only come from where in the frame it is taken; half way from the frame before evens the game's uneven steps (1 and 2 pixels in turn, a pixel every other frame) for 8 ms of latency, and needs objects placed in fractions of a pixel (four times finer: half pixels at 60 Hz, quarters at 120 Hz). A filter over more frames could even out more (steps of 1, 1, 2) but lags further and overshoots where motion stops; not done. |
-| 2026-12-03 | **A font that comes with the program** (the maintainer's call: the font shipped, the setting only on or off): M PLUS Rounded 1c Bold, under the SIL Open Font License (shipping, subsetting and embedding allowed, no reserved name), rounded like the game's look and with Latin and kana in one font; the bold weight is closest to the game's heavy pixel letters. Cut down to the characters of the glyph table, so it adds 45 KB to the program and the browser module instead of 3.5 MB. A pack's `font.ttf` still takes its place. |
+| 2026-12-03 | **A font that comes with the program** (the maintainer's call: the font shipped, the setting only on or off): M PLUS Rounded 1c Bold, under the SIL Open Font License (shipping, subsetting and embedding allowed, no reserved name), rounded like the game's look and with Latin and kana in one font; the bold weight is closest to the game's heavy pixel letters. Cut down to the characters of the glyph table, so it adds 45 KB (73 KB with the Japanese names' kanji) to the program and the browser module instead of 3.5 MB. A pack's `font.ttf` still takes its place. |
 | 2026-12-03 | **OmniScale for smoothing** (the maintainer's call: the 4× scaler looked pixelated on 4K): SameBoy's OmniScale, ported to Rust (Expat licence, its notice in the source and the README; xBRZ stays out, GPL-3). It draws any factor, so textures are made at the size the picture is shown at and the GPU enlarges nothing; the cost (about 0.85 ms a frame at 4K, more on a new screen) is the CPU's, on threads. Our own changes: the decisions once per quarter of a texel, transparency as a difference and premultiplied blends for objects, the picture's edge repeated. |
 | 2026-12-03 | **Wide enemies with the wider view, not a setting** (the maintainer's call): making objects as far beyond the screen as the view reaches comes with `view`/`zoom`; the `wide_objects` setting and its menu line are gone (an old file's line is read and ignored). The change to the game stays apart in the code only, by a constant (`rc_platform::WIDE_OBJECTS`) that nothing in the game can change. |
 | 2026-12-04 | **The sprite limit a setting, on by default** (the maintainer: Wario and enemies see-through for a moment): the PPU drops objects past ten a line as the hardware does; `sprite_limit = false` draws them all but times mode 3 for ten, so the frames the game sees, and the frame hashes, stay the original's. |

@@ -263,10 +263,10 @@ glyph table above is built in too (a pack's own `glyphs.txt` still wins; a pack'
 place of the built-in font, and a pack with only `font.ttf` uses the built-in table), tiles are turned on
 (plain) if they are off, and characters a font lacks (kana in a Latin font) keep the game's tile.
 
-The shipped font is cut down to the characters of the glyph table (about 45 KB instead of 3.5 MB); after a
-change to the table, cut it again from the original (github.com/google/fonts, `ofl/mplusrounded1c`) with
+The shipped font is cut down to the characters of the glyph table and of `lines.txt` (about 73 KB instead of
+3.5 MB); after a change to either, cut it again from the original (github.com/google/fonts, `ofl/mplusrounded1c`) with
 fontTools: `pyftsubset MPLUSRounded1c-Bold.ttf --text-file=chars.txt --layout-features='' --no-hinting
---desubroutinize --name-IDs='*'`, `chars.txt` holding every character of the table and `" ."`. The test
+--desubroutinize --name-IDs='*'`, `chars.txt` holding every character of both tables and `" ."`. The test
 `the_outline_font_has_every_character_of_the_game_text` tells when it is needed.
 
 ## Wider views (M6c)

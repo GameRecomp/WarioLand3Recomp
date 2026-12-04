@@ -1031,9 +1031,16 @@ mod tests {
         let font = ab_glyph::FontVec::try_from_vec(OUTLINE_FONT.to_vec()).unwrap();
         let glyphs = parse_glyphs(GAME_GLYPHS);
         assert!(glyphs.len() > 200);
+        // The glyph table's characters and those of the lines' pieces (the map's names).
+        let lines = crate::text::GAME_LINES
+            .lines()
+            .filter_map(|l| l.split('#').next()?.split_once('=').map(|(_, c)| c.trim()))
+            .flat_map(str::chars);
         let missing: String = glyphs
             .values()
-            .filter(|&&c| c != ' ' && font.glyph_id(c).0 == 0)
+            .copied()
+            .chain(lines)
+            .filter(|&c| c != ' ' && font.glyph_id(c).0 == 0)
             .collect();
         assert!(missing.is_empty(), "missing: {missing}");
         let mut t = Textures::new(Mode::Plain, None, None);

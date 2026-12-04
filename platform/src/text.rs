@@ -84,6 +84,9 @@ impl TileText {
     }
 }
 
+/// Pixels of a third colour a tile of text may have (softening), at most.
+const SOFT_PIXELS: usize = 6;
+
 /// A tile's colours as it uses them: one, or two.
 type Colours = (u32, Option<u32>);
 
@@ -97,24 +100,35 @@ pub fn find(frame: &TileFrame, table: &LineTable) -> HashMap<Place, TileText> {
         return out;
     }
     let (w, h) = (frame.width, frame.height);
-    // Each tile's colours as used: one or two, else none (not text).
+    // Each tile's colours as used: one or two, else none (not text). A third used by a few
+    // pixels only is left out (the Japanese names soften their curves with it): those pixels
+    // count as background.
     let colours: Vec<Option<Colours>> = frame
         .tiles
         .iter()
         .map(|k| {
-            let mut c: Vec<u32> = Vec::new();
+            let mut c: Vec<(u32, usize)> = Vec::new();
             for y in 0..8 {
                 for x in 0..8 {
                     let v = k.colors[usize::from(k.index(x, y))];
-                    if !c.contains(&v) {
-                        if c.len() == 2 {
-                            return None;
-                        }
-                        c.push(v);
+                    match c.iter_mut().find(|(col, _)| *col == v) {
+                        Some((_, n)) => *n += 1,
+                        None => c.push((v, 1)),
                     }
                 }
             }
-            Some((c[0], c.get(1).copied()))
+            if c.len() == 3 {
+                let (rare, _) = c.iter().enumerate().min_by_key(|(_, (_, n))| *n)?;
+                if c[rare].1 > SOFT_PIXELS {
+                    return None;
+                }
+                c.remove(rare);
+            }
+            match c[..] {
+                [(a, _)] => Some((a, None)),
+                [(a, _), (b, _)] => Some((a, Some(b))),
+                _ => None,
+            }
         })
         .collect();
     // Each pixel's tile place (an index into `places`), the places in one or two colours; looked
@@ -303,8 +317,19 @@ fn bands(inked: &[bool], w: usize, h: usize) -> Vec<(usize, usize)> {
     out
 }
 
+/// Columns between two groups of a line (a level's code and its name): wider than any space
+/// between words.
+const GROUP_GAP: usize = 8;
+
+/// The fixed cell of a script set on a pitch (the Japanese names: a character every 8 pixels),
+/// and the width its shapes are keyed with (apart from pieces').
+const CELL: usize = 8;
+const CELL_KEY: usize = 0x80 | CELL;
+
 /// The pieces of the line in rows `y0..y1`, with their characters and places, if every piece is
-/// known and there are at least two.
+/// known and there are at least two. The line is cut into groups at wide gaps; a group is read
+/// as proportional pieces (the English names), or else as cells on a fixed pitch from its first
+/// column (the Japanese names, whose characters touch and split into pieces of their own).
 fn line(
     inked: &[bool],
     w: usize,
@@ -313,7 +338,8 @@ fn line(
     table: &LineTable,
 ) -> Option<Vec<(String, [f32; 4])>> {
     let column = |x: usize| (y0..y1).any(|y| inked[y * w + x]);
-    let mut out = Vec::new();
+    // Runs of columns with ink.
+    let mut runs = Vec::new();
     let mut x = 0;
     while x < w {
         if !column(x) {
@@ -324,22 +350,67 @@ fn line(
         while x < w && column(x) {
             x += 1;
         }
-        if x - s > 16 {
-            return None;
-        }
+        runs.push((s, x));
+    }
+    // The ink of columns `s..e` cut to its own rows: (first row, rows as bits).
+    let shape = |s: usize, e: usize| -> Option<(usize, Vec<u16>)> {
         let rows: Vec<usize> = (y0..y1)
-            .filter(|&y| (s..x).any(|c| inked[y * w + c]))
+            .filter(|&y| (s..e).any(|c| inked[y * w + c]))
             .collect();
-        let (a, b) = (rows[0], rows[rows.len() - 1] + 1);
-        let bits: Vec<u16> = (a..b)
+        let (a, b) = (*rows.first()?, rows[rows.len() - 1] + 1);
+        let bits = (a..b)
             .map(|y| {
-                (s..x)
+                (s..e)
                     .filter(|&c| inked[y * w + c])
                     .fold(0u16, |m, c| m | 1 << (c - s))
             })
             .collect();
-        let text = table.0.get(&shape_key(x - s, &bits))?;
-        out.push((text.clone(), [s as f32, a as f32, x as f32, b as f32]));
+        Some((a, bits))
+    };
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < runs.len() {
+        let mut end = at + 1;
+        while end < runs.len() && runs[end].0 - runs[end - 1].1 < GROUP_GAP {
+            end += 1;
+        }
+        let group = &runs[at..end];
+        at = end;
+        // Proportional pieces, every one known.
+        let pieces: Option<Vec<_>> = group
+            .iter()
+            .map(|&(s, e)| {
+                if e - s > 16 {
+                    return None;
+                }
+                let (a, bits) = shape(s, e)?;
+                let text = table.0.get(&shape_key(e - s, &bits))?;
+                Some((
+                    text.clone(),
+                    [s as f32, a as f32, e as f32, (a + bits.len()) as f32],
+                ))
+            })
+            .collect();
+        if let Some(p) = pieces {
+            out.extend(p);
+            continue;
+        }
+        // Cells on the pitch, every one with ink known; each drawn into its ink's box.
+        let (first, last) = (group[0].0, group[group.len() - 1].1);
+        let mut cx = first;
+        while cx < last {
+            let ce = (cx + CELL).min(w);
+            if let Some((a, bits)) = shape(cx, ce) {
+                let text = table.0.get(&shape_key(CELL_KEY, &bits))?;
+                let cols: Vec<usize> = (cx..ce).filter(|&c| column(c)).collect();
+                let (l, r) = (cols[0], cols[cols.len() - 1] + 1);
+                out.push((
+                    text.clone(),
+                    [l as f32, a as f32, r as f32, (a + bits.len()) as f32],
+                ));
+            }
+            cx += CELL;
+        }
     }
     (out.len() >= 2).then_some(out)
 }
@@ -348,6 +419,60 @@ fn line(
 mod tests {
     use super::*;
     use rc_hw::tiles::{pack, TileKey};
+
+    #[test]
+    fn a_group_on_a_fixed_pitch_is_read_cell_by_cell() {
+        // Two characters on the 8-pixel pitch that touch (one run of 15 columns, no piece of the
+        // table), then a gap: a code before them, as proportional pieces.
+        let (w, h) = (40, 6);
+        let mut inked = vec![false; w * h];
+        let mut ink = |x: usize, y: usize| inked[y * w + x] = true;
+        // The code: a 2-column piece at 0.
+        for y in 0..6 {
+            ink(0, y);
+            ink(1, y);
+        }
+        // Cell one at 12: a box 7 wide; cell two at 20: a bar touching it.
+        for x in 12..19 {
+            ink(x, 0);
+            ink(x, 5);
+        }
+        for y in 0..6 {
+            ink(12, y);
+            ink(18, y);
+        }
+        for x in 19..27 {
+            ink(x, 2);
+        }
+        let bits = |s: usize, e: usize| -> Vec<u16> {
+            (0..h)
+                .map(|y| {
+                    (s..e)
+                        .filter(|&c| inked[y * w + c])
+                        .fold(0, |m, c| m | 1 << (c - s))
+                })
+                .collect()
+        };
+        let table = LineTable(
+            [
+                (shape_key(2, &bits(0, 2)), "N".to_string()),
+                (shape_key(CELL_KEY, &bits(12, 20)), "口".to_string()),
+                (shape_key(CELL_KEY, &bits(20, 28)[2..3]), "一".to_string()),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let found = line(&inked, w, 0, h, &table).expect("read");
+        let text: Vec<&str> = found.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(text, ["N", "口", "一"]);
+        // Each cell drawn into its own ink's box.
+        assert_eq!(found[1].1, [12.0, 0.0, 20.0, 6.0]);
+        assert_eq!(found[2].1, [20.0, 2.0, 27.0, 3.0]);
+        // A cell the table lacks keeps the whole line as the game drew it.
+        let mut less = table.clone();
+        less.0.remove(&shape_key(CELL_KEY, &bits(20, 28)[2..3]));
+        assert!(line(&inked, w, 0, h, &less).is_none());
+    }
 
     /// A tile of two colours (1 white background, 3 black ink) from 8 rows of bits (bit 7 the
     /// left).
