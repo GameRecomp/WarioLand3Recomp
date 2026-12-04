@@ -334,6 +334,9 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       not for each picture between two frames. Here: drawing a frame from tiles 1.27 ms → 0.64 ms on
       average, 99 % under 3.1 ms (was 7.8), the worst 7.8 ms (was 21.6), 58 000 textures made instead of
       143 000; with the outline font 1.68 ms → 0.69 ms. **Untested on the phone**
+- [x] A screen continued from its own background keeps a side that fitted for 8 frames more
+      (`FIT_HOLD`): the golf's choice of courses rewrites the map beside the screen as it scrolls,
+      and each press of left or right showed black bars for a few frames
 - [x] Setting `language` (menu LANGUAGE: GAME, ENGLISH, JAPANESE): the game module sets WRAM 0xCA46
       each frame when one is chosen (`Surroundings::language`), so it applies at once, in the window
       and the browser, and the save keeps it once written; headless runs leave the game's own

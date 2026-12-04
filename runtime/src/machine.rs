@@ -136,6 +136,9 @@ pub struct Ctx {
     /// The game's surroundings for a wider view, and the view last drawn.
     pub surroundings: Option<Box<dyn Surroundings>>,
     wide: Option<rc_hw::wide::Wide>,
+    /// The frame each side of a screen continued from its own background last fitted (left,
+    /// right): a side keeps continuing a few frames after ([`FIT_HOLD`]).
+    fill_fit: [u64; 2],
     /// The developer menu asked to go into a level: the run stops for the game module to do it.
     pub teleport: Option<rc_platform::Teleport>,
     /// Buttons held instead of the host's (the game module driving the game).
@@ -209,6 +212,7 @@ impl Machine {
             misses: Default::default(),
             surroundings: None,
             wide: None,
+            fill_fit: [0; 2],
             inputs: None,
             entries: 0,
             teleport: None,
@@ -463,7 +467,7 @@ impl Ctx {
             .surroundings
             .as_ref()
             .is_some_and(|s| s.original_only(bus));
-        let screen = match origin {
+        let mut screen = match origin {
             None if bus.ppu.on() && !blank && !original => {
                 let texture = |shape: u64| {
                     self.surroundings
@@ -474,6 +478,24 @@ impl Ctx {
             }
             _ => None,
         };
+        // A side that fitted a moment ago still continues: while a screen scrolls (the golf's
+        // courses) the game rewrites the map beside it, which then fits for a frame or so not.
+        let now = self.frames;
+        match screen.as_mut() {
+            Some(s) => {
+                for (fits, seen) in [&mut s.left_fits, &mut s.right_fits]
+                    .into_iter()
+                    .zip(self.fill_fit.iter_mut())
+                {
+                    if *fits {
+                        *seen = now;
+                    } else if *seen != 0 && now - *seen <= FIT_HOLD {
+                        *fits = true;
+                    }
+                }
+            }
+            None => self.fill_fit = [0; 2],
+        }
         let origin = origin.or(screen.as_ref().map(|s| s.origin));
         let surroundings = self.surroundings.as_deref();
         let cell = |cx: i32, cy: i32| match &screen {
@@ -556,6 +578,8 @@ struct ScreenFill {
 /// row on screen must show for the side to continue.
 const FIT_COLUMNS: i32 = 4;
 const FIT_SHARE: f32 = 0.8;
+/// Frames a side that fitted keeps continuing when it fits no more.
+const FIT_HOLD: u64 = 8;
 
 impl ScreenFill {
     fn of(bus: &Bus, frame_texture: &dyn Fn(u64) -> bool) -> Option<ScreenFill> {
