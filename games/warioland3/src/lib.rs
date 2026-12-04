@@ -364,7 +364,12 @@ fn run() -> Result<(), String> {
             }
             ok
         });
-    let tile_layer = settings.tile_mode() != rc_platform::tiles::Mode::Off && !args.headless;
+    // Headless runs record the tiles only for RC_VIEWHASH (which hashes the view's tile layer)
+    // or RC_TILE_LAYER (to time them).
+    let tile_layer = (settings.tile_mode() != rc_platform::tiles::Mode::Off && !args.headless)
+        || (args.headless
+            && (std::env::var_os("RC_VIEWHASH").is_some()
+                || std::env::var_os("RC_TILE_LAYER").is_some()));
     let options = Options {
         settings,
         pack_dir,

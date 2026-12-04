@@ -25,6 +25,22 @@ pub struct Null {
     view: Option<(usize, usize)>,
     view_from: u64,
     view_before: (usize, usize),
+    /// `RC_VIEWHASH=file`: each frame's wider view hashed (its pixels, where the screen lies in
+    /// it, its tile layer), a line each (to hold the view's drawing to an earlier build's).
+    view_hashes: Option<std::io::BufWriter<std::fs::File>>,
+}
+
+/// The wider view's hash: its size, the screen's place in it and the world's, its pixels and
+/// (when the PPU records them) its tiles.
+fn view_hash(w: &rc_hw::wide::Wide) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (w.width, w.height, w.inner_x, w.inner_y, w.origin).hash(&mut h);
+    w.pixels.hash(&mut h);
+    if let Some(t) = &w.tiles {
+        (&t.bg, &t.obj, &t.tiles, t.valid).hash(&mut h);
+    }
+    h.finish()
 }
 
 fn parse_shots(s: &str) -> Vec<(u64, String)> {
@@ -106,6 +122,12 @@ impl Default for Null {
                 .map(|s| parse_shots(&s))
                 .unwrap_or_default(),
             presses: scripted_input(),
+            view_hashes: std::env::var("RC_VIEWHASH").ok().and_then(|p| {
+                std::fs::File::create(&p)
+                    .map_err(|e| eprintln!("RC_VIEWHASH: {p}: {e}"))
+                    .ok()
+                    .map(std::io::BufWriter::new)
+            }),
         }
     }
 }
@@ -120,6 +142,11 @@ impl Host for Null {
         self.frames += 1;
         self.last.copy_from_slice(picture);
         let n = self.frames;
+        if let Some(out) = &mut self.view_hashes {
+            use std::io::Write;
+            let line = wide.map_or(0, view_hash);
+            let _ = writeln!(out, "{line:016x}");
+        }
         for (_, path) in self.shots.iter().filter(|(at, _)| *at == n) {
             let png = match wide {
                 Some(w) => crate::png::encode_rgba(
