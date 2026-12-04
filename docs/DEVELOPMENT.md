@@ -254,7 +254,9 @@ In the settings: `view = original | 16:9 | 21:9 | window` (the view's shape; `wi
 `zoom = 100 | 75 | 50` (less shows more around the picture) and `interpolate = true` (the scrolling and the
 objects drawn smoothly between frames in fractions of a pixel: at 60 Hz each frame half way from the one
 before, half a frame later; on a faster display with vsync a picture each refresh, one frame later). The picture stays as it
-is in the middle; around it a level is drawn from its map, other screens continue their own background where
+is, in the middle; at a room's left or right side the view stops at the side instead of showing bars
+beyond it, the picture then off the middle (Wario stays in the view's middle as long as the room allows;
+a room narrower than the view keeps the picture in the middle and the bars). Around it a level is drawn from its map, other screens continue their own background where
 it fits (the title's hills and sky), else get bars. With `tiles = smooth` or a pack
 the surroundings are drawn from tiles too, the same as the middle. Headless,
 `RC_VIEW=256x144` (16:9) or `RC_VIEW=320x288` (zoom 50 %) gives the view, and `RC_SCREENSHOT` captures it
