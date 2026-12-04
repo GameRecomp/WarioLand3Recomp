@@ -36,6 +36,10 @@ impl Battery for PageBattery {
 }
 use std::cell::RefCell;
 
+/// The game's messages for translations, the window's own (games/warioland3).
+#[allow(dead_code)]
+#[path = "../../warioland3/src/messages.rs"]
+mod messages;
 /// The levels' names from the cartridge, the window's own (games/warioland3).
 #[path = "../../warioland3/src/names.rs"]
 mod names;
@@ -170,6 +174,7 @@ pub extern "C" fn wl3_init(
         return 1;
     };
     shell::set_level_names(names::level_names(rom));
+    shell::set_messages(messages::messages(rom));
     let mut m = Machine::new(
         rom,
         header.ram_size,

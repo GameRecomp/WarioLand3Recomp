@@ -39,6 +39,30 @@ pub fn level_names(rom: &[u8]) -> Vec<String> {
     names
 }
 
+/// The name pictures by what they name: a level's code, or `temple` (the first picture, the
+/// temple's, has no code); each with its 32 tiles (2 rows of 16, 16 bytes each).
+pub fn pictures(rom: &[u8]) -> Vec<(String, &[u8])> {
+    let table = LineTable::parse(GAME_LINES);
+    let mut out = Vec::new();
+    for i in 0..PICTURES {
+        let Some(bytes) = rom.get(BANK_START + i * PICTURE..BANK_START + (i + 1) * PICTURE) else {
+            break;
+        };
+        let (code, name) = read_picture(bytes, &table);
+        if CODES.contains(&code.as_str()) {
+            out.push((code, bytes));
+        } else if i == 0 && code.is_empty() && !name.is_empty() {
+            out.push(("temple".to_string(), bytes));
+        }
+    }
+    out
+}
+
+/// The levels' codes in the game's order (1–25).
+pub fn codes() -> &'static [&'static str] {
+    &CODES
+}
+
 /// A picture's code and name.
 fn read_picture(bytes: &[u8], table: &LineTable) -> (String, String) {
     let mut frame = TileFrame::new(128, 16);

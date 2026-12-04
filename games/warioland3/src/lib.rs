@@ -10,6 +10,7 @@ use rc_platform::Options;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+pub mod messages;
 pub mod names;
 pub mod progress;
 pub mod teleport;
@@ -440,6 +441,10 @@ fn run() -> Result<(), String> {
         settings_dir: (!args.headless).then(|| user.clone()),
         level_names: names::level_names(&bytes),
         music_map: MUSIC_MAP,
+        captions: Some(std::sync::Arc::new(messages::captions(
+            &bytes,
+            &messages::Dir(messages::lang_dir()),
+        ))),
         ..Options::default()
     };
     let host = rc_platform::open(&options, args.headless)?;
