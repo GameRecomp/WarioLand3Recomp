@@ -5,6 +5,9 @@
 **Play *Wario Land 3* (Game Boy Color) natively on Windows, Linux (x86-64 and ARM64) and Android, or right in
 your browser, from your own cartridge dump.** (macOS and iOS are switched off for now.)
 
+**→ [Open the converter in your browser](https://gamerecomp.github.io/WarioLand3Recomp/)**: give it your
+own cartridge dump and it builds the game for your system, or lets you play it right there.
+
 WarioLand3Recomp is an unofficial project that rebuilds the game as a native program: no emulator. The game's
 own code is translated ahead of time ("static recompilation") into native code and runs on a small Rust
 replacement for the Color Game Boy's hardware, with SDL3 for the window, input and sound. It is built on the
@@ -36,7 +39,8 @@ page in other browsers and the smoothed scrolling are untested so far. See [docs
 
 ## Playing (once it is ready)
 
-1. Download the converter for your system from the releases, or open the converter page.
+1. Download the converter for your system from the releases, or open the
+   [converter page](https://gamerecomp.github.io/WarioLand3Recomp/).
 2. `recomp convert "Wario Land 3 (World) (En,Ja).gbc" --system linux` (or `windows`, `android`,
    `linux-arm64`, `windows-arm64`) writes the game ready to run.
 3. Or choose "Play in this browser" on the page: the game is converted and stored in your browser and runs
