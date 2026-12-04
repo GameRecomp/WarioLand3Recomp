@@ -146,6 +146,10 @@ pub struct Ctx {
     /// The frame each side of a screen continued from its own background last fitted (left,
     /// right): a side keeps continuing a few frames after ([`FIT_HOLD`]).
     fill_fit: [u64; 2],
+    /// The frame texture's cells a screen without a map last showed: a screen that scrolls on
+    /// (the best times' list) may write over the map's rows that held it, while its tile still
+    /// has the texture's shape.
+    fill_texture: Vec<((i32, i32), (u8, u8))>,
     /// The developer menu asked to go into a level: the run stops for the game module to do it.
     pub teleport: Option<rc_platform::Teleport>,
     /// Buttons held instead of the host's (the game module driving the game).
@@ -224,6 +228,7 @@ impl Machine {
             surroundings: None,
             wide: None,
             fill_fit: [0; 2],
+            fill_texture: Vec::new(),
             inputs: None,
             entries: 0,
             teleport: None,
@@ -559,6 +564,31 @@ impl Ctx {
                 }
             }
             None => self.fill_fit = [0; 2],
+        }
+        // The texture seen before, while its cells still have its shape: kept once seen in rows
+        // of both parities (a texture alternating by row), taken where the screen shows less.
+        let both = |t: &[((i32, i32), (u8, u8))]| {
+            t.iter().any(|((_, y), _)| y.rem_euclid(2) == 0)
+                && t.iter().any(|((_, y), _)| y.rem_euclid(2) == 1)
+        };
+        match screen.as_mut() {
+            Some(s) if both(&s.texture) => self.fill_texture = s.texture.clone(),
+            Some(s) => {
+                let lcdc = bus.ppu.lcdc;
+                let still = !self.fill_texture.is_empty()
+                    && self.fill_texture.iter().all(|&(_, c)| {
+                        let shape = cell_shape(bus.vram_banks(), lcdc, c);
+                        self.surroundings
+                            .as_ref()
+                            .is_some_and(|x| x.frame_texture(shape))
+                    });
+                if still {
+                    s.texture = self.fill_texture.clone();
+                } else {
+                    self.fill_texture = s.texture.clone();
+                }
+            }
+            None => self.fill_texture.clear(),
         }
         let origin = origin.or(screen.as_ref().map(|s| s.origin));
         let surroundings = self.surroundings.as_deref();
