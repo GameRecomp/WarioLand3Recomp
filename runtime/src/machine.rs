@@ -560,7 +560,9 @@ impl Ctx {
 /// sides the BG map itself, which wraps every 256 pixels (the title's hills run on there), above
 /// and below the cell the screen's top and bottom row show most (sky, ground), not those rows
 /// again (they hold text). A side whose map beyond the screen does not look like the screen
-/// (cells the same row on screen lacks: the temple's map holds other things there) gets bars.
+/// (cells the same row on screen lacks: the temple's map holds other things there) gets bars,
+/// but for the rows of a band across the screen ([`Band`]: the treasures' screen's top and
+/// bottom), which run on to the view's edges.
 struct ScreenFill {
     origin: (i32, i32),
     map: usize,
@@ -574,9 +576,58 @@ struct ScreenFill {
     bottom: i32,
     above: (u8, u8),
     below: (u8, u8),
-    /// The screen's cells of a frame texture (the game module names its tiles), by place: what
-    /// continues where the map does not, and above and below.
+    /// The cells of a frame texture (the game module names its tiles) on and around the screen,
+    /// by place: what continues where the map does not, and above and below.
     texture: Vec<((i32, i32), (u8, u8))>,
+    /// Per cell row from `top`, the band it is part of, if any.
+    bands: Vec<Option<Band>>,
+}
+
+/// A row of a band across the screen, run on beside it where the map does not: one that repeats
+/// a few cells all across the screen (a zigzag edge), or one between such rows whose cells at
+/// each side are one (the band's plain middle, where text stands), continued with those.
+#[derive(Debug, Clone, PartialEq)]
+enum Band {
+    /// The cells of one period from the column `ScreenFill::left` on.
+    Repeats(Vec<(u8, u8)>),
+    /// The cell left and right.
+    Plain((u8, u8), (u8, u8)),
+}
+
+/// The longest period of a repeating band row, in cells.
+const BAND_PERIOD: usize = 4;
+
+/// The bands of the screen's rows (`rows`: each row's cells across the screen, from the top).
+fn bands(rows: &[Vec<(u8, u8)>]) -> Vec<Option<Band>> {
+    let repeats = |r: &[(u8, u8)]| {
+        (1..=BAND_PERIOD)
+            .find(|&p| r.len() >= 2 * p && (p..r.len()).all(|i| r[i] == r[i - p]))
+            .map(|p| r[..p].to_vec())
+    };
+    let mut out: Vec<Option<Band>> = rows.iter().map(|r| repeats(r).map(Band::Repeats)).collect();
+    // Plain rows between two repeating ones (through other plain rows).
+    let plain = |r: &[(u8, u8)]| {
+        let n = r.len();
+        (n >= 4 && r[0] == r[1] && r[n - 1] == r[n - 2]).then(|| Band::Plain(r[0], r[n - 1]))
+    };
+    let mut i = 0;
+    while i < rows.len() {
+        if out[i].is_some() {
+            i += 1;
+            continue;
+        }
+        let run = (i..rows.len()).take_while(|&j| out[j].is_none() && plain(&rows[j]).is_some());
+        let end = run.last().map_or(i, |j| j + 1);
+        let closed =
+            i > 0 && end < rows.len() && end > i && out[end].is_some() && out[i - 1].is_some();
+        if closed {
+            for j in i..end {
+                out[j] = plain(&rows[j]);
+            }
+        }
+        i = end.max(i + 1);
+    }
+    out
 }
 
 /// How many map columns beyond the screen are looked at, and the share of their cells the same
@@ -585,6 +636,9 @@ const FIT_COLUMNS: i32 = 4;
 const FIT_SHARE: f32 = 0.8;
 /// Frames a side that fitted keeps continuing when it fits no more.
 const FIT_HOLD: u64 = 8;
+/// Cells beyond the screen's edges (in the BG map) looked at for the frame texture; with the
+/// screen's 19 × 21 cells this stays inside the map's 32 (no cell seen twice).
+const TEXTURE_BEYOND: i32 = 2;
 
 impl ScreenFill {
     fn of(bus: &Bus, frame_texture: &dyn Fn(u64) -> bool) -> Option<ScreenFill> {
@@ -642,17 +696,23 @@ impl ScreenFill {
                 .map(|(c, _)| c)
                 .unwrap_or_default()
         };
-        // The frame texture's cells on screen.
+        // The frame texture's cells on screen and just beyond it in the map: a screen scrolled
+        // to show a bar (the map's menu) may keep a single row of it, one parity of a texture
+        // that alternates by row, while the map holds the next rows below.
         let mut texture = Vec::new();
-        for cy in top..=bottom {
-            for cx in left..=right {
+        for cy in top - TEXTURE_BEYOND..=bottom + TEXTURE_BEYOND {
+            for cx in left - TEXTURE_BEYOND..=right + TEXTURE_BEYOND {
                 let c = ring(vram, map, cx, cy);
                 if frame_texture(cell_shape(vram, p.lcdc, c)) {
                     texture.push(((cx, cy), c));
                 }
             }
         }
+        let rows: Vec<Vec<(u8, u8)>> = (top..=bottom)
+            .map(|cy| (left..=right).map(|cx| ring(vram, map, cx, cy)).collect())
+            .collect();
         Some(ScreenFill {
+            bands: bands(&rows),
             texture,
             origin: (scx, scy),
             map,
@@ -690,6 +750,18 @@ impl ScreenFill {
 
     fn cell(&self, bus: &Bus, cx: i32, cy: i32) -> Option<(u8, u8)> {
         let outside = (cx < self.left && !self.left_fits) || (cx > self.right && !self.right_fits);
+        if outside && self.texture.is_empty() {
+            let band = usize::try_from(cy - self.top)
+                .ok()
+                .and_then(|i| self.bands.get(i));
+            return match band {
+                Some(Some(Band::Repeats(cells))) => {
+                    Some(cells[(cx - self.left).rem_euclid(cells.len() as i32) as usize])
+                }
+                Some(Some(Band::Plain(l, r))) => Some(if cx < self.left { *l } else { *r }),
+                _ => None,
+            };
+        }
         if outside || ((cy < self.top || cy > self.bottom) && !self.texture.is_empty()) {
             return self.texture_at(cx, cy);
         }
@@ -772,6 +844,36 @@ pub fn service(c: &mut Cpu, x: &mut Ctx) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn band_rows_run_on_the_plain_ones_only_between_repeating_ones() {
+        let zig: Vec<(u8, u8)> = (0..20).map(|i| (4 + (i % 4) as u8, 3)).collect();
+        let mut text = vec![(0, 0); 20];
+        text[5] = (0x10, 1);
+        let mut picture: Vec<(u8, u8)> = (0..20).map(|i| (0x30 + i as u8, 2)).collect();
+        picture[0] = (3, 2);
+        picture[19] = (3, 2);
+        let rows = vec![
+            zig.clone(),
+            text.clone(),
+            zig.clone(),
+            picture,
+            text.clone(),
+            zig.clone(),
+        ];
+        let b = bands(&rows);
+        let repeat = Some(Band::Repeats(zig[..4].to_vec()));
+        assert_eq!(b[0], repeat);
+        assert_eq!(
+            b[1],
+            Some(Band::Plain((0, 0), (0, 0))),
+            "between two zigzags"
+        );
+        assert_eq!(b[2], repeat);
+        assert_eq!(b[3], None, "a picture's row");
+        assert_eq!(b[4], None, "plain, but not between repeating rows");
+        assert_eq!(b[5], repeat);
+    }
+
     fn fill(texture: Vec<((i32, i32), (u8, u8))>) -> ScreenFill {
         ScreenFill {
             origin: (0, 0),
@@ -785,6 +887,7 @@ mod tests {
             above: (0, 0),
             below: (0, 0),
             texture,
+            bands: Vec::new(),
         }
     }
 

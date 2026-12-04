@@ -59,6 +59,12 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      alternating by row and column; its edge tiles differ left and right. The pause menu's red and
      green checks are one tile (83f0d668e6d7fcd3) in palettes 1 and 2 alternating by row and column,
      the screen's outer columns (2026-12-04). (Shapes as `TileKey::shape_hash`.)
+     The map's bar (Select: next map, the treasures, the help, the coins) scrolls the map down
+     (SCY 236): of the orange frame only the name box's sides show, one row of the texture's two
+     (2026-12-05); the rows below it in the BG map hold the other. The treasures' screen (the bar's
+     first icon) has no frame texture: a band at the top (a zigzag row repeating every 4 cells, two
+     plain rows with the count, another zigzag) and a zigzag row at the bottom, the scroll of chests
+     between them on black; the map beside the screen is tile 0 throughout.
    - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often
