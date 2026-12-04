@@ -39,6 +39,8 @@ pub struct Settings {
     pub sprite_limit: bool,
     /// `game` (as the save has it, chosen on the title), `english` or `japanese`: the game's
     /// language, set by the game module each frame (and so kept in the save when it is written).
+    /// Or a translation ([`LANGUAGES`]: `german`, ...): the game in English, its messages drawn
+    /// over in the translation (`crate::captions`).
     pub language: String,
     /// 0..=100.
     pub volume: u32,
@@ -150,7 +152,9 @@ colors = {colors}
 frame_blend = {frame_blend}
 # The hardware's ten objects a line (more vanish for a moment, as on the Game Boy); false shows them all.
 sprite_limit = {sprite_limit}
-# The game's language: game (as the save has it, chosen on the title screen), english, japanese.
+# The game's language: game (as the save has it, chosen on the title screen), english, japanese;
+# or a translation drawn over the English game's text (german, spanish, italian, french), from
+# lang/<de|es|it|fr>.txt beside this file (none come with the program). Turns on tiles (plain).
 language = {language}
 # 0 to 100.
 volume = {volume}
@@ -248,7 +252,9 @@ impl Settings {
                 "sprite_limit" => set(&mut s.sprite_limit, flag(v)),
                 "language" => set(
                     &mut s.language,
-                    matches!(v, "game" | "english" | "japanese").then(|| v.to_string()),
+                    (matches!(v, "game" | "english" | "japanese")
+                        || LANGUAGES.iter().any(|l| l.0 == v))
+                    .then(|| v.to_string()),
                 ),
                 "volume" => set(&mut s.volume, v.parse().ok().filter(|&x| x <= 100)),
                 "music" => set(
@@ -394,19 +400,35 @@ impl Settings {
 /// The original picture's width / height.
 const SCREEN_ASPECT: f32 = 160.0 / 144.0;
 
+/// The translations the `language` setting offers: its value, the language's code (the
+/// captions'), its name in itself (in the menu's letters).
+pub const LANGUAGES: [(&str, &str, &str); 4] = [
+    ("german", "de", "DEUTSCH"),
+    ("spanish", "es", "ESPANOL"),
+    ("italian", "it", "ITALIANO"),
+    ("french", "fr", "FRANCAIS"),
+];
+
 impl Settings {
     /// Whether the music is to be played by instruments.
     pub fn instruments(&self) -> bool {
         self.music == "instruments"
     }
 
-    /// The language the settings ask for: none as the game has it, else whether English.
+    /// The language the settings ask for: none as the game has it, else whether English (a
+    /// translation runs the game in English).
     pub fn english(&self) -> Option<bool> {
         match self.language.as_str() {
             "english" => Some(true),
             "japanese" => Some(false),
+            _ if self.translation().is_some() => Some(true),
             _ => None,
         }
+    }
+
+    /// The translation the settings ask for: its code (`de`, ...), none for the game's own text.
+    pub fn translation(&self) -> Option<&'static str> {
+        LANGUAGES.iter().find(|l| l.0 == self.language).map(|l| l.1)
     }
 
     /// How tiles are drawn: as `tiles` says, but at least plain when an outline font is set (the
@@ -415,7 +437,7 @@ impl Settings {
         match self.tiles.as_str() {
             "smooth" => crate::tiles::Mode::Smooth,
             "plain" => crate::tiles::Mode::Plain,
-            _ if self.font => crate::tiles::Mode::Plain,
+            _ if self.font || self.translation().is_some() => crate::tiles::Mode::Plain,
             _ => crate::tiles::Mode::Off,
         }
     }
@@ -436,6 +458,18 @@ mod tests {
         let (s, _) = Settings::parse("font = off\ntiles = off\n");
         assert_eq!(s.tile_mode(), crate::tiles::Mode::Off);
         assert_eq!(Settings::default().tile_mode(), crate::tiles::Mode::Smooth);
+    }
+
+    #[test]
+    fn a_translation_runs_the_game_in_english_on_tiles() {
+        let (s, w) = Settings::parse("language = german\nfont = off\ntiles = off\n");
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(s.translation(), Some("de"));
+        assert_eq!(s.english(), Some(true));
+        assert_eq!(s.tile_mode(), crate::tiles::Mode::Plain);
+        assert!(s.to_text().contains("language = german"));
+        let (s, w) = Settings::parse("language = klingon\n");
+        assert_eq!((s.translation(), w.len()), (None, 1));
     }
 
     #[test]

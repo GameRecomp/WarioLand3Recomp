@@ -417,6 +417,12 @@ pub struct Textures {
     found_lines: Option<(u64, HashMap<crate::text::Place, crate::text::TileText>)>,
     no_lines: HashMap<crate::text::Place, crate::text::TileText>,
     font: Option<ab_glyph::FontVec>,
+    /// The game's messages and their translations, the language shown (`crate::captions`), the
+    /// messages' finder, and the font translations are drawn from (the one built in).
+    captions: Option<std::sync::Arc<crate::captions::Captions>>,
+    language: Option<String>,
+    matcher: crate::captions::Matcher,
+    caption_font: Option<ab_glyph::FontVec>,
     dump: Option<PathBuf>,
     dumped: std::collections::HashSet<String>,
     factor: usize,
@@ -473,6 +479,10 @@ impl Textures {
             found_lines: None,
             no_lines: HashMap::new(),
             font,
+            captions: None,
+            language: None,
+            matcher: Default::default(),
+            caption_font: None,
             dump: dump.map(Path::to_path_buf),
             dumped: Default::default(),
             factor: 4,
@@ -536,22 +546,79 @@ impl Textures {
         Ok(())
     }
 
-    /// The frame's tiles that show proportional text drawn again from the outline font (none
-    /// without a font).
+    /// The game's messages and their translations (`crate::captions`), drawn over the game's
+    /// text in the language [`Textures::set_language`] chooses.
+    pub fn set_captions(&mut self, captions: Option<std::sync::Arc<crate::captions::Captions>>) {
+        self.captions = captions;
+        self.found_lines = None;
+    }
+
+    /// The language translations are shown in (a code of the captions', e.g. `de`), none for
+    /// the game's own text.
+    pub fn set_language(&mut self, code: Option<&str>) {
+        if self.language.as_deref() != code {
+            self.language = code.map(str::to_string);
+            self.found_lines = None;
+        }
+    }
+
+    /// The frame's tiles that show text drawn again from the outline font: proportional text
+    /// (none without a font), and the translation of the game's messages where one is shown.
     pub fn text_lines(
         &mut self,
         frame: &TileFrame,
     ) -> &HashMap<crate::text::Place, crate::text::TileText> {
-        if self.font.is_none() || self.lines.is_empty() {
+        let lines = self.font.is_some() && !self.lines.is_empty();
+        let translation = match (&self.captions, &self.language) {
+            (Some(c), Some(l)) => c.translation(l).is_some(),
+            _ => false,
+        };
+        if !lines && !translation {
             self.found_lines = None;
             return &self.no_lines;
         }
         // Looked for again only when the background changed (a still screen, a dialog: once).
         let h = crate::text::layer_hash(frame);
         if self.found_lines.as_ref().is_none_or(|(k, _)| *k != h) {
-            self.found_lines = Some((h, crate::text::find(frame, &self.lines)));
+            let mut found = if lines {
+                crate::text::find(frame, &self.lines)
+            } else {
+                HashMap::new()
+            };
+            if translation {
+                found.extend(self.translated(frame));
+            }
+            self.found_lines = Some((h, found));
         }
         &self.found_lines.as_ref().expect("just found").1
+    }
+
+    /// The tiles of the frame's messages with their translation.
+    fn translated(
+        &mut self,
+        frame: &TileFrame,
+    ) -> HashMap<crate::text::Place, crate::text::TileText> {
+        let (Some(captions), Some(language)) = (self.captions.clone(), self.language.clone())
+        else {
+            return HashMap::new();
+        };
+        let Some(translation) = captions.translation(&language) else {
+            return HashMap::new();
+        };
+        if self.caption_font.is_none() {
+            self.caption_font = ab_glyph::FontVec::try_from_vec(OUTLINE_FONT.to_vec()).ok();
+        }
+        let Some(font) = &self.caption_font else {
+            return HashMap::new();
+        };
+        let found = self.matcher.find(frame, &captions.messages);
+        crate::captions::draw(
+            frame,
+            &found,
+            &captions.messages,
+            translation,
+            &Measured(font),
+        )
     }
 
     /// A tile of a line of proportional text: its background, the pieces drawn from the font.
@@ -560,7 +627,12 @@ impl Textures {
         let rgb = |c: u32| [(c >> 16) as u8, (c >> 8) as u8, c as u8];
         let bg = rgb(text.background);
         let mut pixels = vec![[bg[0], bg[1], bg[2], 255]; slot * slot];
-        if let Some(font) = &self.font {
+        let font = if text.translated {
+            self.caption_font.as_ref()
+        } else {
+            self.font.as_ref()
+        };
+        if let Some(font) = font {
             let f = slot as f32 / 8.0;
             for (s, b) in &text.pieces {
                 draw_fitted(
@@ -859,6 +931,41 @@ fn glyph(font: &ab_glyph::FontVec, ch: char, k: &TileKey, slot: usize) -> Textur
     Texture { size: slot, pixels }
 }
 
+/// The outline font measured for translations (`crate::captions`).
+struct Measured<'a>(&'a ab_glyph::FontVec);
+
+impl crate::captions::Measure for Measured<'_> {
+    fn scale_for_cap(&self, cap: f32) -> f32 {
+        use ab_glyph::{Font, ScaleFont};
+        const REFERENCE: f32 = 1000.0;
+        let font = self.0;
+        let scaled = font.as_scaled(ab_glyph::PxScale::from(REFERENCE));
+        let h = font
+            .outline(font.glyph_id('H'))
+            .map(|o| (o.bounds.max.y - o.bounds.min.y) * scaled.v_scale_factor())
+            .filter(|&h| h > 0.0)
+            .unwrap_or(REFERENCE * 0.7);
+        cap * REFERENCE / h
+    }
+
+    fn glyph(&self, ch: char, scale: (f32, f32)) -> (f32, Option<[f32; 4]>) {
+        use ab_glyph::{Font, ScaleFont};
+        let font = self.0;
+        let scaled = font.as_scaled(ab_glyph::PxScale {
+            x: scale.0,
+            y: scale.1,
+        });
+        let id = font.glyph_id(ch);
+        let (hs, vs) = (scaled.h_scale_factor(), scaled.v_scale_factor());
+        let ink = font.outline(id).map(|o| {
+            // (ab_glyph's unscaled bounds: y growing upward.)
+            let (a, b) = (-o.bounds.min.y * vs, -o.bounds.max.y * vs);
+            [o.bounds.min.x * hs, a.min(b), o.bounds.max.x * hs, a.max(b)]
+        });
+        (scaled.h_advance(id), ink)
+    }
+}
+
 /// How far a glyph may be stretched beyond its proportions to fill the game's letter's place:
 /// the map's font has narrow letters (a W of 5 × 10 pixels), and a W kept in proportion there
 /// is a small one.
@@ -1046,6 +1153,21 @@ mod tests {
         let mut t = Textures::new(Mode::Plain, None, None);
         t.use_outline_font();
         assert!(t.font.is_some() && !t.glyphs.is_empty());
+    }
+
+    #[test]
+    fn the_outline_font_has_the_letters_of_translations() {
+        // Translations (`crate::captions`) are drawn from it: Latin-1 and a few signs of
+        // Western European languages.
+        use ab_glyph::Font;
+        let font = ab_glyph::FontVec::try_from_vec(OUTLINE_FONT.to_vec()).unwrap();
+        let missing: String = (0x21u32..0x7f)
+            .chain(0xa1..0x100)
+            .filter_map(char::from_u32)
+            .chain("œŒ‘’‚“”„…–—«»‹›€".chars())
+            .filter(|&c| font.glyph_id(c).0 == 0)
+            .collect();
+        assert!(missing.is_empty(), "missing: {missing}");
     }
 
     #[test]

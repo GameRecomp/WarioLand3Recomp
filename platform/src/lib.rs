@@ -15,6 +15,7 @@ pub mod sdl;
 
 pub mod atlas;
 pub mod background;
+pub mod captions;
 pub mod menu;
 pub mod music;
 pub mod null;
@@ -159,6 +160,9 @@ pub struct Options {
     /// The game's instrument map for `music = instruments` (`assets/music/<game>.toml`, built
     /// into the game module; empty: the defaults by timbre).
     pub music_map: &'static str,
+    /// The game's messages and their translations (`captions`), for the `language` setting's
+    /// translations.
+    pub captions: Option<std::sync::Arc<captions::Captions>>,
 }
 
 impl Default for Options {
@@ -171,6 +175,7 @@ impl Default for Options {
             settings_dir: None,
             level_names: Vec::new(),
             music_map: "",
+            captions: None,
         }
     }
 }

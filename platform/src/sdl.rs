@@ -260,6 +260,7 @@ impl Window {
                 if set.font {
                     t.use_outline_font();
                 }
+                t.set_captions(options.captions.clone());
                 t
             });
             let keys = std::array::from_fn(|i| {
@@ -790,6 +791,7 @@ impl Window {
         };
         // Textures made at the size they are shown at: a screen pixel's size here, rounded up.
         textures.set_factor(Textures::factor_for(dst.w / frame.width as f32));
+        textures.set_language(self.options.settings.translation());
         // Once a frame: its quads and the textures they lack (a picture between two frames
         // draws the same quads, moved).
         let key = (
