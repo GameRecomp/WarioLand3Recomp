@@ -62,7 +62,11 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
    - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often
-     touching ("Th", "of"). **(open)**: where the Japanese names lie.
+     touching ("Th", "of"). The Japanese names (2026-12-04) are pictures of the same kind in bank 36 from
+     0x4000 (the same places: the temple, then the levels by area), their characters on a fixed pitch
+     of 8 pixels, 12 high, kana and kanji alike (about 90 shapes in all). **(open)**: their table for
+     the outline font; matching them against a CJK font's renderings names most, but not every one
+     safely.
    - **The game's modes** (2026-12-04): WRAM 0xC09B picks the running mode (bank 1's table at 0x4004,
      most entries a far call into their bank), 0xC09C its step. Seen: 0 the title, 0x0E the start's
      menus, 1 the map and the story, 2 a level, 4 a talk; set by hand from a level: 3 a level's end
