@@ -57,6 +57,9 @@ pub struct Ppu {
     pub bg_pal: [u8; 64],
     pub obj_pal: [u8; 64],
     pub oam: [u8; 160],
+    /// Every object on a line drawn, not the hardware's first ten (a setting: the original's
+    /// objects vanish for a frame where more than ten share a line). Timing stays the ten's.
+    pub all_objects: bool,
 
     /// The dot the PPU is caught up to (absolute).
     now: u64,
@@ -125,6 +128,7 @@ impl Default for Ppu {
             bg_pal: [0xff, 0x7f].repeat(32).try_into().unwrap(),
             obj_pal: [0xff, 0x7f].repeat(32).try_into().unwrap(),
             oam: [0; 160],
+            all_objects: false,
             now: 0,
             line_start: 0,
             ly: 0,
@@ -536,20 +540,26 @@ impl Ppu {
         let tall = self.lcdc & 4 != 0;
         let height = if tall { 16 } else { 8 };
         let ly = i32::from(self.ly);
-        let mut picked = [0usize; 10];
+        // The hardware takes the first ten objects on the line; without the limit (a setting) all
+        // are drawn, while mode 3 still lasts as long as for the ten (the game sees no change).
+        let mut picked = [0usize; 40];
         let mut n = 0;
+        let mut ten = 0;
         for i in 0..40 {
             let y = i32::from(self.oam[i * 4]) - 16;
             if ly >= y && ly < y + height {
                 picked[n] = i;
                 n += 1;
-                if n == 10 {
+                if n <= 10 {
+                    ten = n;
+                }
+                if n == 10 && !self.all_objects {
                     break;
                 }
             }
         }
         self.mode3_end =
-            MODE2_DOTS + MODE3_DOTS + u64::from(self.scx & 7) + self.mode3_extra(&picked[..n]);
+            MODE2_DOTS + MODE3_DOTS + u64::from(self.scx & 7) + self.mode3_extra(&picked[..ten]);
         if self.lcdc & 2 == 0 {
             return;
         }
@@ -743,6 +753,32 @@ mod tests {
         assert_eq!(frames, 3);
         assert_eq!(vblanks, 3);
         assert_eq!(hblanks, 3 * 144);
+    }
+
+    #[test]
+    fn an_eleventh_object_on_a_line_is_drawn_only_without_the_limit() {
+        // Eleven 8 × 16 objects on line 0, 8 pixels apart; tile 2's top row all colour 3.
+        let mut vram = [0u8; 0x4000];
+        vram[32] = 0xff;
+        vram[33] = 0xff;
+        let line = |all: bool| {
+            let mut p = Ppu {
+                lcdc: 0x87,
+                all_objects: all,
+                ..Ppu::default()
+            };
+            for i in 0..11 {
+                p.oam[i * 4..i * 4 + 4].copy_from_slice(&[16, 8 + 8 * i as u8, 2, 0]);
+            }
+            p.ly = 0;
+            p.start_line(&vram);
+            (p.obj_color[80], p.obj_color[72], p.mode3_end)
+        };
+        let (eleventh, tenth, dots) = line(false);
+        assert_eq!((eleventh, tenth), (0, 3));
+        let (eleventh, tenth, dots_all) = line(true);
+        assert_eq!((eleventh, tenth), (3, 3));
+        assert_eq!(dots, dots_all, "mode 3 lasts as long either way");
     }
 
     #[test]

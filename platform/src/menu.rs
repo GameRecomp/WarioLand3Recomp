@@ -35,6 +35,7 @@ pub enum Item {
     Vsync,
     Colors,
     FrameBlend,
+    SpriteLimit,
     Volume,
     Gamepad,
     Touch,
@@ -50,13 +51,14 @@ pub enum Item {
     Close,
 }
 
-pub const ITEMS: [Item; 19] = [
+pub const ITEMS: [Item; 20] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Vsync,
     Item::Colors,
     Item::FrameBlend,
+    Item::SpriteLimit,
     Item::Volume,
     Item::Gamepad,
     Item::Touch,
@@ -128,6 +130,7 @@ impl Item {
             Item::Vsync => "VSYNC",
             Item::Colors => "COLOURS",
             Item::FrameBlend => "FRAME BLEND",
+            Item::SpriteLimit => "SPRITE LIMIT",
             Item::Volume => "VOLUME",
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
@@ -154,6 +157,7 @@ impl Item {
             Item::Vsync => b(s.vsync),
             Item::Colors => s.colors.to_uppercase(),
             Item::FrameBlend => b(s.frame_blend),
+            Item::SpriteLimit => b(s.sprite_limit),
             Item::Volume => format!("{}%", s.volume),
             Item::Gamepad => match s.gamepad {
                 PadLayout::Positional => "POSITION".into(),
@@ -202,6 +206,10 @@ impl Item {
             }
             Item::FrameBlend => {
                 s.frame_blend = !s.frame_blend;
+                Effect::Live
+            }
+            Item::SpriteLimit => {
+                s.sprite_limit = !s.sprite_limit;
                 Effect::Live
             }
             Item::Volume => {

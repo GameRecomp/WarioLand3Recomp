@@ -286,6 +286,7 @@ impl Ctx {
         }
         let t0 = self.bus.profile.as_ref().map(|_| std::time::Instant::now());
         self.objects_for_view();
+        self.bus.ppu.all_objects = !self.host.sprite_limit();
         let wide = self.draw_wide();
         self.input = self.host.frame(
             &self.bus.ppu.picture,

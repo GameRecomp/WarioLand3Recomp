@@ -18,11 +18,12 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 17] = [
+const ITEMS: [Item; 18] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
     Item::FrameBlend,
+    Item::SpriteLimit,
     Item::Volume,
     Item::Gamepad,
     Item::Touch,
@@ -223,6 +224,10 @@ pub fn view() -> Option<(usize, usize)> {
         let m = 2 * s.margin();
         Some((vw + m, vh + m))
     })
+}
+
+pub fn sprite_limit() -> bool {
+    SHELL.with(|s| s.borrow().settings.sprite_limit)
 }
 
 pub fn wants_objects() -> bool {

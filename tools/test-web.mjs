@@ -168,7 +168,7 @@ try {
   const settingsText = () => js('return window.__player.settings()');
   const scene = () => js('return window.__player.scene()');
   // A line of the browser's menu, by its place (shell.rs ITEMS), from the first.
-  const LINE = { colours: 2, tiles: 7, view: 9, fps: 14 };
+  const LINE = { colours: 2, tiles: 8, pack: 10, view: 11, fps: 15 };
   async function change(line, presses = 1) {
     await key(K.f1);
     for (let i = 0; i < line; i++) await key(K.down);
@@ -189,7 +189,7 @@ try {
   await change(LINE.fps);
   const shownFps = await until(async () => {
     const t = await js("const f = document.getElementById('fps'); return f.hidden ? '' : f.textContent");
-    return /^\d+ FPS$/.test(t) && Number(t.split(' ')[0]) > 30 && t;
+    return /^\d+ FPS \d+ Hz$/.test(t) && Number(t.split(' ')[0]) > 30 && t;
   }, 10);
   check(!!shownFps, `the frames a second shown (${shownFps})`);
   await change(LINE.view);
@@ -230,7 +230,7 @@ try {
   await go(`${base}/play.html`);
   await watchErrors();
   await until(async () => (await colours()) > 4, 20);
-  await change(LINE.tiles + 1);
+  await change(LINE.pack);
   const chosen = await settingsText();
   check(chosen.includes('pack = test'), 'a pack in the storage is chosen in the menu');
   // The sound button (a real click, as the browser wants one for sound): off, on, off; the bar

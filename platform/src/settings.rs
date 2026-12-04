@@ -34,6 +34,9 @@ pub struct Settings {
     /// `raw` or `lcd`.
     pub colors: String,
     pub frame_blend: bool,
+    /// The hardware's ten objects a line: more on a line vanish for the frame (Wario or an enemy
+    /// see-through for a moment). Off draws them all; the game runs the same.
+    pub sprite_limit: bool,
     /// 0..=100.
     pub volume: u32,
     pub gamepad: PadLayout,
@@ -89,6 +92,7 @@ impl Default for Settings {
             vsync: true,
             colors: "raw".into(),
             frame_blend: false,
+            sprite_limit: true,
             volume: 100,
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
@@ -132,6 +136,8 @@ vsync = {vsync}
 colors = {colors}
 # Blend each picture with the one before (effects that flicker look as on the screen of old).
 frame_blend = {frame_blend}
+# The hardware's ten objects a line (more vanish for a moment, as on the Game Boy); false shows them all.
+sprite_limit = {sprite_limit}
 # 0 to 100.
 volume = {volume}
 # positional: A is the right button, B the bottom one (as on the Game Boy);
@@ -219,6 +225,7 @@ impl Settings {
                     ["raw", "lcd"].contains(&v).then(|| v.to_string()),
                 ),
                 "frame_blend" => set(&mut s.frame_blend, flag(v)),
+                "sprite_limit" => set(&mut s.sprite_limit, flag(v)),
                 "volume" => set(&mut s.volume, v.parse().ok().filter(|&x| x <= 100)),
                 "gamepad" => set(
                     &mut s.gamepad,
@@ -294,6 +301,7 @@ impl Settings {
             .replace("{show_fps}", b(self.show_fps))
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
+            .replace("{sprite_limit}", b(self.sprite_limit))
             .replace("{volume}", &self.volume.to_string())
             .replace(
                 "{gamepad}",

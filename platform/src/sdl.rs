@@ -1355,6 +1355,10 @@ impl Host for Window {
         }
     }
 
+    fn sprite_limit(&self) -> bool {
+        self.options.settings.sprite_limit
+    }
+
     fn wants_objects(&self) -> bool {
         // The plain picture only: drawn from tiles or blended, the window shows other pixels.
         let set = &self.options.settings;

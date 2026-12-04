@@ -87,6 +87,10 @@ impl Host for WebHost {
         shell::wants_objects()
     }
 
+    fn sprite_limit(&self) -> bool {
+        shell::sprite_limit()
+    }
+
     fn audio(&mut self, samples: &[i16]) {
         IO.with(|io| io.borrow_mut().audio.extend_from_slice(samples));
     }

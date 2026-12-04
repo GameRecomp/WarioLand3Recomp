@@ -109,6 +109,12 @@ pub trait Host {
         WIDE_OBJECTS
     }
 
+    /// Whether the PPU keeps to the hardware's ten objects a line (the original), else draws
+    /// them all (`sprite_limit`).
+    fn sprite_limit(&self) -> bool {
+        true
+    }
+
     /// Stereo samples (interleaved, 48 kHz) the APU produced since the last call.
     fn audio(&mut self, _samples: &[i16]) {}
 }
