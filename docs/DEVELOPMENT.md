@@ -149,6 +149,7 @@ Studio debugger.
 | `--check` | identify the dump and stop |
 | `--any-rom` | run a cartridge the manifest does not pin (test ROMs) |
 | `RC_SCREENSHOT=a.png@N,b.png@M` | headless: the picture (or the wider view) of frame N as PNG (keep them out of the repository) |
+| `RC_TELEPORT=L[n]@N` | headless: at frame N into level L (1–25, `n` at night), as the developer menu does (needs a save with a game, `RC_USER_DIR`) |
 | `RC_INPUT=N:buttons:frames,...`, `RC_INPUT=@file` | hold buttons (`udlrabst`) from frame N for some frames, headless and in the window |
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
 | `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |
@@ -189,6 +190,14 @@ Everything that is not the original is a setting, off unless the README's table 
 otherwise; `fast_forward = false` and `menu = false` switch off fast forward and the menu, and
 `show_fps = true` shows the game's frames a second in the top left corner (window and browser), and beside
 them the display's rate in Hz (in the window as measured from the pictures presented).
+
+The menu's last page, **DEVELOPER**, holds tools for working on the game: ENABLED (`developer = true`,
+kept with SAVE AND CLOSE) shows them. TELEPORT TO chooses a level by the map's name (N1–N6, W1–W6, S1–S6,
+E1–E7, the game's order 1–25); then TIME OF DAY (day or night) and START. Going there starts the console
+again with the save as it is, the game in progress dropped and the level and the time of day set (as
+`warioland3-save` does), and presses A on the title and the map, unpaced, until the level shows (a few
+hundred frames). **The save is changed so** once the game writes it: a game in progress (saved in a
+level) is gone. Without a save that has a game (a new cartridge) nothing happens.
 
 **F1** (or Back and Start together on a gamepad; on a touch screen the on-screen pad's menu button in the
 top right corner, or Start and Select together; Android's back button) opens the settings menu over the game, which waits: up and down choose, left and right (or

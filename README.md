@@ -62,6 +62,7 @@ colours, no smoothing, no wider view. Everything that is not the original is a s
 | `interpolate` (menu: SMOOTH SCROLL) | the camera and the objects drawn between the game's frames, in fractions of a pixel: at 60 Hz each frame half way from the one before (half a frame later), on faster displays a picture each refresh | off |
 | `fast_forward` | fast forward while Tab or the right trigger is held | on |
 | `show_fps` | the game's frames a second in the top left corner, and the display's rate (Hz) | off |
+| `developer` (menu: DEVELOPER, ENABLED) | the menu's developer page shows its tools: TELEPORT TO any level (N1–E7) by day or night | off |
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
 
