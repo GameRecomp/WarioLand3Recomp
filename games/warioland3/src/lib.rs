@@ -164,6 +164,9 @@ fn parse_args() -> Result<Args, String> {
 
 /// The game's instrument map for `music = instruments` (ours: ids and program numbers).
 pub const MUSIC_MAP: &str = include_str!("../../../assets/music/warioland3.toml");
+/// The built-in SoundFont: the map's instruments cut out of GeneralUser GS (LICENSES/,
+/// docs/DEVELOPMENT.md "Music by instruments").
+pub const SOUNDFONT: &[u8] = include_bytes!("../../../assets/music/GeneralUser-GS-subset.sf2");
 
 /// The cartridge image: the argument, `$RC_ROM`, or the first file the manifest knows in
 /// `orig/` or in `data/` beside the program.
@@ -441,6 +444,7 @@ fn run() -> Result<(), String> {
         settings_dir: (!args.headless).then(|| user.clone()),
         level_names: names::level_names(&bytes),
         music_map: MUSIC_MAP,
+        soundfont: SOUNDFONT,
         captions: Some(std::sync::Arc::new(messages::captions(
             &bytes,
             &messages::Dir(messages::lang_dir()),

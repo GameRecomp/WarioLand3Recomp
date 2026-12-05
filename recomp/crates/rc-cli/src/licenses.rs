@@ -13,6 +13,7 @@ use std::path::Path;
 const PROJECT: &str = include_str!("../../../../LICENSE");
 const OMNISCALE: &str = include_str!("../../../../LICENSES/OmniScale.txt");
 const FONT: &str = include_str!("../../../../LICENSES/MPLUSRounded1c.txt");
+const SOUNDFONT: &str = include_str!("../../../../LICENSES/GeneralUser-GS.txt");
 /// The licence texts of crates that carry none in their package (copied from their repositories).
 const CRATE_TEXTS: &[(&str, &str)] = &[(
     "rustysynth",
@@ -156,7 +157,8 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
         "WarioLand3Recomp: the licences of what this program is made of\n\
          ==============================================================\n\n\
          The program is WarioLand3Recomp's (MIT, part 1), with code ported from SameBoy (part 2),\n\
-         the font M PLUS Rounded 1c (part 3) and the Rust crates and libraries listed in part 4\n\
+         the font M PLUS Rounded 1c (part 3), the SoundFont GeneralUser GS (part 4) and the Rust\n\
+         crates and libraries listed in part 5\n\
          (SDL3 among them, as sdl3-src). The game itself is not part of it: it comes from your own\n\
          cartridge dump.\n\n",
     );
@@ -166,8 +168,13 @@ pub fn text(roots: &[&str]) -> Result<String, String> {
     s.push_str(OMNISCALE.trim_end());
     s.push_str("\n\n3. M PLUS Rounded 1c\n--------------------\n\n");
     s.push_str(FONT.trim_end());
+    s.push_str(
+        "\n\n4. GeneralUser GS (the built-in SoundFont, cut down to the instruments the music plays)\n\
+         ------------------------------------------------------------------------------------\n\n",
+    );
+    s.push_str(SOUNDFONT.trim_end());
     s.push_str(&format!(
-        "\n\n4. Crates and libraries ({})\n----------------------------\n\n",
+        "\n\n5. Crates and libraries ({})\n----------------------------\n\n",
         crates.len()
     ));
     for (name, licence) in &crates {

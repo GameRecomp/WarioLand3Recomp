@@ -87,6 +87,8 @@ struct Shell {
     /// `music = instruments`: the SoundFont's instruments, when the page gave one
     /// ([`wl3_soundfont`]).
     instruments: Option<rc_platform::music::Instruments>,
+    /// The built-in SoundFont was tried (once, when the setting asks and the page gave none).
+    builtin_tried: bool,
     /// The game's messages (from the cartridge) with the translations the page gave
     /// (`wl3_translation`), for the `language` setting's translations.
     captions: Option<std::sync::Arc<rc_platform::captions::Captions>>,
@@ -328,10 +330,21 @@ pub fn sprite_limit() -> bool {
     SHELL.with(|s| s.borrow().settings.sprite_limit)
 }
 
+/// The built-in SoundFont's instruments, when the setting asks for instruments and the page gave
+/// no SoundFont (tried once).
+fn builtin_instruments(s: &mut Shell) {
+    if s.instruments.is_none() && s.settings.instruments() && !s.builtin_tried {
+        s.builtin_tried = true;
+        let map = rc_platform::music::load_map(None, None, crate::MUSIC_MAP);
+        s.instruments = rc_platform::music::Instruments::new(crate::SOUNDFONT, map).ok();
+    }
+}
+
 /// The channels the instruments play (none without a SoundFont or with `music = original`).
 pub fn music_channels() -> u8 {
     SHELL.with(|s| {
-        let s = s.borrow();
+        let s = &mut *s.borrow_mut();
+        builtin_instruments(s);
         match &s.instruments {
             Some(i) if s.settings.instruments() => i.translator.map.channels,
             _ => 0,
@@ -544,6 +557,7 @@ pub extern "C" fn wl3_menu(cmd: u32) -> u32 {
                         let mut m = Menu::with_items(s.settings.clone(), &ITEMS);
                         m.packs = s.packs.clone();
                         m.level_names = s.level_names.clone();
+                        builtin_instruments(s);
                         m.soundfont = s.instruments.is_some();
                         Some(m)
                     }

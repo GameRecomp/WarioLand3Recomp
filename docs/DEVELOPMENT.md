@@ -239,25 +239,35 @@ arpeggios, the envelope's loudness), the instrument map turns them into MIDI mes
 Rust) plays them into the chip's samples, the channels it plays muted on the chip. Effects that cannot be placed
 (the first channel's sweep at work, a wave rewritten while it plays) and the noise channel stay the chip's.
 
-- **The SoundFont is yours**: the first `.sf2` file (SoundFont 2) in `music/` of the user directory (beside
-  `WarioLand3Recomp.cfg`, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/music/GeneralUser.sf2`), or in
-  `packs/NAME/music/` of the pack chosen. None comes with the program or the repository (the audit refuses
-  `.sf2`, `.mid` and `.wav` files). A General MIDI SoundFont is what the map expects. Without one the setting
-  does nothing: the original plays and the menu says NO SOUNDFONT. It is read when the setting first asks for it
-  (at the start, or when chosen in the menu); one added while the program runs needs a new start.
+- **The SoundFont**: on by default with the built-in one, `assets/music/GeneralUser-GS-subset.sf2` (5 MB,
+  built into the game module, the page's too): the instruments the map plays (7 programs and the drum kit's
+  4 keys) cut out of [GeneralUser GS](https://www.schristiancollins.com) v2.0.3 by S. Christian Collins
+  (32 MB; its licence, `LICENSES/GeneralUser-GS.txt`, allows using it in software and changing it; it asks
+  not to link its download files, so ours is a copy of our own). Made again (a new map, a new version) with
+  `cargo run --release -p rc-platform --bin sf2-subset -- GeneralUser-GS.sf2
+  assets/music/GeneralUser-GS-subset.sf2 assets/music/warioland3.toml` from the file of commit 684543d5 of
+  github.com/mrbumpy409/GeneralUser-GS (SHA-256 9575028c…a5152688cfe); the audit holds the cut file to
+  its SHA-256 (`tools/audit.sh`: update both) and refuses every other `.sf2`, `.mid` and `.wav`. A map of
+  your own playing other programs needs a full SoundFont: the first `.sf2` file in `music/` of the user
+  directory (beside `WarioLand3Recomp.cfg`, e.g. `~/.local/share/GameRecomp/WarioLand3Recomp/music/`) or
+  in `packs/NAME/music/` of the pack chosen takes the built-in one's place. It is read when the setting
+  first asks for it (at the start, or when chosen in the menu); one added while the program runs needs a
+  new start.
 - **The map**: `assets/music/warioland3.toml` (built in; ours, ids and program numbers only, explained in the
   file): the channels played (1–3; the noise as drums when 4 is added), a General MIDI program per square duty,
   the wave channel a bass below a key and else by its shape (soft, hollow, bright) or by its id, drum keys for
   the noise's kinds, chords, a gain. `music/instruments.toml` (user directory or pack) takes its place, to tune
   by ear; `RC_MUSIC_LOG=1` prints the notes with the wave ids.
-- **The browser**: "Add SoundFont" keeps one `.sf2` in the browser's storage (`music/`) and gives it to the
-  runtime at each start (`wl3_soundfont`); MUSIC in its menu as in the window. A large SoundFont costs as much
+- **The browser**: the built-in SoundFont as in the window; "Add SoundFont" keeps one `.sf2` of yours in the
+  browser's storage (`music/`) and gives it to the runtime at each start (`wl3_soundfont`) in its place;
+  MUSIC in its menu as in the window. A large SoundFont costs as much
   memory in the page.
 - **Checking by ear and eye** (never commit or share the files: the game's music):
   `RC_MUSIC=instruments RC_SOUNDFONT=font.sf2 RC_WAV=/tmp/instruments.wav target/release/warioland3 --headless
   --frames 1500` and the same without `RC_MUSIC` for the original; `RC_MUSIC_MIDI=/tmp/title.mid` for the notes
   alone. The synthesizer costs about a third more of the headless run's time (some 0.1 s for 25 s of music).
-- **Tests**: `cargo test -p rc-hw` (the decoder on made-up register writes: a scale, a vibrato, an arpeggio, a
+- **Tests**: `cargo test -p rc-platform sf2` (cutting a made-up SoundFont: the presets, a kit's keys, the
+  samples' points and loops); `cargo test -p rc-hw` (the decoder on made-up register writes: a scale, a vibrato, an arpeggio, a
   slide, an envelope, lengths, the DAC and the power, what stays the chip's); `RC_TEST_SOUNDFONT=font.sf2 cargo
   test -p rc-platform music` (the SoundFont plays the key asked for and bends it; nothing without the variable);
   over the player's dump `cargo test --release -p warioland3 --no-default-features --test music -- --ignored

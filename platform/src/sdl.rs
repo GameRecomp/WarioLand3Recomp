@@ -354,21 +354,28 @@ impl Window {
             .clone()
             .unwrap_or_else(crate::user_dir);
         let pack = self.options.pack_dir.clone();
-        let Some(path) = crate::music::find_soundfont(&user, pack.as_deref()) else {
+        let path = crate::music::find_soundfont(&user, pack.as_deref());
+        if path.is_none() && self.options.soundfont.is_empty() {
             eprintln!(
                 "music = instruments: no SoundFont (.sf2) in {}: the original plays",
                 user.join(crate::music::DIR).display()
             );
             self.music_failed = true;
             return;
-        };
+        }
         let map = crate::music::load_map(Some(&user), pack.as_deref(), self.options.music_map);
         let t0 = Instant::now();
-        match crate::music::Instruments::load(&path, map) {
+        // The player's SoundFont, else the game's own.
+        let loaded = match &path {
+            Some(p) => crate::music::Instruments::load(p, map),
+            None => crate::music::Instruments::new(self.options.soundfont, map),
+        };
+        match loaded {
             Ok(i) => {
                 eprintln!(
                     "music: {} ({} ms)",
-                    path.display(),
+                    path.as_ref()
+                        .map_or("the built-in SoundFont".into(), |p| p.display().to_string()),
                     t0.elapsed().as_millis()
                 );
                 self.instruments = Some(i);

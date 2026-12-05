@@ -141,6 +141,8 @@ impl Host for WebHost {
 
 /// The game's instrument map for `music = instruments` (the window's).
 const MUSIC_MAP: &str = include_str!("../../../assets/music/warioland3.toml");
+/// The built-in SoundFont (the window's): the instruments when the page keeps none.
+const SOUNDFONT: &[u8] = include_bytes!("../../../assets/music/GeneralUser-GS-subset.sf2");
 
 /// `len` bytes for the page to fill (never freed: the page asks a few times).
 #[no_mangle]

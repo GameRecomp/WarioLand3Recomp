@@ -78,6 +78,11 @@ impl Music {
                 Some(p) => Instruments::load(&p, map.clone())
                     .map_err(|e| eprintln!("RC_MUSIC: {e}"))
                     .ok(),
+                None if !options.soundfont.is_empty() => {
+                    Instruments::new(options.soundfont, map.clone())
+                        .map_err(|e| eprintln!("RC_MUSIC: the built-in SoundFont: {e}"))
+                        .ok()
+                }
                 None => {
                     eprintln!("RC_MUSIC: no SoundFont (RC_SOUNDFONT): the original plays");
                     None

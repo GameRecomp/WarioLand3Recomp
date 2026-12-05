@@ -44,8 +44,9 @@ pub struct Settings {
     pub language: String,
     /// 0..=100.
     pub volume: u32,
-    /// `original` (the chip) or `instruments`: the music played again by a SoundFont's
-    /// instruments (docs/PLAN.md M6d); without a SoundFont in `music/` the original.
+    /// `original` (the chip) or `instruments` (the default): the music played again by a
+    /// SoundFont's instruments (docs/PLAN.md M6d): the player's in `music/`, else the game's
+    /// built-in one.
     pub music: String,
     pub gamepad: PadLayout,
     pub touch: Touch,
@@ -106,7 +107,7 @@ impl Default for Settings {
             sprite_limit: false,
             language: "game".into(),
             volume: 100,
-            music: "original".into(),
+            music: "instruments".into(),
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
             tiles: "smooth".into(),
@@ -159,8 +160,9 @@ language = {language}
 # 0 to 100.
 volume = {volume}
 # original: the Color Game Boy's sound; instruments: the music played by a SoundFont's instruments
-# (a .sf2 file of yours in music/ beside this file; music/instruments.toml to choose them), the
-# effects and voices still the chip's. Without a SoundFont the original.
+# (the built-in one, GeneralUser GS's instruments the music needs; or a .sf2 file of yours in
+# music/ beside this file; music/instruments.toml to choose them), the effects and voices still
+# the chip's.
 music = {music}
 # positional: A is the right button, B the bottom one (as on the Game Boy);
 # labels: A and B as an Xbox pad prints them.
