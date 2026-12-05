@@ -28,6 +28,9 @@ jobs:
         # Linux on the oldest runner, as the release builds will be (TechnoMageRecomp's decision log).
         os: [ubuntu-22.04, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # macOS: Rust and SDL3 for one minimum, as the templates are built (no effect elsewhere).
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
