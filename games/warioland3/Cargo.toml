@@ -13,7 +13,10 @@ default = ["window"]
 # The SDL3 window (without it the program runs headless, as with --headless).
 window = ["rc-platform/sdl"]
 # SDL3 built from source and linked statically: CI and the shell templates.
-sdl-static = ["window", "rc-platform/sdl-static"]
+sdl-static = ["window", "rc-platform/sdl-static", "exe-info"]
+# A Windows program's icon (tools/icons/warioland3.svg, rendered by the build) and version
+# information; nothing on other systems.
+exe-info = ["dep:resvg"]
 
 
 # The shell as a library (tools/build-android builds it as a cdylib, `libmain.so`) and a program.
@@ -44,3 +47,7 @@ warioland3-save = { path = "../warioland3-save" }
 # The generated table declares the shards' functions in an unsafe extern block.
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+
+# Only for exe-info: renders the icon's SVG when building for Windows.
+[build-dependencies]
+resvg = { version = "0.50", default-features = false, optional = true }
