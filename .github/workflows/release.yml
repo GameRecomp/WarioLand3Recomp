@@ -31,7 +31,7 @@ jobs:
         run: |
           set -e
           mkdir -p build/assets
-          for sys in linux linux-arm64 windows windows-arm64; do
+          for sys in linux linux-arm64 windows windows-arm64 macos; do
             d=build/pkg/$sys
             mkdir -p "$d/templates"
             cp build/artifacts/converter-$sys/* "$d/"

@@ -42,8 +42,8 @@ is checked by its checksum, no other file is accepted, and it never leaves your 
 your dump, then
 
 - **play in the browser**: the game is converted and kept in your browser, ready for the next time; or
-- **build for your system**: Windows (`.exe`), Linux (AppImage, x86-64 or ARM64), Android (APK) or the
-  Nintendo Switch (homebrew `.nro`), one file that runs as it is.
+- **build for your system**: Windows (`.exe`), macOS (an app, Apple silicon and Intel), Linux (AppImage,
+  x86-64 or ARM64), Android (APK), iOS (IPA, to sideload) or the Nintendo Switch (homebrew `.nro`).
 
 **On your machine**: download the converter for your system from the
 [releases](https://github.com/GameRecomp/WarioLand3Recomp/releases), unpack it and run
@@ -52,7 +52,7 @@ your dump, then
 recomp convert "WarioLand3.gbc" --system linux
 ```
 
-(or `windows`, `windows-arm64`, `linux-arm64`, `android`, `switch`). The game is written to `out/`. A Linux
+(or `windows`, `windows-arm64`, `macos`, `linux-arm64`, `android`, `ios`, `switch`). The game is written to `out/`. A Linux
 AppImage starts as it is, or with `--appimage-extract-and-run` where FUSE is missing.
 
 **On a Nintendo Switch** that runs homebrew: copy `WarioLand3-switch.nro` to `/switch/` on the SD card and
@@ -61,7 +61,9 @@ memory). The game's code and your dump are inside the `.nro`; nothing else is ne
 Switch's: the d-pad or left stick, A and B as on the Game Boy, + and − as Start and Select, − and +
 together for the settings menu, ZR held for fast forward, ZL for rewind.
 
-macOS and iOS are switched off for now.
+**On macOS** the app is not notarized: the first time, open it with right-click → Open (or run
+`xattr -cr WarioLand3.app` once). **On iOS** the IPA is unsigned: install it with a sideloading tool such
+as AltStore or Sideloadly, which signs it for your device (the game's code is inside the app).
 
 ## Controls
 
@@ -86,6 +88,7 @@ explanations on the first start, in your user directory:
 | System | User directory |
 |---|---|
 | Windows | `%APPDATA%\GameRecomp\WarioLand3Recomp\` |
+| macOS | `~/Library/Application Support/GameRecomp/WarioLand3Recomp/` |
 | Linux | `~/.local/share/GameRecomp/WarioLand3Recomp/` |
 | Android | the app's own storage |
 | Nintendo Switch | `sdmc:/switch/WarioLand3Recomp/` on the SD card (also `log.txt`, what the program printed) |
@@ -136,7 +139,8 @@ format: [docs/SAVES.md](docs/SAVES.md).
 - Music by instruments: a few sound effects that share a channel with the music can come out as
   instruments, and not every song's instruments are tuned by ear yet.
 - English and Japanese only.
-- macOS and iOS are switched off.
+- macOS and iOS packages have not been tried on devices yet; the macOS app is not notarized and the iOS app
+  needs a sideloading tool.
 
 Found a problem? [Open an issue](https://github.com/GameRecomp/WarioLand3Recomp/issues). Please never attach
 the game's files or recordings of it.

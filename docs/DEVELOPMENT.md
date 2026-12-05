@@ -119,9 +119,11 @@ python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS 
 
 ## Systems
 
-`platforms.json` lists the systems packages are made for. macOS and iOS are `false` (switched off): the
-converter page leaves them out and `recomp convert`/`template` refuse them. To switch one on, set it `true`
-and bring back its job in `.github/workflows/release.yml` (and `macos-latest` in `ci.yml`).
+`platforms.json` lists the systems packages are made for, all of them `true`. A system set `false` is
+switched off: the converter page leaves it out and `recomp convert`/`template` refuse it; its code stays, and
+its jobs in `.github/workflows/templates.yml` (and `ci.yml`, `release.yml`) are the other place to switch.
+macOS: the universal shell (Apple silicon and Intel, ad-hoc signed) in an app bundle, the code beside it;
+iOS: the shell with its code section `__TEXT,__rcode` filled, in an unsigned IPA a sideloading tool signs.
 
 ### Nintendo Switch (homebrew)
 

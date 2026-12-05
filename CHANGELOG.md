@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- macOS (an app, Apple silicon and Intel) and iOS (an IPA to sideload) switched on again: the
+  converter and the page build them, CI builds their templates.
+
 - **Nintendo Switch** (homebrew): the converter (`recomp convert --system switch`, and the page) builds one
   `.nro` with the game's native code inside the program (no JIT) and your dump in its RomFS; SDL3 with a
   Switch backend, Rust's std built for the Switch. Saves and settings in `sdmc:/switch/WarioLand3Recomp/`.

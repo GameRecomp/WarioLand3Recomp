@@ -3,8 +3,6 @@
 # release.yml): the shells built without lifted code, SDL3 linked statically, each packed by
 # `recomp template` into template-SYSTEM.zip (artifact template-SYSTEM), and the converter of each
 # desktop system (artifact converter-SYSTEM); the Switch's in devkitPro's container (job switch).
-# macOS and iOS are switched off (platforms.json, docs/PLAN.md decision log): their jobs stay,
-# off, for switching them on again.
 name: templates
 on:
   workflow_call:
@@ -40,8 +38,6 @@ jobs:
           path: build/templates
 
   ios:
-    # Switched off (platforms.json): remove this line to build it (and add it to platforms.json).
-    if: false
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,7 +94,7 @@ jobs:
           - { os: ubuntu-22.04-arm, system: linux-arm64, exe: "" }
           - { os: windows-latest, system: windows, exe: ".exe" }
           - { os: windows-11-arm, system: windows-arm64, exe: ".exe" }
-          # Switched off (platforms.json): - { os: macos-latest, system: macos, exe: "" }
+          - { os: macos-latest, system: macos, exe: "" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -34,8 +34,8 @@ pub const STEM: &str = "WarioLand3";
 /// The dump's name in a package's `data/` (where the shell looks for it).
 pub const ROM_NAME: &str = "WarioLand3.gbc";
 
-/// The repository's `platforms.json`: which systems are offered (macOS and iOS are switched off,
-/// docs/PLAN.md decision log; their code stays, so switching them on is this file).
+/// The repository's `platforms.json`: which systems are offered (a system switched off there is
+/// refused, its code kept: switching it on again is this file and the workflows).
 const PLATFORMS: &str = include_str!("../../../../platforms.json");
 
 /// Whether packages are made for `system` (`"name": true` in `platforms.json`).
@@ -583,22 +583,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn macos_and_ios_are_off() {
+    fn every_system_is_on() {
         for on in [
             "windows",
             "windows-arm64",
             "linux",
             "linux-arm64",
+            "macos",
             "android",
+            "ios",
             "web",
             "switch",
         ] {
             assert!(enabled(on), "{on}");
         }
-        for off in ["macos", "ios"] {
-            assert!(!enabled(off), "{off}");
-            assert!(make_template(off, "x", b"", None, &[], b"").is_err());
-        }
+        assert!(
+            !enabled("dreamcast"),
+            "a system platforms.json does not name"
+        );
     }
 
     #[test]

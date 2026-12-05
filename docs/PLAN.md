@@ -19,7 +19,7 @@ emulator; a console run open). Release notes: [CHANGELOG.md](../CHANGELOG.md).
    game's code is translated ahead of time ("static recompilation") into native code; around it runs a
    replacement for the Color Game Boy's hardware. No emulator core and no interpreter on the hot path.
 2. **Platforms as TechnoMageRecomp: Windows and Linux (x86-64 and ARM64), macOS, Android, iOS and the browser.**
-   macOS and iOS are switched off for now (decision log, 2026-12-03). The Nintendo Switch (homebrew) joined
+   macOS and iOS were switched off on 2026-12-03 and on again on 2026-12-05 (decision log). The Nintendo Switch (homebrew) joined
    them (decision log, 2026-12-05). `platforms.json` lists them; the converter (CLI and page) builds a package for each.
 3. **Our code is Rust only.** The recompiler, the runtime, the hardware, the platform layer, the converter and
    the lifted game code are Rust. No C, C++, assembly or Java sources in the repository; `tools/audit.sh`
@@ -93,7 +93,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and frame interpolation between the game's frames; on by default since 2026-12-04, each a setting, the original 160 × 144 picture unchanged inside. |
 | M6d | Music by instruments | 🔶 | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; on by default with a built-in SoundFont (GeneralUser GS's instruments the map needs). |
 | M6e | More languages | ⬜ | German, Spanish, Italian, French: postponed (the maintainer, 2026-12-05). How: the game's messages read from the cartridge, found on the screen and drawn over with the outline font (built once, taken out again: see the section); from where the translations come is open (nothing of them, nor of the game's text, in the repository). |
-| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
+| M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), macOS, Android, iOS, SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | 🔶 | Version 1.0.0 set, release notes (CHANGELOG.md), the docs for players (README); open: played through on every system, the tag (`v1.0.0` starts the release workflow). |
 
@@ -293,7 +293,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 - [x] The menu scrolls (16 lines in sight, a bar at the right edge; a unit test); `show_fps`, the game's
       frames a second in the top left corner, in the window (the menu's letters) and the browser
       (`tools/test-web.mjs` reads it); checked on window captures
-- [ ] Windows and Linux checked by hand (macOS switched off)
+- [ ] Windows, Linux and macOS checked by hand
 - [x] Everything that is not the original behind a setting (README, "The original, or improved"; since
       2026-12-04 improved by default: smooth tiles, round font, smooth scroll, the window's view, no sprite
       limit): `fast_forward` and `menu` added (on by default; neither changes the game), the browser
@@ -700,9 +700,9 @@ German, Spanish, Italian and French, as the maintainer wants them: postponed (20
       device** (and no SDK here now: built by the templates workflow)
 - [ ] The release workflow run and fixed until green
 - [ ] Each package started on its system by hand (Windows, ARM64, Android: none here)
-- [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
-      jobs in the release workflow and CI off); their code (Mach-O, the universal shell, iOS's code
-      section) stays for switching them on again
+- [x] macOS and iOS switched off (2026-12-03) and on again (2026-12-05): `platforms.json`, their template
+      jobs, CI's macOS run and the release's macOS converter. **(open)**: both tried on a device; the
+      macOS app notarized
 - [x] Nintendo Switch (homebrew `.nro`, decision log 2026-12-05): Rust's std for a target of our own
       (`switch/`, aarch64 Horizon on devkitA64's newlib and libnx, a pinned nightly, std's libc patched,
       `getrandom` and `sysconf` in `rc_platform::horizon`); SDL3 release-3.4.18 with the sdl3-switch
@@ -926,6 +926,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-03 | **The wider object window waits**: the game keeps objects within 24 pixels of the screen; a wider window alone would show nothing in the wider view (OAM's 8-bit x cannot place an object far left of the screen, and objects wholly off screen are left out because games park unused ones there). It needs objects drawn from the game's own object table, a project of its own. |
 | 2026-12-03 | **Objects made for the wider view** (the maintainer's request): with a wider view the game module makes the level's objects as far beyond the screen as the view reaches, as the game's own routine does (same slot bytes), between frames while the game waits in HALT; only blocks that come into reach (so a defeated enemy returns as in the original, once its place was out of reach), inside the room and the game's keeping window, two slots left free. A change to the game, so a setting (`wide_objects`), on with a wider view since a wider view is chosen for it; off gives the original's timing. |
 | 2026-12-03 | **Objects beyond the screen from the game's object table**: the view draws every object the game keeps from its slot (place, frame, frame table in the ROM), not from OAM, whose 8 bits cannot place them; a view change only, held to OAM in every level. Making objects earlier, for the part ahead, would change the game and waits (they are made with the BG ring's columns). |
+| 2026-12-05 | **macOS and iOS switched on again** (the maintainer): `platforms.json` true, their template jobs (the universal macOS shell, the iOS shell with its code section), CI's macOS run and the release's macOS converter back. The macOS app is ad-hoc signed and not notarized (right-click → Open the first time); the IPA is unsigned, for a sideloading tool to sign. Neither tried on a device yet. |
 | 2026-12-03 | **macOS and iOS switched off** (the maintainer's call): `platforms.json` says so, and the converter page, `rc-convert` and `recomp` read it; the release workflow and CI skip them. Nothing is removed: the Mach-O writer, the universal shell and iOS's code section stay, so switching them on is that file and the two workflows. |
 | 2026-12-03 | **The page builds its own templates** (the maintainer could not test Android: no release, so no templates): the shells' jobs moved into a reusable `templates.yml`, called by the Pages workflow on every push to main and by the release. Slower Pages runs (each system's runner), but the page always offers what `platforms.json` offers, from the same commit; the Pages run fails when a template is missing. As TechnoMageRecomp's Pages workflow. |
 | 2026-12-03 | **Saves as JSON** (the maintainer's request): the shell and the page write `WarioLand3.json`, made from the battery RAM at every save and back into it at start, and read the raw `.sav` only when there is no JSON. Names for every known byte, hexadecimal for the game's own state, `raw` and `other` for the rest, so nothing the game reads is lost; one copy of each record (the one the game would take) rather than all six, since the copies only guard against a write cut off, which the shell's write-and-rename already prevents. `extra` holds what the original has no room for and is kept as found. Version 2 (2026-12-03): every byte by name, the level too (Wario, the camera, each object slot, the map by rows of blocks); bytes whose meaning is open in named `open` places by address, not in `raw`; version 1 is not read (not needed, the maintainer). |

@@ -18,7 +18,7 @@ font), widescreen and zoom-out around the unchanged picture (levels drawn from t
 interpolation of the camera's and the objects' motion in fractions of a pixel (at 60 Hz half a frame late; untested on a faster display), and
 the music played again by a SoundFont's instruments (M6d: `music = instruments`, notes read from the APU's register writes,
 `rustysynth`, on by default with a built-in SoundFont cut out of GeneralUser GS, `assets/music/`; telling effects from music by the sound engine's state is open). `recomp convert` and the converter
-page (`web/`, `rc-web`) make packages for every system of `platforms.json` (macOS and iOS switched off); the page plays in the browser with the window's settings, menu, view and tiles (tested in Firefox
+page (`web/`, `rc-web`) make packages for every system of `platforms.json` (macOS and iOS on again 2026-12-05, untried on devices); the page plays in the browser with the window's settings, menu, view and tiles (tested in Firefox
 with `tools/test-web.mjs`). Everything not original is a setting, improved by default (README, "The original, or improved"). A settings menu (F1), saves as JSON (`WarioLand3.json`; a raw `.sav` still read), a save editor (`wl3save`, docs/SAVES.md) and a CMake/VS Code
 front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7, M9). The
 wider view is complete (objects drawn from the game's object table and made as far as the view reaches, part of the view: `rc_platform::WIDE_OBJECTS`).
