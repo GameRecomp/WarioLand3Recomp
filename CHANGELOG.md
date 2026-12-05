@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On the Nintendo Switch the tiles are drawn with their pixels as they are by default (`tiles = plain`);
+  everywhere else they stay smoothed.
 - macOS (an app, Apple silicon and Intel) and iOS (an IPA to sideload) switched on again: the
   converter and the page build them, CI builds their templates.
 

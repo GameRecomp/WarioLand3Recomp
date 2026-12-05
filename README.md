@@ -99,7 +99,7 @@ explanations on the first start, in your user directory:
 | `view` (VIEW) | `window`: as wide (or as tall) as the window; `16:9`, `21:9`; `original`: 160 × 144 | `window` |
 | `zoom` (ZOOM) | `75` or `50`: more of the level around the picture | `100` |
 | `interpolate` (SMOOTH SCROLL) | motion drawn between the game's frames: at 60 Hz half way, on faster displays at every refresh | on |
-| `tiles` (TILES), `pack` (PACK) | `smooth`: tiles smoothed at the screen's size; `plain`; `off`: the plain picture; a texture pack from `packs/` | `smooth` |
+| `tiles` (TILES), `pack` (PACK) | `smooth`: tiles smoothed at the screen's size; `plain`: their pixels as they are; `off`: the plain picture; a texture pack from `packs/` | `smooth` (Switch: `plain`) |
 | `font` (ROUND FONT) | the game's text in the round outline font instead of its pixel font | on |
 | `music` (MUSIC) | `instruments`: the music by a SoundFont's instruments; `original`: the sound chip | `instruments` |
 | `volume` (VOLUME) | 0 to 100 | `100` |

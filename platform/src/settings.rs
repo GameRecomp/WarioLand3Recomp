@@ -101,6 +101,14 @@ pub const KEY_NAMES: [&str; 10] = [
     "key_rewind",
 ];
 
+/// The tiles by default: smoothed (OmniScale), but on the Nintendo Switch its pixels as they are
+/// (the maintainer's call; the setting changes it there too).
+const DEFAULT_TILES: &str = if cfg!(target_os = "horizon") {
+    "plain"
+} else {
+    "smooth"
+};
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
@@ -117,7 +125,7 @@ impl Default for Settings {
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
             rumble: true,
-            tiles: "smooth".into(),
+            tiles: DEFAULT_TILES.into(),
             pack: String::new(),
             font: true,
             dump_tiles: false,
