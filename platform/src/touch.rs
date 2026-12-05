@@ -66,6 +66,22 @@ pub fn menu_button(w: f32, h: f32) -> Control {
     }
 }
 
+/// The rewind button, in the top left corner (with the setting `rewind`): held, the game goes
+/// back. It presses no Game Boy button.
+pub fn rewind_button(w: f32, h: f32) -> Control {
+    let u = h.min(w) / 8.0;
+    Control {
+        x: 1.2 * u,
+        y: 1.2 * u,
+        r: 0.5 * u,
+        buttons: 0,
+    }
+}
+
+/// The rewind button's two triangles pointing left: (tip, back) in the button's radii from its
+/// middle; each 0.7 high.
+pub const REWIND_ARROWS: [(f32, f32); 2] = [(-0.5, 0.0), (0.0, 0.5)];
+
 /// Whether a finger at (x, y) is on control `c` (a little larger to the touch than drawn).
 pub fn hits(c: &Control, x: f32, y: f32) -> bool {
     let (dx, dy) = (x - c.x, y - c.y);
@@ -145,6 +161,21 @@ mod tests {
         for c in layout(w, h) {
             let d = ((c.x - m.x).powi(2) + (c.y - m.y).powi(2)).sqrt();
             assert!(d > (c.r + m.r) * 1.2, "{c:?}");
+        }
+    }
+
+    #[test]
+    fn the_rewind_button_is_apart_from_the_others() {
+        for (w, h) in [(2400.0, 1080.0), (1080.0, 2400.0), (1600.0, 900.0)] {
+            let r = rewind_button(w, h);
+            assert!(r.x < w / 4.0 && r.y < h / 4.0, "top left");
+            assert_eq!(press(&layout(w, h), r.x, r.y), 0);
+            let mut others = layout(w, h).to_vec();
+            others.push(menu_button(w, h));
+            for c in others {
+                let d = ((c.x - r.x).powi(2) + (c.y - r.y).powi(2)).sqrt();
+                assert!(d > (c.r + r.r) * 1.2, "{c:?}");
+            }
         }
     }
 

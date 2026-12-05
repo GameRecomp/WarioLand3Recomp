@@ -107,6 +107,58 @@ pub struct Ppu {
     pub under: Option<Box<crate::objects::Under>>,
 }
 
+crate::state_of! {
+    /// The PPU's state for a rewind: its registers, OAM, palettes and timing, not what it drew
+    /// (the picture, the tile layer, the background under the objects, the line's objects: the
+    /// next frame draws them again) nor the host's settings (colours, every object drawn). A
+    /// rewind's state is taken as VBlank begins.
+    pub struct PpuState of Ppu {
+        lcdc: u8,
+        stat_enable: u8,
+        scy: u8,
+        scx: u8,
+        lyc: u8,
+        coincidence: bool,
+        wy: u8,
+        wx: u8,
+        bgp: u8,
+        obp0: u8,
+        obp1: u8,
+        bcps: u8,
+        ocps: u8,
+        opri: u8,
+        bg_pal: [u8; 64],
+        obj_pal: [u8; 64],
+        oam: [u8; 160],
+        now: u64,
+        line_start: u64,
+        ly: u8,
+        mode: u8,
+        first_line: bool,
+        vblank_stat_done: bool,
+        ly_wrapped: bool,
+        stat_line: bool,
+        mode3_end: u64,
+        drawn_x: usize,
+        window_line: u8,
+        window_drawn: bool,
+        off_frame_at: u64,
+    }
+}
+
+impl Ppu {
+    /// Its state for a rewind ([`PpuState`]).
+    pub fn state(&self) -> PpuState {
+        PpuState::save(self)
+    }
+
+    /// Back to a state [`Ppu::state`] took.
+    pub fn set_state(&mut self, s: &PpuState) {
+        s.load(self);
+        self.refresh_colors();
+    }
+}
+
 impl Default for Ppu {
     fn default() -> Ppu {
         let mut p = Ppu {

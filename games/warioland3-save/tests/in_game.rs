@@ -48,6 +48,7 @@ impl Host for Script {
             fast_forward: true,
             teleport: None,
             edit: None,
+            ..Input::default()
         }
     }
 }

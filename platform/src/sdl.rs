@@ -62,7 +62,9 @@ pub struct Window {
     touch_last: u8,
     /// A finger on the menu's button at the last events.
     menu_tap_last: bool,
-    keys: [Vec<SDL_Scancode>; 9],
+    /// Rewind held at the last frame (the button lit).
+    rewinding: bool,
+    keys: [Vec<SDL_Scancode>; 10],
     options: Options,
     fullscreen: bool,
     quit: bool,
@@ -298,6 +300,7 @@ impl Window {
                 touch_seen: false,
                 touch_last: 0,
                 menu_tap_last: false,
+                rewinding: false,
                 keys,
                 options: options.clone(),
                 fullscreen: set.fullscreen,
@@ -1276,7 +1279,8 @@ impl Window {
         self.next = Instant::now();
     }
 
-    fn keyboard(&self) -> (u8, bool) {
+    /// The Game Boy's buttons the keys hold, and whether fast forward's and rewind's are held.
+    fn keyboard(&self) -> (u8, bool, bool) {
         let mut n = 0;
         // SAFETY: SDL_GetKeyboardState returns an array of `n` bools that lives as long as SDL.
         let state = unsafe {
@@ -1304,16 +1308,19 @@ impl Window {
                 b |= bit;
             }
         }
-        (b, held(8))
+        (b, held(8), held(9))
     }
 
-    fn gamepad(&self) -> (u8, bool) {
+    /// The buttons the gamepads hold, and whether a right trigger (fast forward) or a left one
+    /// (rewind) is pulled.
+    fn gamepad(&self) -> (u8, bool, bool) {
         let (a, b) = match self.options.settings.gamepad {
             PadLayout::Positional => (SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH),
             PadLayout::Labels => (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST),
         };
         let mut out = 0;
         let mut fast = false;
+        let mut rewind = false;
         for &(_, p) in &self.gamepads {
             // SAFETY: `p` is an open gamepad (closed and removed when it goes).
             unsafe {
@@ -1349,9 +1356,27 @@ impl Window {
                 if axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > DEAD {
                     fast = true;
                 }
+                if axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > DEAD {
+                    rewind = true;
+                }
             }
         }
-        (out, fast)
+        (out, fast, rewind)
+    }
+
+    /// The rewind button is shown with the on-screen pad, while rewind is on.
+    fn rewind_button_shown(&self) -> bool {
+        self.touch_shown() && self.options.settings.rewind && self.menu.is_none()
+    }
+
+    /// A finger on the rewind button.
+    fn touch_rewind(&self) -> bool {
+        if !self.rewind_button_shown() {
+            return false;
+        }
+        let (w, h) = self.output_size();
+        let r = touch::rewind_button(w, h);
+        self.fingers.values().any(|&(x, y)| touch::hits(&r, x, y))
     }
 
     /// The menu's button is shown with the on-screen pad, while the menu can be opened.
@@ -1406,6 +1431,11 @@ impl Window {
                 }
             }
         }
+        if self.rewind_button_shown() {
+            // A circle with two triangles pointing left, lit while held.
+            let r = touch::rewind_button(w, h);
+            circle(r.x, r.y, r.r, if self.rewinding { 0.45 } else { 0.22 });
+        }
         for c in touch::layout(w, h) {
             let on = pressed & c.buttons != 0;
             circle(c.x, c.y, c.r, if on { 0.45 } else { 0.22 });
@@ -1424,6 +1454,26 @@ impl Window {
                         if lit { 0.6 } else { 0.3 },
                     );
                 }
+            }
+        }
+        if self.rewind_button_shown() {
+            let r = touch::rewind_button(w, h);
+            let color = SDL_FColor {
+                r: 1.0,
+                g: 1.0,
+                b: 1.0,
+                a: 0.6,
+            };
+            let v = |x: f32, y: f32| SDL_Vertex {
+                position: SDL_FPoint {
+                    x: r.x + x * r.r,
+                    y: r.y + y * r.r,
+                },
+                color,
+                tex_coord: SDL_FPoint { x: 0.0, y: 0.0 },
+            };
+            for (tip, back) in touch::REWIND_ARROWS {
+                vertices.extend([v(tip, 0.0), v(back, -0.35), v(back, 0.35)]);
             }
         }
         // SAFETY: the vertices are plain data that live through the call.
@@ -1525,6 +1575,10 @@ impl Host for Window {
 
     fn english(&self) -> Option<bool> {
         self.options.settings.english()
+    }
+
+    fn rewind(&self) -> bool {
+        self.options.settings.rewind
     }
 
     fn hurry(&mut self, on: bool) {
@@ -1639,9 +1693,13 @@ impl Host for Window {
             self.run_menu(tile_frame, wide);
             self.frames -= 1;
         }
-        let (keys, key_fast) = self.keyboard();
-        let (pad, pad_fast) = self.gamepad();
+        let (keys, key_fast, key_rewind) = self.keyboard();
+        let (pad, pad_fast, pad_rewind) = self.gamepad();
         let touched = self.touch_buttons();
+        let rewind = self.options.settings.rewind
+            && (key_rewind || pad_rewind || self.touch_rewind())
+            && !self.hurry;
+        self.rewinding = rewind;
         // `RC_WINDOW_SHOT`: the frames before the shot's run unpaced (but the last few).
         let to_shot = self
             .shot
@@ -1752,6 +1810,7 @@ impl Host for Window {
             buttons,
             quit: self.quit,
             fast_forward,
+            rewind,
             teleport: self.teleport.take().or_else(|| {
                 self.script_teleport
                     .filter(|(at, _)| *at == self.frames)

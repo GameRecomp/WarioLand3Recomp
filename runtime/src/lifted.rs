@@ -222,8 +222,13 @@ impl Machine {
         let x = ctx(c);
         x.stop = x.quit;
         x.frame_limit = x.frames.saturating_add(frames);
-        while !ctx(c).stop {
-            run_call(c, u32::MAX);
+        loop {
+            while !ctx(c).stop {
+                run_call(c, u32::MAX);
+            }
+            if !crate::machine::rewound(c, ctx(c)) {
+                break;
+            }
         }
     }
 }

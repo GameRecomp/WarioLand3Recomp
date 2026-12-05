@@ -106,6 +106,15 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
   maps through the MBC and the return addresses on the stack then; that write goes through the runtime in
   every back end. The module gets the calls each frame (`Surroundings::rumble`) and the host rumbles
   (`Host::rumble`).
+- **Rewind** (`rewind::History`, while `Host::rewind` is on): at the end of every frame, as VBlank begins
+  and after the buttons for the next frame are set, the machine keeps its state: the CPU's registers, the
+  bus's state (its registers, the timer, the clock, the PPU's `PpuState`, the APU with its notes' decoder;
+  `rc_hw::state_of!` copies the fields) and the memory (`Bus::ram`: VRAM, WRAM, cartridge RAM), the newest
+  whole and each older one as the XOR with the next newer, equal runs left out. While `Input::rewind` is
+  held, a frame's end drops the newest state and asks for the one before it; the run stops, lifted code
+  unwinds, `machine::rewound` puts the state back (the page tables pointed again) and finishes the service
+  it was taken in, and the frame runs again from there: the frame shown is the game's own. Silent, no
+  rumble or saving meanwhile.
 
 ## Hardware (hw/, crate `rc-hw`)
 

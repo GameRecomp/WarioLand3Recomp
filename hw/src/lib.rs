@@ -25,6 +25,30 @@ pub mod tiles;
 pub mod timer;
 pub mod wide;
 
+/// A struct of some of another's fields, with the ways between them: the part of a unit's state
+/// a rewind keeps (docs/ARCHITECTURE.md, "Rewind"), without what the unit produces for the
+/// host. `save` copies the fields out, `load` puts them back.
+#[macro_export]
+macro_rules! state_of {
+    ($(#[$m:meta])* $vis:vis struct $name:ident of $outer:ty { $($f:ident: $t:ty,)* }) => {
+        $(#[$m])*
+        #[derive(Debug, Clone)]
+        $vis struct $name {
+            $($f: $t,)*
+        }
+
+        impl $name {
+            fn save(o: &$outer) -> $name {
+                $name { $($f: o.$f.clone(),)* }
+            }
+
+            fn load(&self, o: &mut $outer) {
+                $(o.$f = self.$f.clone();)*
+            }
+        }
+    };
+}
+
 /// The screen in pixels.
 pub const SCREEN_W: usize = 160;
 pub const SCREEN_H: usize = 144;

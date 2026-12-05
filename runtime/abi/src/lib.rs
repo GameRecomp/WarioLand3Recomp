@@ -29,7 +29,7 @@
 
 /// The SM83's state as the lifted code and the runtime share it.
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct Cpu {
     pub a: u8,
     pub b: u8,

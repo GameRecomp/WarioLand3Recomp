@@ -74,17 +74,21 @@ pub struct Settings {
     /// the game, which makes them 24 pixels beyond the screen.
     /// Fast forward (the key below, a gamepad's right trigger): not the original's.
     pub fast_forward: bool,
+    /// Rewind: while its key, a gamepad's left trigger or the on-screen button in the top left
+    /// corner is held, the game goes back, a frame each frame (about two minutes back at most). Off
+    /// by default: the original has none, and keeping the states costs memory and a little time.
+    pub rewind: bool,
     /// The settings menu over the game (F1, or Back and Start on a gamepad).
     pub menu: bool,
     /// The game's frames a second in the window's top left corner.
     pub show_fps: bool,
     /// The settings menu's developer page shows its tools (going into a level).
     pub developer: bool,
-    /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward.
-    pub keys: [String; 9],
+    /// SDL key names for up, down, left, right, A, B, Start, Select, fast forward, rewind.
+    pub keys: [String; 10],
 }
 
-pub const KEY_NAMES: [&str; 9] = [
+pub const KEY_NAMES: [&str; 10] = [
     "key_up",
     "key_down",
     "key_left",
@@ -94,6 +98,7 @@ pub const KEY_NAMES: [&str; 9] = [
     "key_start",
     "key_select",
     "key_fast_forward",
+    "key_rewind",
 ];
 
 impl Default for Settings {
@@ -120,6 +125,7 @@ impl Default for Settings {
             zoom: 100,
             interpolate: true,
             fast_forward: true,
+            rewind: false,
             menu: true,
             show_fps: false,
             developer: false,
@@ -133,6 +139,7 @@ impl Default for Settings {
                 "Return",
                 "Backspace",
                 "Tab",
+                "R",
             ]
             .map(String::from),
         }
@@ -191,6 +198,9 @@ zoom = {zoom}
 interpolate = {interpolate}
 # Fast forward while its key (key_fast_forward) or a gamepad's right trigger is held.
 fast_forward = {fast_forward}
+# Rewind: while its key (key_rewind), a gamepad's left trigger or the on-screen button in the top
+# left corner is held, the game goes back (about two minutes at most; 16 MiB of memory).
+rewind = {rewind}
 # The settings menu over the game: F1, or Back and Start together on a gamepad.
 menu = {menu}
 # The game's frames a second in the window's top left corner.
@@ -207,6 +217,7 @@ key_b = {key_b}
 key_start = {key_start}
 key_select = {key_select}
 key_fast_forward = {key_fast_forward}
+key_rewind = {key_rewind}
 ";
 
 /// Stores `v` in `slot` when there is one; says whether there was.
@@ -300,6 +311,7 @@ impl Settings {
                 // A setting of old: part of the wider view now (`WIDE_OBJECTS`).
                 "wide_objects" => true,
                 "fast_forward" => set(&mut s.fast_forward, flag(v)),
+                "rewind" => set(&mut s.rewind, flag(v)),
                 "menu" => set(&mut s.menu, flag(v)),
                 "show_fps" => set(&mut s.show_fps, flag(v)),
                 "developer" => set(&mut s.developer, flag(v)),
@@ -336,6 +348,7 @@ impl Settings {
             .replace("{zoom}", &self.zoom.to_string())
             .replace("{interpolate}", b(self.interpolate))
             .replace("{fast_forward}", b(self.fast_forward))
+            .replace("{rewind}", b(self.rewind))
             .replace("{show_fps}", b(self.show_fps))
             .replace("{developer}", b(self.developer))
             .replace("{menu}", b(self.menu))

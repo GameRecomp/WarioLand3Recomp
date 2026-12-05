@@ -170,7 +170,7 @@ try {
   const settingsText = () => js('return window.__player.settings()');
   const scene = () => js('return window.__player.scene()');
   // A line of the browser's menu, by its place (shell.rs ITEMS), from the first.
-  const LINE = { colours: 2, music: 7, rumble: 10, tiles: 11, pack: 13, view: 14, fps: 18 };
+  const LINE = { colours: 2, music: 7, rumble: 10, tiles: 11, pack: 13, view: 14, rewind: 18, fps: 19 };
   async function change(line, presses = 1) {
     await key(K.f1);
     for (let i = 0; i < line; i++) await key(K.down);
@@ -192,6 +192,14 @@ try {
   await change(LINE.rumble);
   check((await settingsText()).includes('rumble = false'), 'the menu turns rumble off');
   await change(LINE.rumble);
+  check((await settingsText()).includes('rewind = false'), 'rewind off by default');
+  await change(LINE.rewind);
+  check((await settingsText()).includes('rewind = true'), 'the menu turns rewind on');
+  // Held for a second (R), then on: the game goes back and runs on.
+  await wd('POST', `${S}/actions`, { actions: [{ type: 'key', id: 'kb', actions: [
+    { type: 'keyDown', value: 'r' }, { type: 'pause', duration: 1000 }, { type: 'keyUp', value: 'r' }] }] });
+  check(!!(await until(async () => (await colours()) > 4, 10)), 'the game runs on after going back');
+  await change(LINE.rewind);
   await change(LINE.fps);
   const shownFps = await until(async () => {
     const t = await js("const f = document.getElementById('fps'); return f.hidden ? '' : f.textContent");

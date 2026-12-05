@@ -20,6 +20,8 @@
 //!   instruments would get them (no SoundFont needed; the channels it reads are left out of
 //!   `RC_WAV` unless a SoundFont plays them). `RC_MUSIC_LOG=1`: each note on stderr.
 //! - `RC_RUMBLE_LOG=1`: each rumble the game module asks for on stderr, with its frame.
+//! - `RC_REWIND=N:frames,...`: rewind on (the setting `rewind`), held from frame N for `frames`
+//!   frames.
 
 use crate::music::{Instruments, Message, Translator};
 use crate::{button, Host, Input, Options, Picture, SCREEN_H, SCREEN_W};
@@ -44,6 +46,9 @@ pub struct Null {
     teleport: Option<(u64, crate::Teleport)>,
     /// `RC_MUSIC`, `RC_MUSIC_MIDI`, `RC_MUSIC_LOG`, `RC_WAV`.
     music: Option<Box<Music>>,
+    /// The setting `rewind` (or `RC_REWIND`), and `RC_REWIND`'s holds: (from frame, frames).
+    rewind: bool,
+    rewinds: Vec<(u64, u64)>,
 }
 
 /// The headless run's music: the instruments, the notes as MIDI, the sound as heard.
@@ -171,9 +176,11 @@ impl Null {
     /// The null backend as `open` makes it: [`Null::default`] with the music `options` and the
     /// environment ask for.
     pub fn new(options: &Options) -> Null {
+        let d = Null::default();
         Null {
             music: Music::from_env(options).map(Box::new),
-            ..Null::default()
+            rewind: d.rewind || options.settings.rewind,
+            ..d
         }
     }
 }
@@ -313,6 +320,17 @@ impl Default for Null {
                     .map(std::io::BufWriter::new)
             }),
             music: None,
+            rewind: std::env::var_os("RC_REWIND").is_some(),
+            rewinds: std::env::var("RC_REWIND")
+                .map(|v| {
+                    v.split(',')
+                        .filter_map(|e| {
+                            let (at, n) = e.split_once(':')?;
+                            Some((at.trim().parse().ok()?, n.trim().parse().ok()?))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -363,6 +381,10 @@ impl Host for Null {
             quit: self.limit != 0 && self.frames >= self.limit,
             // The sound is made only for the music's files.
             fast_forward: self.music.is_none(),
+            rewind: self
+                .rewinds
+                .iter()
+                .any(|&(at, len)| n >= at && n < at + len),
             teleport: self.teleport.filter(|(at, _)| *at == n).map(|(_, t)| t),
             edit: None,
         }
@@ -385,6 +407,10 @@ impl Host for Null {
         if let Some(m) = &mut self.music {
             m.notes(events);
         }
+    }
+
+    fn rewind(&self) -> bool {
+        self.rewind
     }
 
     fn view(&self) -> Option<(usize, usize)> {

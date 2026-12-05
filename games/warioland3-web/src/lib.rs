@@ -73,6 +73,7 @@ thread_local! {
 struct Io {
     buttons: u8,
     fast_forward: bool,
+    rewind: bool,
     audio: Vec<i16>,
 }
 
@@ -86,13 +87,14 @@ impl Host for WebHost {
         w: Option<&rc_runtime::hw::wide::Wide>,
     ) -> Input {
         shell::frame(p, t, w);
-        let (buttons, fast_forward) = IO.with(|io| {
+        let (buttons, fast_forward, rewind) = IO.with(|io| {
             let io = io.borrow();
-            (io.buttons, io.fast_forward)
+            (io.buttons, io.fast_forward, io.rewind)
         });
         Input {
             buttons,
             fast_forward,
+            rewind,
             teleport: shell::take_teleport(),
             edit: shell::take_edit(),
             ..Input::default()
@@ -127,6 +129,10 @@ impl Host for WebHost {
 
     fn rumble(&mut self, r: rc_platform::Rumble) {
         shell::rumble(r);
+    }
+
+    fn rewind(&self) -> bool {
+        shell::rewind()
     }
 
     fn music_channels(&self) -> u8 {
@@ -225,14 +231,15 @@ pub extern "C" fn wl3_register(entries: *const u8, count: usize, table_base: u32
     rc_runtime::lifted::register_wasm(&list, table_base);
 }
 
-/// Runs one frame with `buttons` held (`fast`: fast forward, no smoothing between frames); the
-/// frames so far.
+/// Runs one frame with `buttons` held (`flags`: bit 0 fast forward, no smoothing between frames;
+/// bit 1 rewind held); the frames so far.
 #[no_mangle]
-pub extern "C" fn wl3_frame(buttons: u32, fast: u32) -> u32 {
+pub extern "C" fn wl3_frame(buttons: u32, flags: u32) -> u32 {
     IO.with(|io| {
         let mut io = io.borrow_mut();
         io.buttons = buttons as u8;
-        io.fast_forward = fast != 0;
+        io.fast_forward = flags & 1 != 0;
+        io.rewind = flags & 2 != 0;
     });
     let (frames, started_again) = MACHINE.with(|cell| {
         let mut cell = cell.borrow_mut();

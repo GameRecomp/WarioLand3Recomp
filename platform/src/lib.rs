@@ -56,6 +56,8 @@ pub struct Input {
     pub quit: bool,
     /// Held: run as fast as possible (no pacing, sound skipped).
     pub fast_forward: bool,
+    /// Held: the game goes back, a frame each frame (when [`Host::rewind`] is on).
+    pub rewind: bool,
     /// The developer menu asked to go into a level (the game module does it).
     pub teleport: Option<Teleport>,
     /// The developer menu asked to change the game's progress (the game module does it).
@@ -254,6 +256,12 @@ pub trait Host {
     /// Something in the game hit hard (the game module says what): rumble, when the setting is
     /// on and there is something to rumble with.
     fn rumble(&mut self, _rumble: Rumble) {}
+
+    /// Whether the machine keeps its states to go back to (the setting `rewind`): while on,
+    /// [`Input::rewind`] goes back.
+    fn rewind(&self) -> bool {
+        false
+    }
 }
 
 /// A rumble: the strength of the low (heavy) and the high (light) motor, 0 to 1, for `ms`

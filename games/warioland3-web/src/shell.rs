@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 22] = [
+const ITEMS: [Item; 23] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -37,6 +37,7 @@ const ITEMS: [Item; 22] = [
     Item::Zoom,
     Item::Interpolate,
     Item::FastForward,
+    Item::Rewind,
     Item::ShowFps,
     Item::Developer,
     Item::Save,
@@ -184,6 +185,11 @@ fn apply_to_machine() {
 /// The developer menu's way into a level, for the next frame's input.
 pub fn take_teleport() -> Option<rc_platform::Teleport> {
     SHELL.with(|s| s.borrow_mut().teleport.take())
+}
+
+/// Whether the machine keeps its states to go back to (the setting `rewind`).
+pub fn rewind() -> bool {
+    SHELL.with(|s| s.borrow().settings.rewind)
 }
 
 /// The game module's rumble, kept for the page when the setting is on (not in the menu, not
@@ -483,7 +489,7 @@ pub extern "C" fn wl3_display(aspect: f32, refresh: f32) {
 }
 
 /// A setting the page applies itself: 0 show_fps, 1 fast_forward, 2 volume (0–100), 3 touch
-/// (0 auto, 1 on, 2 off), 4 fullscreen, 5 menu, 6 gamepad (0 positional, 1 labels).
+/// (0 auto, 1 on, 2 off), 4 fullscreen, 5 menu, 6 gamepad (0 positional, 1 labels), 7 rewind.
 #[no_mangle]
 pub extern "C" fn wl3_setting(which: u32) -> i32 {
     SHELL.with(|s| {
@@ -500,6 +506,7 @@ pub extern "C" fn wl3_setting(which: u32) -> i32 {
             4 => i32::from(set.fullscreen),
             5 => i32::from(set.menu),
             6 => i32::from(set.gamepad == PadLayout::Labels),
+            7 => i32::from(set.rewind),
             _ => 0,
         }
     })

@@ -255,6 +255,10 @@ soundFontInput.addEventListener('change', async () => {
 // Input.
 let keys = 0;
 let fast = false;
+// Rewind (the setting): R, a gamepad's left trigger, the on-screen button in the top left corner.
+let rewindKey = false;
+let rewindPad = false;
+const rewindOn = () => setting(7) === 1;
 let menuOpen = false;
 // The menu's commands (wl3_menu): 0 open/close, 1 up, 2 down, 3 left, 4 right, 5 confirm, 6 back.
 async function menu(cmd) {
@@ -290,13 +294,15 @@ addEventListener('keydown', (e) => {
   }
   if (KEYS[e.code]) { keys |= BITS[KEYS[e.code]]; e.preventDefault(); }
   if (e.code === 'Tab') { fast = true; e.preventDefault(); }
+  if (e.code === 'KeyR') { rewindKey = true; e.preventDefault(); }
   if (e.code === 'F11') { toggleFull(); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => {
   if (KEYS[e.code]) keys &= ~BITS[KEYS[e.code]];
   if (e.code === 'Tab') fast = false;
+  if (e.code === 'KeyR') rewindKey = false;
 });
-addEventListener('blur', () => { keys = 0; fast = false; });
+addEventListener('blur', () => { keys = 0; fast = false; rewindKey = false; });
 
 // Rumble (the setting; the game module says when): a gamepad's two motors where the browser
 // offers them, else the phone's vibration once the screen was touched.
@@ -318,6 +324,7 @@ function gamepads() {
   let b = 0;
   let menuCombo = false;
   const labels = setting(6) === 1;
+  rewindPad = false;
   for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
     if (!p || p.mapping !== 'standard') continue;
     const on = (i) => p.buttons[i] && p.buttons[i].pressed;
@@ -330,18 +337,21 @@ function gamepads() {
     if (on(14) || p.axes[0] < -0.5) b |= BITS.left;
     if (on(15) || p.axes[0] > 0.5) b |= BITS.right;
     if (on(7)) fast = true;
+    if (on(6)) rewindPad = true;
     if (on(8) && on(9)) menuCombo = true;
   }
   return [b, menuCombo];
 }
 
 // Touch: rc_platform::touch's layout (the pad, A, B, Select, Start, the menu's button in the top
-// right corner), drawn on the overlay once a finger touches the screen.
+// right corner, the rewind button in the top left one with the setting), drawn on the overlay once
+// a finger touches the screen.
 const overlay = document.getElementById('overlay');
 const octx = overlay.getContext('2d');
 const fingers = new Map();
 let touchSeen = false;
 const MENU_BUTTON = 256;
+const REWIND_BUTTON = 512;
 function layout() {
   const w = overlay.width;
   const h = overlay.height;
@@ -353,6 +363,7 @@ function layout() {
     { x: w / 2 - u, y: h - 0.6 * u, r: 0.45 * u, bit: BITS.select },
     { x: w / 2 + u, y: h - 0.6 * u, r: 0.45 * u, bit: BITS.start },
     { x: w - 1.2 * u, y: 1.2 * u, r: 0.5 * u, bit: MENU_BUTTON },
+    ...(rewindOn() && !menuOpen ? [{ x: 1.2 * u, y: 1.2 * u, r: 0.5 * u, bit: REWIND_BUTTON }] : []),
   ];
 }
 function press(x, y) {
@@ -404,6 +415,17 @@ function drawTouch(pressed) {
       // Three lines: the menu.
       octx.fillStyle = 'rgba(255,255,255,0.8)';
       for (const k of [-1, 0, 1]) octx.fillRect(c.x - c.r * 0.5, c.y + k * c.r * 0.35 - c.r * 0.07, c.r, c.r * 0.14);
+    }
+    if (c.bit === REWIND_BUTTON) {
+      // Two triangles pointing left: going back (rc_platform::touch::REWIND_ARROWS).
+      octx.fillStyle = 'rgba(255,255,255,0.6)';
+      for (const [tip, back] of [[-0.5, 0], [0, 0.5]]) {
+        octx.beginPath();
+        octx.moveTo(c.x + tip * c.r, c.y);
+        octx.lineTo(c.x + back * c.r, c.y - 0.35 * c.r);
+        octx.lineTo(c.x + back * c.r, c.y + 0.35 * c.r);
+        octx.fill();
+      }
     }
   }
 }
@@ -770,13 +792,14 @@ function frame(now) {
   if (touchCombo || tapped || (combo && !lastCombo)) menu(0);
   else if (menuOpen) {
     menuEdges(pad & ~both, lastPad & ~both);
-    menuEdges(touched & ~both & ~MENU_BUTTON, lastTouched & ~both & ~MENU_BUTTON);
+    menuEdges(touched & 0xff & ~both, lastTouched & 0xff & ~both);
   }
   lastTouched = touched;
   lastPad = pad;
   lastCombo = combo;
   const pressed = (keys | pad | touched) & 0xff;
   if (setting(1) !== 1) fast = false;
+  const rewind = rewindOn() && (rewindKey || rewindPad || (touched & REWIND_BUTTON) !== 0);
   if (menuOpen) {
     // The game waits while the menu is open (and the count of frames starts again).
     owed = 0;
@@ -791,7 +814,7 @@ function frame(now) {
     }
     countFps(runs);
     for (let i = 0; i < runs; i++) {
-      rt.wl3_frame(pressed, fast ? 1 : 0);
+      rt.wl3_frame(pressed, (fast ? 1 : 0) | (rewind ? 2 : 0));
       if (sound && !muted && !fast) {
         const n = rt.wl3_audio_len();
         if (n > 0) {
@@ -812,7 +835,7 @@ function frame(now) {
   // Between the frame before and this one (smoothing: on a display no faster than the game the
   // runtime draws each frame half way from the one before).
   draw(Math.min(1, owed / FRAME_MS));
-  drawTouch(pressed | (touched & MENU_BUTTON));
+  drawTouch(pressed | (touched & (MENU_BUTTON | REWIND_BUTTON)));
   requestAnimationFrame(frame);
 }
 // For tests: whether the menu is open, the settings' text.

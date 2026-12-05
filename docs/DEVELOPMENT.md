@@ -154,6 +154,7 @@ Studio debugger.
 | `RC_VIEW=WxH` | headless: a wider view of W × H pixels (M6c), as `view` and `zoom` give the window |
 | `RC_VIEW=WxH@N`, `RC_VIEW_BEFORE=WxH` | headless: that view from frame N on, before it the screen's size or `RC_VIEW_BEFORE` (a phone turned from portrait; compare with a run wide from the start) |
 | `RC_WINDOW_SHOT=file.png@N` | the window: what it shows at frame N |
+| `RC_REWIND=N:frames,...` | headless: rewind on, held from frame N for some frames (with `RC_FRAMEHASH`, the frames shown going back are the earlier ones in reverse) |
 | `RC_WINDOW_RESIZE=WxH@N` | the window: made W × H at frame N, as a player drags it (with `view = window`, the view follows) |
 | `RC_CODE=file` | run a native code blob (`recomp native`) instead of the lifted Rust |
 | `RC_PROFILE=1` | at exit, a frame's time split into PPU, APU, host and the rest |

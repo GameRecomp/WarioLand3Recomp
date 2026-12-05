@@ -49,6 +49,7 @@ pub enum Item {
     Zoom,
     Interpolate,
     FastForward,
+    Rewind,
     ShowFps,
     /// The developer page ([`Menu::lines`]).
     Developer,
@@ -71,7 +72,7 @@ pub const LEVEL_NAMES: [&str; 25] = [
     "S5", "S6", "E1", "E2", "E3", "E4", "E5", "E6", "E7",
 ];
 
-pub const ITEMS: [Item; 24] = [
+pub const ITEMS: [Item; 25] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -92,6 +93,7 @@ pub const ITEMS: [Item; 24] = [
     Item::Zoom,
     Item::Interpolate,
     Item::FastForward,
+    Item::Rewind,
     Item::ShowFps,
     Item::Developer,
     Item::Save,
@@ -184,6 +186,7 @@ impl Item {
             Item::Zoom => "ZOOM",
             Item::Interpolate => "SMOOTH SCROLL",
             Item::FastForward => "FAST FORWARD",
+            Item::Rewind => "REWIND",
             Item::ShowFps => "SHOW FPS",
             Item::Developer => "DEVELOPER",
             Item::Save => "SAVE AND CLOSE",
@@ -229,6 +232,7 @@ impl Item {
             Item::Zoom => format!("{}%", s.zoom),
             Item::Interpolate => b(s.interpolate),
             Item::FastForward => b(s.fast_forward),
+            Item::Rewind => b(s.rewind),
             Item::ShowFps => b(s.show_fps),
             Item::Rumble => b(s.rumble),
             Item::Developer => ">".into(),
@@ -322,6 +326,10 @@ impl Item {
             }
             Item::FastForward => {
                 s.fast_forward = !s.fast_forward;
+                Effect::Live
+            }
+            Item::Rewind => {
+                s.rewind = !s.rewind;
                 Effect::Live
             }
             Item::ShowFps => {

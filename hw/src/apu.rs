@@ -294,6 +294,7 @@ impl Noise {
     }
 }
 
+#[derive(Clone)]
 pub struct Apu {
     /// NR10..NR52 as written (FF10..FF26), for reads.
     regs: [u8; 0x17],
@@ -360,6 +361,27 @@ const READ_OR: [u8; 0x17] = [
 ];
 
 impl Apu {
+    /// Its state for a rewind: everything (the notes' decoder too) but the samples and register
+    /// writes not taken yet.
+    pub fn state(&self) -> Apu {
+        let mut s = self.clone();
+        s.out = Vec::new();
+        s.tap = None;
+        s
+    }
+
+    /// Back to a state [`Apu::state`] took; the samples and writes not taken yet, and whether
+    /// samples are made, stay.
+    pub fn set_state(&mut self, s: &Apu) {
+        let out = std::mem::take(&mut self.out);
+        let tap = self.tap.take();
+        let output = self.output;
+        *self = s.clone();
+        self.out = out;
+        self.tap = tap;
+        self.output = output;
+    }
+
     /// Whether samples are made (off for fast forward and headless runs).
     pub fn set_output(&mut self, on: bool) {
         self.output = on;

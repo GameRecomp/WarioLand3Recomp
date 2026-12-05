@@ -124,6 +124,49 @@ pub struct Profile {
     pub catch_ups: u64,
 }
 
+rc_hw::state_of! {
+    /// The bus's own registers, for a rewind ([`BusState`]).
+    struct BusRegs of Bus {
+        rom_bank: u16,
+        ram_bank: u8,
+        ram_enabled: bool,
+        vbk: u8,
+        svbk: u8,
+        vram_unmapped: bool,
+        ie: u8,
+        iflag: u8,
+        hram: [u8; 127],
+        p1_select: u8,
+        buttons: u8,
+        sb: u8,
+        sc: u8,
+        serial_end: Option<u64>,
+        key1: u8,
+        rp: u8,
+        undoc: [u8; 4],
+        dma: u8,
+        dma_from: u64,
+        dma_to: u64,
+        hdma_src: u16,
+        hdma_dst: u16,
+        hdma_left: Option<u8>,
+        frame_ready: bool,
+        halted: bool,
+        halt_bug: bool,
+        clock: Clock,
+        timer: Timer,
+    }
+}
+
+/// The machine's state besides the CPU's and the memory's ([`Bus::ram`]), for a rewind
+/// (`crate::rewind`): the bus's registers, the PPU's and the APU's.
+#[derive(Clone)]
+pub struct BusState {
+    regs: BusRegs,
+    ppu: rc_hw::ppu::PpuState,
+    apu: Apu,
+}
+
 impl Drop for Bus {
     fn drop(&mut self) {
         // SAFETY: `mem` came from `Box::into_raw` of a boxed slice of `mem_len` bytes in `new` and
@@ -238,6 +281,33 @@ impl Bus {
                 std::slice::from_raw_parts_mut(self.ptr(self.sram_off), self.sram_len),
             )
         }
+    }
+
+    /// VRAM, WRAM and the cartridge RAM in one: the memory a rewind keeps besides
+    /// [`Bus::state`] (OAM, HRAM and the units' registers are there).
+    pub fn ram(&self) -> &[u8] {
+        // SAFETY: VRAM, WRAM and cartridge RAM follow each other up to the allocation's end.
+        unsafe { std::slice::from_raw_parts(self.ptr(self.vram_off), self.mem_len - self.vram_off) }
+    }
+
+    /// Everything but the memory, for a rewind.
+    pub fn state(&self) -> BusState {
+        BusState {
+            regs: BusRegs::save(self),
+            ppu: self.ppu.state(),
+            apu: self.apu.state(),
+        }
+    }
+
+    /// Back to a [`Bus::state`] and [`Bus::ram`] taken together; the CPU's page tables are the
+    /// caller's to point again ([`Bus::map`]). Whether the cartridge RAM waits to be saved stays.
+    pub fn set_state(&mut self, s: &BusState, ram: &[u8]) {
+        s.regs.load(self);
+        self.ppu.set_state(&s.ppu);
+        self.apu.set_state(&s.apu);
+        let n = ram.len().min(self.mem_len - self.vram_off);
+        // SAFETY: at most the bytes from VRAM to the allocation's end.
+        unsafe { std::ptr::copy_nonoverlapping(ram.as_ptr(), self.ptr(self.vram_off), n) };
     }
 
     /// The battery-backed cartridge RAM.

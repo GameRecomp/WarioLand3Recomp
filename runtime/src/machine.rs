@@ -178,6 +178,14 @@ pub struct Ctx {
     music_from: u64,
     /// `RC_MUSIC_LOG=raw`: the APU's register writes on stderr, each frame (the tap on).
     pub apu_log: bool,
+    /// The states to go back to, while the host's `rewind` is on (crate::rewind).
+    history: Option<Box<crate::rewind::History>>,
+    /// Going back: the frames shown are run again from earlier states, silent.
+    rewinding: bool,
+    /// A state waits to be put back once the run stopped ([`rewound`]).
+    restore: bool,
+    /// The cartridge RAM as the going back began (saved again after it, when it changed).
+    sram_before_rewind: Vec<u8>,
 }
 
 /// FNV-1a over a picture's pixels: frames compared between runs (lifted and interpreted).
@@ -256,6 +264,10 @@ impl Machine {
             hurrying: false,
             music_from: 0,
             apu_log: false,
+            history: None,
+            rewinding: false,
+            restore: false,
+            sram_before_rewind: Vec::new(),
         }));
         cpu.ctx = ctx.cast();
         Machine { cpu, ctx }
@@ -284,6 +296,10 @@ impl Machine {
         });
         x.bus = bus;
         x.wide = None;
+        // Another console: nothing to go back to.
+        x.history = None;
+        x.rewinding = false;
+        x.restore = false;
         x.stop = false;
         x.since_save = 0;
         x.input = Input::default();
@@ -321,6 +337,9 @@ impl Machine {
                     }
                 }
                 if x.stop {
+                    if rewound(c, x) {
+                        continue;
+                    }
                     break;
                 }
             }
@@ -413,7 +432,7 @@ impl Ctx {
             }
         }
         self.music(&samples);
-        if !self.input.fast_forward {
+        if !self.input.fast_forward && !self.rewinding {
             self.host.audio(&samples);
         }
         if let Some(h) = &mut self.frame_hashes {
@@ -449,7 +468,9 @@ impl Ctx {
             v.push(self.input.buttons);
         }
         self.bus.set_buttons(self.input.buttons);
-        self.bus.apu.set_output(!self.input.fast_forward);
+        self.bus
+            .apu
+            .set_output(!self.input.fast_forward && !self.input.rewind);
         self.bus.apu.set_music(self.host.music_channels());
         let chords = self.host.music_chords();
         if let Some(m) = self.bus.apu.music_mut() {
@@ -461,12 +482,51 @@ impl Ctx {
         if self.quit || self.frames >= self.frame_limit {
             self.stop = true;
         }
+        self.rewind(c);
         // Save when the game closes cartridge RAM after writing it, or a second after the last
-        // write if it never does, and when the program stops.
+        // write if it never does, and when the program stops (not while going back).
         self.since_save += 1;
-        if self.bus.sram_dirty && (self.bus.save_due || self.since_save > 60 || self.quit) {
+        if self.bus.sram_dirty
+            && (self.bus.save_due || self.since_save > 60 || self.quit)
+            && (!self.rewinding || self.quit)
+        {
             self.save();
         }
+    }
+
+    /// The end of a frame for rewinding (crate::rewind): the state kept, or, while the host's
+    /// [`Input::rewind`] is held, the one before the frame shown put back once the run stopped
+    /// ([`rewound`]), to run the frame before it again.
+    fn rewind(&mut self, c: &Cpu) {
+        if !self.host.rewind() || self.hurrying {
+            self.history = None;
+            self.rewinding = false;
+            return;
+        }
+        let h = self.history.get_or_insert_with(Default::default);
+        if self.input.rewind && !self.quit && self.teleport.is_none() && h.back() {
+            if !self.rewinding {
+                self.rewinding = true;
+                self.sram_before_rewind = self.bus.sram().to_vec();
+                // What the instruments played ends (the notes run backwards are not played).
+                let off: Vec<_> = (0..4)
+                    .map(|ch| (0, rc_hw::music::Event::Off { ch }))
+                    .collect();
+                self.host.music(&off);
+            }
+            self.restore = true;
+            self.stop = true;
+            return;
+        }
+        if self.rewinding {
+            self.rewinding = false;
+            // Back before a save: the game's progress is what it was then.
+            if self.bus.sram() != self.sram_before_rewind.as_slice() {
+                self.bus.sram_dirty = true;
+            }
+            self.sram_before_rewind = Vec::new();
+        }
+        h.push(c, &self.bus);
     }
 
     /// The music's notes since the last frame to the host, each at its place among `samples`
@@ -484,7 +544,7 @@ impl Ctx {
             }
         }
         let notes = self.bus.apu.take_notes();
-        if notes.is_empty() {
+        if notes.is_empty() || self.rewinding {
             return;
         }
         let frames = (samples.len() / 2) as u64;
@@ -513,7 +573,7 @@ impl Ctx {
             None => return,
         };
         if let Some(r) = s.rumble(&self.bus, &seen) {
-            if !self.hurrying {
+            if !self.hurrying && !self.rewinding {
                 self.host.rumble(r);
             }
         }
@@ -992,6 +1052,11 @@ pub fn service(c: &mut Cpu, x: &mut Ctx) -> bool {
         x.bus.frame_ready = false;
         x.frame(c);
     }
+    service_end(c, x)
+}
+
+/// The rest of [`service`] after the frame: where a rewind's state was taken.
+fn service_end(c: &mut Cpu, x: &mut Ctx) -> bool {
     let entered = interp::interrupt(c, &mut x.bus);
     if c.ime_delay != 0 {
         c.ime_delay = 0;
@@ -1002,6 +1067,28 @@ pub fn service(c: &mut Cpu, x: &mut Ctx) -> bool {
         c.deadline = 0;
     }
     entered
+}
+
+/// Once a run stopped (lifted code unwound): the state a rewind asked for put back, and the
+/// service it was taken in finished. Whether to run on (the run did not stop for another reason).
+pub fn rewound(c: &mut Cpu, x: &mut Ctx) -> bool {
+    if !std::mem::take(&mut x.restore) {
+        return false;
+    }
+    if let Some(h) = &x.history {
+        if h.restore(c, &mut x.bus) {
+            if let Some(w) = &mut x.bus.call_watch {
+                w.seen.clear();
+            }
+            x.music_from = x.bus.apu.now();
+            service_end(c, x);
+        }
+    }
+    x.stop = x.quit || x.frames >= x.frame_limit || x.teleport.is_some();
+    if x.stop {
+        c.deadline = 0;
+    }
+    !x.stop
 }
 
 #[cfg(test)]
