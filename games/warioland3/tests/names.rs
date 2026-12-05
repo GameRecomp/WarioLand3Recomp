@@ -8,10 +8,7 @@
 use rc_platform::text::{find, LineTable, GAME_LINES};
 use rc_runtime::hw::tiles::{pack, TileFrame, TileKey};
 
-const ROM: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../orig/WarioLand3.gbc"
-);
+const ROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
 
 /// The places of the name pictures that hold a name (the temple's and the 25 levels'); the
 /// others are empty or another picture.

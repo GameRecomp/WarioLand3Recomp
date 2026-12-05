@@ -159,10 +159,7 @@ impl Host for Checker {
 #[test]
 #[ignore]
 fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/WarioLand3.gbc"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
         return;
@@ -307,10 +304,7 @@ impl Host for LayerChecker {
 #[test]
 #[ignore]
 fn the_views_tile_layer_is_its_picture() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/WarioLand3.gbc"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
         return;
@@ -555,10 +549,7 @@ fn tiles_cost() {
         }
     }
 
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/WarioLand3.gbc"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
         return;

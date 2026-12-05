@@ -9,10 +9,7 @@ use rc_runtime::{Machine, NoBattery};
 #[test]
 #[ignore]
 fn every_frame_composed_again_is_the_picture() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../orig/WarioLand3.gbc"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../orig/WarioLand3.gbc");
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
         return;

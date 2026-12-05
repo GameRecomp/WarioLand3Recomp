@@ -13,10 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use wl3save::{json, Chests, Save};
 
-const ROM: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../orig/WarioLand3.gbc"
-);
+const ROM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
 
 /// Buttons by frame: (from, buttons, frames).
 struct Script {

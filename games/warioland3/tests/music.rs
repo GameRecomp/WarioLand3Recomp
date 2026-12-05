@@ -69,10 +69,7 @@ fn machine(rom: &[u8], channels: u8) -> (Machine, Rc<RefCell<Heard>>) {
 #[test]
 #[ignore]
 fn every_note_the_chip_leaves_to_instruments_is_read() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/WarioLand3.gbc"
-    );
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../orig/WarioLand3.gbc");
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
         return;
