@@ -290,6 +290,8 @@ pub struct Levels {
     made: u64,
     /// Each slot's object as of the frame before.
     slots: Slots,
+    /// The rumble's effects (crate::rumble).
+    rumbler: crate::rumble::Rumbler,
 }
 
 /// Each slot's object: its back-pointer and byte 7 (none: the slot is free).
@@ -391,6 +393,18 @@ const FRAME_TEXTURES: [u64; 4] = [
 const ROW_TEXTURES: [u64; 1] = [0xae5c_0427_abc3_1345];
 
 impl Surroundings for Levels {
+    fn calls_to_watch(&self) -> Option<rc_runtime::bus::CallWatch> {
+        Some(crate::rumble::calls_to_watch())
+    }
+
+    fn rumble(
+        &mut self,
+        _bus: &Bus,
+        calls: &[rc_runtime::bus::WatchedCall],
+    ) -> Option<rc_platform::Rumble> {
+        self.rumbler.frame(calls)
+    }
+
     fn edit(&mut self, bus: &mut Bus, edit: rc_platform::DevEdit) {
         match crate::progress::edit(bus, edit) {
             Ok(()) => eprintln!("developer: {edit:?}"),

@@ -298,6 +298,20 @@ addEventListener('keyup', (e) => {
 });
 addEventListener('blur', () => { keys = 0; fast = false; });
 
+// Rumble (the setting; the game module says when): a gamepad's two motors where the browser
+// offers them, else the phone's vibration once the screen was touched.
+function rumble(r) {
+  const strong = (r >>> 24) / 255, weak = ((r >>> 16) & 255) / 255, ms = r & 0xffff;
+  let pads = 0;
+  for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
+    const v = p && p.vibrationActuator;
+    if (!v || !v.playEffect) continue;
+    v.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {});
+    pads++;
+  }
+  if (!pads && touchSeen && navigator.vibrate) navigator.vibrate(ms);
+}
+
 // Gamepads (the standard mapping): as the window's, A by position or by label; Back and Start
 // together open the menu, which the d-pad, A and B work.
 function gamepads() {
@@ -792,6 +806,8 @@ function frame(now) {
       rt.wl3_audio_clear();
     }
     if (rt.wl3_sram_dirty()) keep();
+    const r = rt.wl3_rumble();
+    if (r) rumble(r);
   }
   // Between the frame before and this one (smoothing: on a display no faster than the game the
   // runtime draws each frame half way from the one before).

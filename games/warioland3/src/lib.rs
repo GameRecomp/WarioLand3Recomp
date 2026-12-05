@@ -12,6 +12,7 @@ use std::process::ExitCode;
 
 pub mod names;
 pub mod progress;
+pub mod rumble;
 pub mod teleport;
 pub mod wide;
 

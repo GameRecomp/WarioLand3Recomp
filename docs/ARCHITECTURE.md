@@ -101,6 +101,11 @@ kept for block-level optimisations (flag liveness, cycle batching) should a slow
   (`machine::ScreenFill`: the BG map to the sides, the top and bottom rows' commonest cell above and below).
   Every line is continued with its own scroll, as the PPU kept it, so raster effects run on; the bars
   stay empty (no object, no tile).
+- **Watched calls** (`bus::CallWatch`): lifted and native code call the game's routines directly, so a game
+  module that wants to know of a call (Wario Land 3's rumble: its sound effects) names the ROM bank the call
+  maps through the MBC and the return addresses on the stack then; that write goes through the runtime in
+  every back end. The module gets the calls each frame (`Surroundings::rumble`) and the host rumbles
+  (`Host::rumble`).
 
 ## Hardware (hw/, crate `rc-hw`)
 

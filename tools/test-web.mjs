@@ -170,7 +170,7 @@ try {
   const settingsText = () => js('return window.__player.settings()');
   const scene = () => js('return window.__player.scene()');
   // A line of the browser's menu, by its place (shell.rs ITEMS), from the first.
-  const LINE = { colours: 2, music: 7, tiles: 10, pack: 12, view: 13, fps: 17 };
+  const LINE = { colours: 2, music: 7, rumble: 10, tiles: 11, pack: 13, view: 14, fps: 18 };
   async function change(line, presses = 1) {
     await key(K.f1);
     for (let i = 0; i < line; i++) await key(K.down);
@@ -188,6 +188,10 @@ try {
   check(!(await menuOpen()), 'F1 closes it');
   await change(LINE.colours);
   check((await settingsText()).includes('colors = lcd'), 'the menu changes the colours (LCD)');
+  check((await settingsText()).includes('rumble = true'), 'rumble on by default');
+  await change(LINE.rumble);
+  check((await settingsText()).includes('rumble = false'), 'the menu turns rumble off');
+  await change(LINE.rumble);
   await change(LINE.fps);
   const shownFps = await until(async () => {
     const t = await js("const f = document.getElementById('fps'); return f.hidden ? '' : f.textContent");

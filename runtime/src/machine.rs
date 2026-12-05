@@ -63,6 +63,19 @@ pub trait Surroundings {
     }
     /// The developer menu's change to the game's progress, between frames.
     fn edit(&mut self, _bus: &mut Bus, _edit: rc_platform::DevEdit) {}
+    /// The calls into the game to watch for [`Surroundings::rumble`] (`Bus::call_watch`), asked
+    /// once.
+    fn calls_to_watch(&self) -> Option<crate::bus::CallWatch> {
+        None
+    }
+    /// After each frame: the rumble for what happened in it, from the calls watched then.
+    fn rumble(
+        &mut self,
+        _bus: &Bus,
+        _calls: &[crate::bus::WatchedCall],
+    ) -> Option<rc_platform::Rumble> {
+        None
+    }
     /// The world's left and right edges (world pixels, the right exclusive) the view may show
     /// where the screen is now, asked after `origin`: a view wider than the screen keeps inside
     /// them where they are farther apart than it is wide (no bars at a level's side), the screen
@@ -159,6 +172,8 @@ pub struct Ctx {
     pub teleport: Option<rc_platform::Teleport>,
     /// Buttons held instead of the host's (the game module driving the game).
     pub buttons_override: Option<u8>,
+    /// The game module drives the game unpaced ([`Ctx::hurry`]): no rumble.
+    hurrying: bool,
     /// The APU's dot when the music's notes were last handed over (docs/PLAN.md M6d).
     music_from: u64,
     /// `RC_MUSIC_LOG=raw`: the APU's register writes on stderr, each frame (the tap on).
@@ -238,6 +253,7 @@ impl Machine {
             entries: 0,
             teleport: None,
             buttons_override: None,
+            hurrying: false,
             music_from: 0,
             apu_log: false,
         }));
@@ -261,6 +277,11 @@ impl Machine {
         bus.set_deadline(&mut self.cpu);
         self.cpu.ctx = ctx.cast();
         let x = &mut **self;
+        // The calls watched go on being watched.
+        bus.call_watch = x.bus.call_watch.take().map(|mut w| {
+            w.seen.clear();
+            w
+        });
         x.bus = bus;
         x.wide = None;
         x.stop = false;
@@ -404,6 +425,7 @@ impl Ctx {
         if let (Some(english), Some(s)) = (self.host.english(), self.surroundings.as_mut()) {
             s.language(&mut self.bus, english);
         }
+        self.rumble();
         let wide = self.draw_wide();
         self.input = self.host.frame(
             &self.bus.ppu.picture,
@@ -477,8 +499,29 @@ impl Ctx {
         self.host.music(&placed);
     }
 
+    /// The game module's rumble for the frame (not while it drives the game into a level; the
+    /// host leaves it out while fast forward is held).
+    fn rumble(&mut self) {
+        let Some(s) = self.surroundings.as_mut() else {
+            return;
+        };
+        if self.bus.call_watch.is_none() {
+            self.bus.call_watch = Some(s.calls_to_watch().unwrap_or_default());
+        }
+        let seen = match self.bus.call_watch.as_mut() {
+            Some(w) => std::mem::take(&mut w.seen),
+            None => return,
+        };
+        if let Some(r) = s.rumble(&self.bus, &seen) {
+            if !self.hurrying {
+                self.host.rumble(r);
+            }
+        }
+    }
+
     /// The host runs unpaced while the game module drives the game ([`Host::hurry`]).
     pub fn hurry(&mut self, on: bool) {
+        self.hurrying = on;
         self.host.hurry(on);
     }
 

@@ -250,6 +250,30 @@ pub trait Host {
     /// While on, the game drives itself (the developer menu's way into a level): run unpaced, as
     /// fast forward does.
     fn hurry(&mut self, _on: bool) {}
+
+    /// Something in the game hit hard (the game module says what): rumble, when the setting is
+    /// on and there is something to rumble with.
+    fn rumble(&mut self, _rumble: Rumble) {}
+}
+
+/// A rumble: the strength of the low (heavy) and the high (light) motor, 0 to 1, for `ms`
+/// milliseconds. A phone's single vibrator takes the stronger of the two.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rumble {
+    pub low: f32,
+    pub high: f32,
+    pub ms: u32,
+}
+
+impl Rumble {
+    /// The strongest of both: two rumbles in one frame become one.
+    pub fn max(self, o: Rumble) -> Rumble {
+        Rumble {
+            low: self.low.max(o.low),
+            high: self.high.max(o.high),
+            ms: self.ms.max(o.ms),
+        }
+    }
 }
 
 /// The window when it can be opened, else the null backend.

@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 /// The menu's lines in the browser: the window's but its size and vsync (the page's own).
-const ITEMS: [Item; 21] = [
+const ITEMS: [Item; 22] = [
     Item::Fullscreen,
     Item::IntegerScale,
     Item::Colors,
@@ -29,6 +29,7 @@ const ITEMS: [Item; 21] = [
     Item::Music,
     Item::Gamepad,
     Item::Touch,
+    Item::Rumble,
     Item::Tiles,
     Item::Font,
     Item::Pack,
@@ -64,6 +65,8 @@ struct Shell {
     tiles: Option<TileFrame>,
     wide: Option<Wide>,
     fast: bool,
+    /// The rumble the game module asked for since the page last took it ([`wl3_rumble`]).
+    rumble: Option<rc_platform::Rumble>,
     /// Smoothing: the camera's and each object's step from the frame before.
     last_origin: Option<(i32, i32)>,
     step: Option<(i32, i32)>,
@@ -181,6 +184,31 @@ fn apply_to_machine() {
 /// The developer menu's way into a level, for the next frame's input.
 pub fn take_teleport() -> Option<rc_platform::Teleport> {
     SHELL.with(|s| s.borrow_mut().teleport.take())
+}
+
+/// The game module's rumble, kept for the page when the setting is on (not in the menu, not
+/// while fast forward runs).
+pub fn rumble(r: rc_platform::Rumble) {
+    SHELL.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if s.settings.rumble && s.menu.is_none() && !s.fast {
+            s.rumble = Some(s.rumble.map_or(r, |o| o.max(r)));
+        }
+    });
+}
+
+/// The rumble since the last call, for the page (a gamepad's `vibrationActuator`, else the
+/// phone's `navigator.vibrate`): the low motor's strength (0–255) in bits 24–31, the high one's
+/// in 16–23, the milliseconds in 0–15; 0 when there is none.
+#[no_mangle]
+pub extern "C" fn wl3_rumble() -> u32 {
+    SHELL.with(|s| {
+        let Some(r) = s.borrow_mut().rumble.take() else {
+            return 0;
+        };
+        let level = |x: f32| (x.clamp(0.0, 1.0) * 255.0) as u32;
+        level(r.low) << 24 | level(r.high) << 16 | r.ms.clamp(1, 0xffff)
+    })
 }
 
 /// The developer menu's change to the progress, for the next frame's input.

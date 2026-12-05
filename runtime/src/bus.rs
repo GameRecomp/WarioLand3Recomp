@@ -83,6 +83,36 @@ pub struct Bus {
     pub halt_bug: bool,
     /// `RC_PROFILE`: where the time goes.
     pub profile: Option<Box<Profile>>,
+    /// Calls into a ROM bank the game module wants to know of (its rumble: the game's sound
+    /// effects), set by the machine from [`crate::Surroundings::calls_to_watch`].
+    pub call_watch: Option<CallWatch>,
+}
+
+/// Calls to watch: those that map ROM bank `bank` (through the MBC, as a bank-0 trampoline
+/// does) with the stack as one of `calls` says: words (offset from SP in bytes, value), the
+/// return addresses that tell the call. The MBC write goes through the runtime in every back end
+/// (the interpreter, lifted Rust, native code, WebAssembly), with the registers and the stack in
+/// their places, so the calls are seen whatever runs the game.
+#[derive(Debug, Clone, Default)]
+pub struct CallWatch {
+    pub bank: u8,
+    pub calls: Vec<Vec<(u16, u16)>>,
+    /// Seen since the machine last took them (once a frame).
+    pub seen: Vec<WatchedCall>,
+}
+
+impl CallWatch {
+    /// More in a frame are dropped.
+    pub const MOST: usize = 64;
+}
+
+/// A call [`CallWatch`] saw: which of its `calls`, and the registers as the bank was mapped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WatchedCall {
+    pub call: usize,
+    pub bc: u16,
+    pub de: u16,
+    pub hl: u16,
 }
 
 /// Time spent per part (`RC_PROFILE`).
@@ -164,6 +194,7 @@ impl Bus {
             halted: false,
             halt_bug: false,
             profile: None,
+            call_watch: None,
         }
     }
 
@@ -467,6 +498,36 @@ impl Bus {
         cpu.cycles += 1;
     }
 
+    /// A call [`Bus::call_watch`] waits for: the ROM bank it maps, the stack as the bank is
+    /// written.
+    fn watch_bank(&mut self, cpu: &Cpu, v: u8) {
+        let Some(w) = self.call_watch.as_ref().filter(|w| w.bank == v) else {
+            return;
+        };
+        let word = |at: u16| {
+            let a = cpu.sp.wrapping_add(at);
+            u16::from(self.peek(a)) | (u16::from(self.peek(a.wrapping_add(1))) << 8)
+        };
+        let Some(call) = w
+            .calls
+            .iter()
+            .position(|c| c.iter().all(|&(at, value)| word(at) == value))
+        else {
+            return;
+        };
+        let Some(w) = self.call_watch.as_mut() else {
+            return;
+        };
+        if w.seen.len() < CallWatch::MOST {
+            w.seen.push(WatchedCall {
+                call,
+                bc: u16::from_be_bytes([cpu.b, cpu.c]),
+                de: u16::from_be_bytes([cpu.d, cpu.e]),
+                hl: u16::from_be_bytes([cpu.h, cpu.l]),
+            });
+        }
+    }
+
     fn write_slow_at(&mut self, cpu: &mut Cpu, a: u16, v: u8) {
         match a {
             0x0000..=0x1fff => {
@@ -478,6 +539,7 @@ impl Bus {
                 self.map(cpu);
             }
             0x2000..=0x2fff => {
+                self.watch_bank(cpu, v);
                 self.rom_bank = (self.rom_bank & 0x100) | u16::from(v);
                 self.map(cpu);
             }

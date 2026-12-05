@@ -42,6 +42,9 @@ mod names;
 /// The developer menu's changes to the progress, the window's own (games/warioland3).
 #[path = "../../warioland3/src/progress.rs"]
 mod progress;
+/// What rumbles, the window's own (games/warioland3).
+#[path = "../../warioland3/src/rumble.rs"]
+mod rumble;
 mod shell;
 /// The developer menu's way into a level, the window's own (games/warioland3).
 #[path = "../../warioland3/src/teleport.rs"]
@@ -120,6 +123,10 @@ impl Host for WebHost {
         let mut samples = samples.to_vec();
         shell::mix_music(&mut samples);
         IO.with(|io| io.borrow_mut().audio.extend_from_slice(&samples));
+    }
+
+    fn rumble(&mut self, r: rc_platform::Rumble) {
+        shell::rumble(r);
     }
 
     fn music_channels(&self) -> u8 {

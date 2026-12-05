@@ -217,6 +217,18 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      4 change together, channel 1's to other contents (its pointer 3:D040), and 0xCA77 (perhaps Wario's own state) and 3:D040–D041
      change from 0. **(open)**: which byte says that an effect holds a channel (the hook `Surroundings::music_held`
      waits for it), where the song's number and tempo are, and what the 0xA0 means.
+   - **Sound effects by number** (2026-12-05, the stubs' calls logged over a session with charges, jumps
+     and ground pounds; the frames around each looked at, nothing kept): the game asks for an effect with its
+     number in BC through `00:3f0c`, which calls `3f62` and goes on in bank 0x0C at 0x41B8; `3f62` holds a lock (bit 7 of 0xD000: busy,
+     then it returns past its caller), pushes AF and calls `3f4e`, which maps bank 0x0C (written to
+     0x2000 with `0x3f6f`, AF and `0x3f0f` on the stack). Seen in the first level: 0x0101 a jump, 0x0104
+     a step, 0x0103 a charge starts, 0x0105 a block smashed, 0x0107 Wario knocked back by an enemy (again
+     every 7 frames while he bounces), 0x0109 a coin, 0x010a/0x010b rolling, 0x010c crouching, 0x0112 perhaps a
+     door, 0x0113 a charge into a spear, 0x0114 a jump onto an enemy, 0x0117 an attack (charge, roll)
+     hitting an enemy, 0x0118/0x011e/0x011f/0x0122/0x0173 Wario on fire, 0x011a Wario hurt, 0x0131 a
+     music coin, 0x0140/0x0141 a spider's sting and its end, 0x014a a ground pound landing, 0x0000 the
+     effect stopped. `3f48` starts a song (number in BC), `3f18` stops one. **(open)**: the effects of
+     bosses, keys, treasure chests and the other transformations (the rumble's table grows with them).
 
 ## The game on the interpreter
 

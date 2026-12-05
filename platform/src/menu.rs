@@ -41,6 +41,7 @@ pub enum Item {
     Music,
     Gamepad,
     Touch,
+    Rumble,
     Tiles,
     Font,
     Pack,
@@ -70,7 +71,7 @@ pub const LEVEL_NAMES: [&str; 25] = [
     "S5", "S6", "E1", "E2", "E3", "E4", "E5", "E6", "E7",
 ];
 
-pub const ITEMS: [Item; 23] = [
+pub const ITEMS: [Item; 24] = [
     Item::Scale,
     Item::Fullscreen,
     Item::IntegerScale,
@@ -83,6 +84,7 @@ pub const ITEMS: [Item; 23] = [
     Item::Music,
     Item::Gamepad,
     Item::Touch,
+    Item::Rumble,
     Item::Tiles,
     Item::Font,
     Item::Pack,
@@ -174,6 +176,7 @@ impl Item {
             Item::Music => "MUSIC",
             Item::Gamepad => "PAD A/B",
             Item::Touch => "TOUCH PAD",
+            Item::Rumble => "RUMBLE",
             Item::Tiles => "TILES",
             Item::Font => "ROUND FONT",
             Item::Pack => "PACK",
@@ -227,6 +230,7 @@ impl Item {
             Item::Interpolate => b(s.interpolate),
             Item::FastForward => b(s.fast_forward),
             Item::ShowFps => b(s.show_fps),
+            Item::Rumble => b(s.rumble),
             Item::Developer => ">".into(),
             Item::DevOn => b(s.developer),
             // The page's own state: [`Menu::draw`].
@@ -290,6 +294,10 @@ impl Item {
             }
             Item::Touch => {
                 s.touch = cycle(&[Touch::Auto, Touch::On, Touch::Off], s.touch, step);
+                Effect::Live
+            }
+            Item::Rumble => {
+                s.rumble = !s.rumble;
                 Effect::Live
             }
             Item::Tiles => {

@@ -49,6 +49,12 @@ pub struct Window {
     /// Null when no audio device could be opened: the game runs silently then.
     audio: *mut SDL_AudioStream,
     gamepads: Vec<(SDL_JoystickID, *mut SDL_Gamepad)>,
+    /// The device's own vibrator (a phone's, through SDL's haptics), opened at the first rumble
+    /// without a gamepad on a touch screen; null when there is none.
+    vibrator: *mut SDL_Haptic,
+    vibrator_tried: bool,
+    /// Fast forward held at the last frame (no rumble then).
+    fast: bool,
     /// Fingers on the screen: id to position in output pixels.
     fingers: BTreeMap<SDL_FingerID, (f32, f32)>,
     touch_seen: bool,
@@ -285,6 +291,9 @@ impl Window {
                 moved_offsets: None,
                 audio,
                 gamepads: Vec::new(),
+                vibrator: std::ptr::null_mut(),
+                vibrator_tried: false,
+                fast: false,
                 fingers: BTreeMap::new(),
                 touch_seen: false,
                 touch_last: 0,
@@ -1522,6 +1531,31 @@ impl Host for Window {
         self.hurry = on;
     }
 
+    fn rumble(&mut self, r: crate::Rumble) {
+        if !self.options.settings.rumble || self.fast || self.menu.is_some() {
+            return;
+        }
+        let scale = |x: f32| (x.clamp(0.0, 1.0) * 65535.0) as u16;
+        let mut pads = 0;
+        for &(_, p) in &self.gamepads {
+            // SAFETY: `p` is an open gamepad.
+            if unsafe { SDL_RumbleGamepad(p, scale(r.low), scale(r.high), r.ms) } {
+                pads += 1;
+            }
+        }
+        if pads > 0 || !self.touch_seen {
+            return;
+        }
+        if !self.vibrator_tried {
+            self.vibrator_tried = true;
+            self.vibrator = open_vibrator();
+        }
+        if !self.vibrator.is_null() {
+            // SAFETY: the vibrator was opened and its rumble set up in `open_vibrator`.
+            unsafe { SDL_PlayHapticRumble(self.vibrator, r.low.max(r.high), r.ms) };
+        }
+    }
+
     fn view_margin(&self) -> usize {
         self.margin()
     }
@@ -1664,6 +1698,7 @@ impl Host for Window {
         // Presents that follow each other directly measure the display: vsync's pacing, and the
         // pictures between frames.
         self.measure_next = self.vsync_paced && !fast_forward;
+        self.fast = fast_forward;
         if self.frames % 60 == 1 {
             self.ask_frame_rate();
         }
@@ -1727,12 +1762,45 @@ impl Host for Window {
     }
 }
 
+/// The first haptic device that rumbles (on a phone its vibrator: SDL lists Android's as
+/// `VIBRATOR_SERVICE`), or null.
+fn open_vibrator() -> *mut SDL_Haptic {
+    // SAFETY: SDL calls on the main thread; the list is freed, a device that cannot rumble closed.
+    unsafe {
+        if !SDL_InitSubSystem(SDL_INIT_HAPTIC) {
+            return std::ptr::null_mut();
+        }
+        let mut n = 0;
+        let ids = SDL_GetHaptics(&mut n);
+        if ids.is_null() {
+            return std::ptr::null_mut();
+        }
+        let mut found = std::ptr::null_mut();
+        for i in 0..usize::try_from(n).unwrap_or(0) {
+            let h = SDL_OpenHaptic(*ids.add(i));
+            if h.is_null() {
+                continue;
+            }
+            if SDL_InitHapticRumble(h) {
+                found = h;
+                break;
+            }
+            SDL_CloseHaptic(h);
+        }
+        SDL_free(ids.cast());
+        found
+    }
+}
+
 impl Drop for Window {
     fn drop(&mut self) {
         // SAFETY: the pointers were made in `open` and are destroyed once, in reverse order.
         unsafe {
             for &(_, p) in &self.gamepads {
                 SDL_CloseGamepad(p);
+            }
+            if !self.vibrator.is_null() {
+                SDL_CloseHaptic(self.vibrator);
             }
             if !self.audio.is_null() {
                 SDL_DestroyAudioStream(self.audio);

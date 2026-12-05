@@ -48,6 +48,9 @@ pub struct Settings {
     pub music: String,
     pub gamepad: PadLayout,
     pub touch: Touch,
+    /// Rumble on what hits hard in the game (an attack landing, a ground pound, Wario hurt): a
+    /// gamepad's motors, else the phone's vibration (the game module says when, docs/PLAN.md).
+    pub rumble: bool,
     /// `off`, `plain` or `smooth`: draw the picture from its tiles (docs/PLAN.md).
     pub tiles: String,
     /// A texture pack: a folder under `packs/` in the user directory, or empty.
@@ -108,6 +111,7 @@ impl Default for Settings {
             music: "instruments".into(),
             gamepad: PadLayout::Positional,
             touch: Touch::Auto,
+            rumble: true,
             tiles: "smooth".into(),
             pack: String::new(),
             font: true,
@@ -165,6 +169,8 @@ music = {music}
 gamepad = {gamepad}
 # The on-screen pad: auto (when the screen is touched), on, off.
 touch = {touch}
+# Rumble when an attack lands, Wario pounds the ground or is hurt: a gamepad's, else the phone's.
+rumble = {rumble}
 # Draw the picture from its tiles as textures: off; plain; smooth (enlarged by OmniScale to the
 # size they are shown at, sharp on any screen). With a pack (a folder in packs/ beside this file) its pictures replace tiles, and its
 # font.ttf with glyphs.txt draws the text. dump_tiles writes every new tile to dump/ for packs.
@@ -274,6 +280,7 @@ impl Settings {
                         _ => None,
                     },
                 ),
+                "rumble" => set(&mut s.rumble, flag(v)),
                 "tiles" => set(
                     &mut s.tiles,
                     ["off", "plain", "smooth"]
@@ -334,6 +341,7 @@ impl Settings {
             .replace("{menu}", b(self.menu))
             .replace("{frame_blend}", b(self.frame_blend))
             .replace("{sprite_limit}", b(self.sprite_limit))
+            .replace("{rumble}", b(self.rumble))
             .replace("{language}", &self.language)
             .replace("{volume}", &self.volume.to_string())
             .replace("{music}", &self.music)

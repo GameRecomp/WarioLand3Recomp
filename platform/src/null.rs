@@ -19,6 +19,7 @@
 //! - `RC_MUSIC_MIDI=file.mid`: the notes read from the sound unit as a MIDI file, as the
 //!   instruments would get them (no SoundFont needed; the channels it reads are left out of
 //!   `RC_WAV` unless a SoundFont plays them). `RC_MUSIC_LOG=1`: each note on stderr.
+//! - `RC_RUMBLE_LOG=1`: each rumble the game module asks for on stderr, with its frame.
 
 use crate::music::{Instruments, Message, Translator};
 use crate::{button, Host, Input, Options, Picture, SCREEN_H, SCREEN_W};
@@ -317,6 +318,15 @@ impl Default for Null {
 }
 
 impl Host for Null {
+    fn rumble(&mut self, r: crate::Rumble) {
+        if std::env::var_os("RC_RUMBLE_LOG").is_some() {
+            eprintln!(
+                "rumble {} low {:.2} high {:.2} {} ms",
+                self.frames, r.low, r.high, r.ms
+            );
+        }
+    }
+
     fn frame(
         &mut self,
         picture: &Picture,
