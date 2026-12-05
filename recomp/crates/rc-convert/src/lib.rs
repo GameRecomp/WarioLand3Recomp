@@ -6,15 +6,16 @@
 //! - [`make_template`]: a shell and the targets it runs, as a template zip.
 //! - [`template`]: read one.
 //! - [`package`]: the template's files, `data/code-<target>.bin` for each target and the dump as
-//!   `data/WarioLand3.gbc`: a zip (Windows, macOS's app bundle), an AppImage (Linux: one file
-//!   holding everything), an APK (Android, signed) or an IPA (iOS: the code inside the program,
-//!   [`macho`]).
+//!   `data/WarioLand3.gbc`: one `.exe` with the files appended (Windows, [`bundle`]), a zip
+//!   (macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
+//!   signed) or an IPA (iOS: the code inside the program, [`macho`]).
 //!
 //! Nothing here touches the file system: the caller reads and writes, so the crate also runs on
 //! the converter page in the browser. The zip, APK, SquashFS and Mach-O writers are
 //! TechnoMageRecomp's (MIT).
 
 pub mod apk;
+pub mod bundle;
 pub mod code;
 pub mod macho;
 pub mod squashfs;
@@ -290,6 +291,8 @@ pub struct Template<'a> {
     pub apk: bool,
     pub appimage: bool,
     pub ios: bool,
+    /// A Windows template: the package is its program with the files appended ([`bundle`]).
+    pub exe: bool,
 }
 
 pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
@@ -313,6 +316,7 @@ pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
     let apk = entries.iter().any(|e| e.name == "AndroidManifest.xml");
     let appimage = entries.iter().any(|e| e.name == APPIMAGE_RUNTIME);
     let ios = data.starts_with("Payload/") && data.ends_with(".app/data/");
+    let exe = !apk && !appimage && !ios && exe_program(&entries, &data).is_some();
     Ok(Template {
         entries,
         data,
@@ -320,6 +324,20 @@ pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
         apk,
         appimage,
         ios,
+        exe,
+    })
+}
+
+/// A template's Windows program: the `.exe` beside its `data/`.
+fn exe_program<'e, 'a>(
+    entries: &'e [zip::StoredEntry<'a>],
+    data: &str,
+) -> Option<&'e zip::StoredEntry<'a>> {
+    let root = data.strip_suffix("data/")?;
+    entries.iter().find(|e| {
+        !e.is_dir
+            && e.name.strip_prefix(root).is_some_and(|n| !n.contains('/'))
+            && e.name.to_ascii_lowercase().ends_with(".exe")
     })
 }
 
@@ -343,6 +361,9 @@ pub fn package(
 
     if tpl.appimage {
         return appimage(tpl, &files);
+    }
+    if tpl.exe {
+        return exe(tpl, &files);
     }
     if tpl.ios {
         // The code goes into the program's own section (iOS runs only signed code).
@@ -407,6 +428,26 @@ pub fn package(
         z.file(name, 0o644, data).map_err(io)?;
     }
     z.finish().map_err(io)
+}
+
+/// One Windows program: the template's `.exe` with the other files appended ([`bundle`]), named
+/// by their paths beside the program (`data/code-<target>.bin`, `data/WarioLand3.gbc`,
+/// `LICENSES.txt`).
+fn exe(tpl: &Template<'_>, files: &[(String, &[u8])]) -> Result<Vec<u8>, Error> {
+    let program = exe_program(&tpl.entries, &tpl.data).ok_or("Windows template: no program")?;
+    let root = tpl.data.strip_suffix("data/").unwrap_or_default();
+    let targets = format!("{}targets", tpl.data);
+    let mut inside: Vec<(&str, &[u8])> = Vec::new();
+    for e in &tpl.entries {
+        if e.is_dir || e.name == targets || e.name == program.name {
+            continue;
+        }
+        inside.push((e.name.strip_prefix(root).unwrap_or(&e.name), &e.data[..]));
+    }
+    for (name, data) in files {
+        inside.push((name.strip_prefix(root).unwrap_or(name), data));
+    }
+    bundle::append(&program.data, &inside)
 }
 
 /// An AppImage: the runtime, then a SquashFS image of the AppDir (the template's files below its
@@ -533,5 +574,28 @@ mod tests {
             .find(|e| e.name == "WarioLand3/LICENSES.txt")
             .expect("LICENSES.txt in the package");
         assert_eq!(&licences.data[..], b"the licences");
+    }
+
+    #[test]
+    fn a_windows_package_is_one_program_with_everything_inside() {
+        let tpl_bytes = make_template(
+            "windows",
+            "warioland3.exe",
+            b"MZ shell",
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
+        let tpl = template(&tpl_bytes).unwrap();
+        assert!(tpl.exe);
+        let pkg = package(&tpl, &[(Target::X64Windows, vec![1, 2, 3])], b"ROM").unwrap();
+        assert!(pkg.starts_with(b"MZ shell"));
+        let files = bundle::read(&pkg).unwrap();
+        let get = |n: &str| files.iter().find(|(name, _)| name == n).map(|(_, d)| *d);
+        assert_eq!(get("data/code-x86_64-windows.bin"), Some(&[1u8, 2, 3][..]));
+        assert_eq!(get("data/WarioLand3.gbc"), Some(&b"ROM"[..]));
+        assert_eq!(get("LICENSES.txt"), Some(&b"the licences"[..]));
+        assert_eq!(files.len(), 3);
     }
 }

@@ -7,9 +7,10 @@ const NAMES = {
 };
 const EXT = { android: 'apk', ios: 'ipa' };
 // A Linux package is an AppImage when the template carries the AppImage runtime (an ELF program),
-// else a zip.
+// a Windows package one program with everything inside (MZ), else a zip.
 const extension = (system, pkg) => {
   if (pkg[0] === 0x7f && pkg[1] === 0x45 && pkg[2] === 0x4c && pkg[3] === 0x46) return 'AppImage';
+  if (pkg[0] === 0x4d && pkg[1] === 0x5a) return 'exe';
   return EXT[system] || 'zip';
 };
 

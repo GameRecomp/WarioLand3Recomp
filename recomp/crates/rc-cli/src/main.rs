@@ -38,7 +38,7 @@ USAGE:
     recomp convert [--games DIR] --system SYSTEM [--templates DIR | --template FILE] [-o FILE] ROM
                                             the game for SYSTEM from your dump: native code
                                             (Cranelift) into the shell template, as a zip,
-                                            AppImage, APK or IPA (default: out/)
+                                            AppImage, .exe, APK or IPA (default: out/)
     recomp wasm [--games DIR] [-o FILE] ROM  the code as a WebAssembly module for the browser
                                             player (as the converter page makes it; default:
                                             generated/<game>/code.wasm)
@@ -681,6 +681,8 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
         "ipa"
     } else if tpl.appimage {
         "AppImage"
+    } else if tpl.exe {
+        "exe"
     } else {
         "zip"
     };

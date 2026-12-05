@@ -12,6 +12,7 @@
 //!
 //! | [`native`] | The converter's native code: its helpers, the blob loaded into executable memory |
 
+pub mod bundle;
 pub mod bus;
 pub mod clock;
 pub mod interp;

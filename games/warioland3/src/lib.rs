@@ -78,6 +78,11 @@ fn native_code() -> Option<(PathBuf, Vec<u8>)> {
         None => {
             let name = rc_runtime::native::target_name()?;
             let exe = std::env::current_exe().ok()?;
+            // Inside the program (Windows: one .exe, rc_runtime::bundle), else beside it.
+            let inside = format!("data/code-{name}.bin");
+            if let Some(blob) = rc_runtime::bundle::file_in(&exe, &inside) {
+                return Some((exe.join(inside), blob));
+            }
             exe.parent()?.join("data").join(format!("code-{name}.bin"))
         }
     };
@@ -107,7 +112,9 @@ OPTIONS:
     --fullscreen      start in full screen (Alt+Enter or F11 switch)
     --integer-scale   whole multiples only
     --check           identify the ROM and stop
-    --any-rom         run a cartridge the manifest does not pin (test ROMs; development)";
+    --any-rom         run a cartridge the manifest does not pin (test ROMs; development)
+    --licenses        print the licences of what the program is made of (a package's
+                      LICENSES.txt; inside the program on Windows)";
 
 struct Args {
     rom: Option<PathBuf>,
@@ -150,6 +157,18 @@ fn parse_args() -> Result<Args, String> {
             "--integer-scale" => a.integer_scale = true,
             "--check" => a.check = true,
             "--any-rom" => a.any_rom = true,
+            "--licenses" => {
+                match rc_runtime::bundle::own_file("LICENSES.txt").or_else(|| {
+                    let exe = std::env::current_exe().ok()?;
+                    std::fs::read(exe.parent()?.join("LICENSES.txt")).ok()
+                }) {
+                    Some(text) => println!("{}", String::from_utf8_lossy(&text)),
+                    None => {
+                        println!("no LICENSES.txt with this program (see LICENSES/ in the source)")
+                    }
+                }
+                std::process::exit(0);
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
@@ -181,6 +200,12 @@ fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>
     if let Some(p) = arg.or_else(|| std::env::var_os("RC_ROM").map(PathBuf::from)) {
         let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         return Ok((p, bytes));
+    }
+    // Inside the program (Windows: one .exe, rc_runtime::bundle).
+    if let Some(bytes) = rc_runtime::bundle::own_file("data/WarioLand3.gbc") {
+        if catalog.identify(&bytes).is_some() {
+            return Ok((PathBuf::from("data/WarioLand3.gbc"), bytes));
+        }
     }
     let mut dirs = vec![PathBuf::from("orig")];
     if let Some(exe_dir) = std::env::current_exe()
