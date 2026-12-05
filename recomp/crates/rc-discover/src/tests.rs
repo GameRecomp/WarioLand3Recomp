@@ -236,7 +236,7 @@ fn the_map_is_deterministic() {
 fn print_summaries_of_the_dump() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../../orig/WarioLand3.gbc"
     );
     let Ok(bytes) = std::fs::read(path) else {
         return;

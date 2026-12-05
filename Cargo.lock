@@ -690,11 +690,11 @@ checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 
 [[package]]
 name = "rc-abi"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "rc-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-convert",
  "rc-discover",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "rc-convert"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.8.9",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "rc-difftest"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
  "rc-discover",
@@ -739,7 +739,7 @@ dependencies = [
 
 [[package]]
 name = "rc-discover"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-gb",
  "rc-sm83",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "rc-emit-native"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "rc-emit-rust"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-discover",
  "rc-sm83",
@@ -768,7 +768,7 @@ dependencies = [
 
 [[package]]
 name = "rc-emit-wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-discover",
  "rc-gb",
@@ -779,19 +779,19 @@ dependencies = [
 
 [[package]]
 name = "rc-gb"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "rc-hw"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "rc-ir"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "rc-manifest"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-gb",
  "serde",
@@ -801,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "rc-platform"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ab_glyph",
  "miniz_oxide 0.8.9",
@@ -814,7 +814,7 @@ dependencies = [
 
 [[package]]
 name = "rc-runtime"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "memmap2",
  "rc-abi",
@@ -826,11 +826,11 @@ dependencies = [
 
 [[package]]
 name = "rc-sm83"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "rc-web"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-convert",
 ]
@@ -1215,7 +1215,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "warioland3"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
  "rc-gb",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "warioland3-save"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-platform",
  "rc-runtime",
@@ -1246,63 +1246,63 @@ dependencies = [
 
 [[package]]
 name = "warioland3-shard-00"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-01"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-02"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-03"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-04"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-05"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-06"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-shard-07"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-abi",
 ]
 
 [[package]]
 name = "warioland3-web"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "rc-gb",
  "rc-platform",

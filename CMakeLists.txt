@@ -26,7 +26,7 @@ find_program(CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" "$
 
 set(RC_CARGO_PROFILE release CACHE STRING "Cargo profile of the game (dev, release, dist)")
 set_property(CACHE RC_CARGO_PROFILE PROPERTY STRINGS dev release dist)
-set(RC_ROM "${CMAKE_SOURCE_DIR}/orig/Wario Land 3 (World) (En,Ja).gbc" CACHE FILEPATH
+set(RC_ROM "${CMAKE_SOURCE_DIR}/orig/WarioLand3.gbc" CACHE FILEPATH
     "Your cartridge dump: what 'lift' lifts and 'run' plays")
 option(RC_NO_GENERATED "Build the shell without lifted code (the converter's template)" OFF)
 set(RC_CARGO_ARGS "" CACHE STRING "Extra arguments for cargo build (a ;-list, e.g. --features;sdl-static)")

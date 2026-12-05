@@ -22,13 +22,13 @@ git config core.hooksPath tools/hooks    # once per clone: audit before each com
     libdrm-dev libgbm-dev libasound2-dev libpulse-dev libudev-dev libdbus-1-dev
   ```
 
-- Your dump: copy `Wario Land 3 (World) (En,Ja).gbc` into `orig/` (git-ignored). Never commit it, never
+- Your dump: copy `WarioLand3.gbc` into `orig/` (git-ignored). Never commit it, never
   upload it, never attach it to an issue.
 
 ## Commands
 
 ```sh
-cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"   # header facts and the manifest match
+cargo run -p rc-cli -- info "orig/WarioLand3.gbc"   # header facts and the manifest match
 cargo run -p rc-cli -- identify orig/*.gbc                              # which pinned dump a file is
 cargo run -p warioland3                      # the shell: finds the dump in orig/, opens the window
 cargo run -p warioland3 -- --check           # identify and stop
@@ -43,7 +43,7 @@ Discovery (M2): play with a trace, then build the code map from every trace you 
 
 ```sh
 RC_TRACE=code RC_TRACE_OUT=traces/world-n1.txt cargo run --release -p warioland3
-cargo run --release -p rc-cli -- discover --trace traces/world-n1.txt --trace traces/... "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p rc-cli -- discover --trace traces/world-n1.txt --trace traces/... "orig/WarioLand3.gbc"
 ```
 
 It prints the coverage per bank and the problems (overlapping code, illegal opcodes, each with where the
@@ -53,7 +53,7 @@ Lifting (M3): after `discover`, `lift` writes the Rust into `generated/warioland
 the next build of the shell includes it (16 s for a release build on 16 cores here):
 
 ```sh
-cargo run --release -p rc-cli -- lift --trace traces/a.txt --trace traces/b.txt "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p rc-cli -- lift --trace traces/a.txt --trace traces/b.txt "orig/WarioLand3.gbc"
 cargo build --release -p warioland3              # warns if game.toml changed since the lift
 RC_MODE=interp|lifted target/release/warioland3  # force one (default: lifted when built in)
 RC_CODE=generated/warioland3/code-x86_64-sysv.bin target/release/warioland3   # Cranelift's code (recomp native)
@@ -78,7 +78,7 @@ Without input the game plays its attract demo, a session that needs no hands:
 RC_TRACE=code RC_TRACE_OUT=traces/attract-demo.txt target/release/warioland3 --headless --frames 30000
 for m in interp lifted; do RC_MODE=$m RC_FRAMEHASH=/tmp/demo-$m.txt target/release/warioland3 --headless --frames 30000; done
 RC_CODE=generated/warioland3/code-x86_64-sysv.bin RC_FRAMEHASH=/tmp/demo-native.txt target/release/warioland3 --headless --frames 30000
-node tools/play-node.mjs "orig/Wario Land 3 (World) (En,Ja).gbc" generated/warioland3/code.wasm 30000 - /tmp/demo-wasm.txt
+node tools/play-node.mjs "orig/WarioLand3.gbc" generated/warioland3/code.wasm 30000 - /tmp/demo-wasm.txt
 ```
 
 All four give the same hashes (checked 2026-12-03).
@@ -89,7 +89,7 @@ The converter (M7), as the release page offers it, from the dump and a shell tem
 CARGO_TARGET_DIR=target/template RC_NO_GENERATED=1 cargo build --release -p warioland3 --features sdl-static
 cargo run --release -p rc-cli -- template --system linux --shell target/template/release/warioland3 -o templates/template-linux.zip
 cargo run --release -p rc-cli -- licenses -o LICENSES.txt   # what template puts in every package
-cargo run --release -p rc-cli -- convert --system linux "orig/Wario Land 3 (World) (En,Ja).gbc"   # out/WarioLand3-linux.zip (an AppImage with an AppImage template; Windows: one WarioLand3-windows.exe)
+cargo run --release -p rc-cli -- convert --system linux "orig/WarioLand3.gbc"   # out/WarioLand3-linux.zip (an AppImage with an AppImage template; Windows: one WarioLand3-windows.exe)
 cargo run --release -p rc-cli -- seeds --trace traces/a.txt ...   # after new traces: the converter's seeds
 ```
 
@@ -107,7 +107,7 @@ The browser (M8):
 
 ```sh
 tools/build-web build/site templates        # the site: web/, the two modules, the templates if given
-cargo run --release -p rc-cli -- wasm "orig/Wario Land 3 (World) (En,Ja).gbc"   # generated/warioland3/code.wasm
+cargo run --release -p rc-cli -- wasm "orig/WarioLand3.gbc"   # generated/warioland3/code.wasm
 node tools/play-node.mjs ROM generated/warioland3/code.wasm 3000 traces/session.txt /tmp/h.txt   # frame hashes
 cargo build --release --target wasm32-unknown-unknown -p rc-difftest && node tools/difftest-wasm.mjs
 node tools/test-web.mjs build/site ROM      # the page in headless Firefox (needs geckodriver)
@@ -347,7 +347,7 @@ read stops it with the reason, before anything is saved over it. `wl3save` shows
 converts between them (the format: [SAVES.md](SAVES.md)):
 
 ```sh
-cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/WarioLand3.gbc"
 cargo run --release -p warioland3-save -- set WarioLand3.json coins=999 chest.1.blue=on night=on --rom ROM -o new.json
 cargo run --release -p warioland3-save -- diff before.json after.json  # what a save changed, by name
 cargo run --release -p warioland3-save -- convert WarioLand3.json emulator.sav  # for an emulator

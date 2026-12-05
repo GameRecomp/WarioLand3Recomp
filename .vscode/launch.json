@@ -12,7 +12,7 @@
       "preLaunchTask": "build game",
       "program": "${command:cmake.buildDirectory}/bin/warioland3",
       "args": [
-        "${workspaceFolder}/orig/Wario Land 3 (World) (En,Ja).gbc"
+        "${workspaceFolder}/orig/WarioLand3.gbc"
       ],
       "cwd": "${workspaceFolder}",
       "environment": [
@@ -46,7 +46,7 @@
       "preLaunchTask": "build game",
       "program": "${command:cmake.buildDirectory}/bin/warioland3",
       "args": [
-        "${workspaceFolder}/orig/Wario Land 3 (World) (En,Ja).gbc"
+        "${workspaceFolder}/orig/WarioLand3.gbc"
       ],
       "cwd": "${workspaceFolder}",
       "environment": [
@@ -87,7 +87,7 @@
         "--headless",
         "--frames",
         "3000",
-        "${workspaceFolder}/orig/Wario Land 3 (World) (En,Ja).gbc"
+        "${workspaceFolder}/orig/WarioLand3.gbc"
       ],
       "cwd": "${workspaceFolder}",
       "environment": [
@@ -126,7 +126,7 @@
       "program": "${command:cmake.buildDirectory}/bin/recomp",
       "args": [
         "lift",
-        "${workspaceFolder}/orig/Wario Land 3 (World) (En,Ja).gbc"
+        "${workspaceFolder}/orig/WarioLand3.gbc"
       ],
       "cwd": "${workspaceFolder}",
       "environment": [
@@ -163,7 +163,7 @@
         "show",
         "WarioLand3.sav",
         "--rom",
-        "${workspaceFolder}/orig/Wario Land 3 (World) (En,Ja).gbc"
+        "${workspaceFolder}/orig/WarioLand3.gbc"
       ],
       "cwd": "${workspaceFolder}",
       "environment": [

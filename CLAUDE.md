@@ -24,15 +24,15 @@ front end. Open: a playthrough by hand with traces (M4), device and CI runs (M7,
 wider view is complete (objects drawn from the game's object table and made as far as the view reaches, part of the view: `rc_platform::WIDE_OBJECTS`).
 
 ```sh
-cargo run -p rc-cli -- info "orig/Wario Land 3 (World) (En,Ja).gbc"
-cargo run --release -p rc-cli -- lift --trace traces/... "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run -p rc-cli -- info "orig/WarioLand3.gbc"
+cargo run --release -p rc-cli -- lift --trace traces/... "orig/WarioLand3.gbc"
 cargo run --release -p warioland3         # SDL3 window, lifted code if lifted (--features sdl-static)
 tools/audit.sh                            # what the pre-commit hook runs
 ```
 
 ## Facts that matter
 
-- Input (git-ignored, in `orig/`): the player's dump `Wario Land 3 (World) (En,Ja).gbc`, 2 MiB, SHA-256
+- Input (git-ignored, in `orig/`): the player's dump `WarioLand3.gbc`, 2 MiB, SHA-256
   `b625ed03…aec77406`. MBC5 + 32 KiB battery RAM, 128 banks, CGB only. **Not abandonware**: nothing downloads or
   ships it; the converter takes the player's own file.
 - Functions are keyed by (ROM bank, address). Bank 0 is `0x0000..0x4000`; banks 1–127 at `0x4000..0x8000`.

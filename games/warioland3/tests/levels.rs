@@ -20,7 +20,7 @@ use wl3save::Save;
 
 const ROM: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    "/../../orig/WarioLand3.gbc"
 );
 
 struct Script {

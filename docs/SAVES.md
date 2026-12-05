@@ -7,7 +7,7 @@ following where it copies from (2026-12-03). The editor `wl3save` (`games/wariol
 writes all of it; its in-game test loads an edited save in the game and checks every value.
 
 ```sh
-cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/Wario Land 3 (World) (En,Ja).gbc"
+cargo run --release -p warioland3-save -- show WarioLand3.json --rom "orig/WarioLand3.gbc"
 cargo run --release -p warioland3-save -- set WarioLand3.json coins=999 treasures=all --in-place
 cargo run --release -p warioland3-save -- convert emulator.sav WarioLand3.json   # and back: OUT.sav
 cargo run --release -p warioland3-save -- help
@@ -143,7 +143,7 @@ its name rather than being saved over.
   },
   "open_0fe0": [128, 0, 0, 0, 128, ...],
   "extra": {
-    "program": "warioland3 0.1.0",
+    "program": "warioland3 1.0.0",
     "written": "2026-12-03T11:36:45Z",
     "writes": 40,
     "play_seconds": 5321

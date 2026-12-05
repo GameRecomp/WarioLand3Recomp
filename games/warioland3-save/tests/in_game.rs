@@ -15,7 +15,7 @@ use wl3save::{json, Chests, Save};
 
 const ROM: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+    "/../../orig/WarioLand3.gbc"
 );
 
 /// Buttons by frame: (from, buttons, frames).

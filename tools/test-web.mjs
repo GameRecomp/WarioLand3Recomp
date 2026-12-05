@@ -4,7 +4,7 @@
 // page, converts for "Play in this browser", plays from the browser's storage with keys and fast
 // forward until the game saves, reloads, and checks the save is still there and nothing failed.
 //
-//   tools/build-web build/site && node tools/test-web.mjs build/site "orig/Wario Land 3 (World) (En,Ja).gbc"
+//   tools/build-web build/site && node tools/test-web.mjs build/site "orig/WarioLand3.gbc"
 //
 // Needs firefox and geckodriver on the PATH. Screenshots (RC_WEB_SHOTS=DIR) show the game: keep
 // them on your machine. RC_WEB_SOUNDFONT=file.sf2: a SoundFont of yours added as "Add SoundFont"

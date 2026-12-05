@@ -161,7 +161,7 @@ impl Host for Checker {
 fn the_view_keeps_the_picture_and_interpolates_from_the_frame_before() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../orig/WarioLand3.gbc"
     );
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
@@ -309,7 +309,7 @@ impl Host for LayerChecker {
 fn the_views_tile_layer_is_its_picture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../orig/WarioLand3.gbc"
     );
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
@@ -365,7 +365,7 @@ fn research_camera_range() {
     }
     let rom = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../orig/WarioLand3.gbc"
     ))
     .unwrap();
     let log = Rc::new(RefCell::new(Vec::new()));
@@ -406,7 +406,7 @@ fn research_font_sheet() {
     };
     let rom = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../orig/WarioLand3.gbc"
     ))
     .unwrap();
     let frame: u64 = std::env::var("RC_FONT_FRAME")
@@ -557,7 +557,7 @@ fn tiles_cost() {
 
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../../orig/WarioLand3.gbc"
     );
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");

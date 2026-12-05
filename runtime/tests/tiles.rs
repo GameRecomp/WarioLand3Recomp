@@ -10,7 +10,7 @@ use rc_runtime::{Machine, NoBattery};
 fn every_frame_composed_from_tiles_is_the_picture() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../orig/WarioLand3.gbc"
     );
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
@@ -56,7 +56,7 @@ fn smoothing_cost() {
     use rc_platform::tiles::{layer_pixels, patch, patch_hash, quads, Mode, Textures};
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../orig/Wario Land 3 (World) (En,Ja).gbc"
+        "/../orig/WarioLand3.gbc"
     );
     let Ok(rom) = std::fs::read(path) else {
         eprintln!("{path} missing");
