@@ -143,7 +143,8 @@ A small API between the runtime and the host; nothing above it names SDL.
   game's instrument map); `user_dir()`.
 - **`music`** (M6d, `music = instruments`): the notes to MIDI messages by an instrument map (the game's
   `assets/music/<game>.toml`, or `music/instruments.toml`), played by `rustysynth` from the player's SoundFont
-  (`music/*.sf2` in the user directory or a pack) at the notes' samples and mixed into the chip's (soft-clipped);
+  (`music/*.sf2` in the user directory or a pack), else the game's built-in one (`Options::soundfont`,
+  `assets/music/GeneralUser-GS-subset.sf2`, cut by `rc_platform::sf2`) at the notes' samples and mixed into the chip's (soft-clipped);
   `RC_MUSIC_MIDI` writes them as a MIDI file, `RC_WAV` the sound.
 - **`sdl`** (every native system): one window; the picture as a 160×144 XRGB8888 streaming texture scaled by
   SDL's renderer with nearest sampling, letterboxed or in whole multiples; keyboard, gamepads (SDL's mapping

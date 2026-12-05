@@ -2,6 +2,15 @@
 
 <img src="../tools/icons/warioland3.svg" width="64" height="64" alt="" align="right">
 
+## Status: version 1.0.0 (2026-12-05)
+
+The game runs natively and in the browser from the player's dump, its code lifted (Rust, Cranelift's native
+code, WebAssembly) and held frame for frame to the interpreter; packages for Windows, Linux (x86-64, ARM64),
+Android and the browser; widescreen, smoothing, tiles as textures, music by instruments, every one a setting,
+improved by default. Open for the milestones marked 🔶 below: a playthrough by hand with traces on every
+system (M4, M9), device runs of the Windows and Android packages (M7), telling effects from music (M6d),
+more languages (M6e, postponed). Release notes: [CHANGELOG.md](../CHANGELOG.md).
+
 ## Goals
 
 1. **Wario Land 3 runs natively** from the player's own cartridge dump: *Wario Land 3* (Nintendo, 2000, Game
@@ -29,8 +38,8 @@
    besides the plain 160×144 picture, the PPU can report for every pixel which tile, row, column and palette
    it came from, and the platform draws the frame from SDL textures of those tiles. So tiles can be replaced
    by edited ones (texture packs), enlarged by a pixel-art scaler (OmniScale), and the game's pixel font drawn from an
-   outline font, at any window size, with raster effects intact. Off by default: the plain picture stays the
-   reference.
+   outline font, at any window size, with raster effects intact. The plain picture stays the reference (on
+   by default since 2026-12-04, decision log: "improved by default").
 
 Non-goals: shipping or downloading the ROM (Nintendo's game, sold today: unlike TechnoMage there is no
 abandonware download, the player brings the dump); other releases until their hashes are known; the Game Boy
@@ -80,12 +89,12 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M5 | Performance | 🔶 | The measures in "Performance" in place and measured; a frame's guest work well under a millisecond natively in release builds (to be set against M1's measurements). |
 | M6 | Platform | 🔶 | SDL3: gamepads, touch, sound with rate control, full screen, scaling and colour options, the settings file, saves in the user directory; checked on Windows and Linux. Everything not original behind a setting. |
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
-| M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
+| M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and frame interpolation between the game's frames; on by default since 2026-12-04, each a setting, the original 160 × 144 picture unchanged inside. |
 | M6d | Music by instruments | 🔶 | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; on by default with a built-in SoundFont (GeneralUser GS's instruments the map needs). |
 | M6e | More languages | ⬜ | German, Spanish, Italian, French: postponed (the maintainer, 2026-12-05). How: the game's messages read from the cartridge, found on the screen and drawn over with the outline font (built once, taken out again: see the section); from where the translations come is open (nothing of them, nor of the game's text, in the repository). |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
-| M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
+| M9 | Release v1.0 | 🔶 | Version 1.0.0 set, release notes (CHANGELOG.md), the docs for players (README); open: played through on every system, the tag (`v1.0.0` starts the release workflow). |
 
 ### M0 – Foundation
 
@@ -408,7 +417,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 
 As [sml2-rs](https://github.com/patricksmill/sml2-rs) does for Super Mario Land 2 (widescreen 16:9 / 21:9 /
 window, camera zoom, "motion smoothing"), with what a recompilation on emulated hardware allows. The view,
-the output scale and the interpolation are separate settings; everything is off by default, and with it off
+the output scale and the interpolation are separate settings (on by default since 2026-12-04); with them off
 the picture is the original's, pixel for pixel. The original 160 × 144 picture stays as it is in the middle
 of a wider one; the game's state is never changed for the view, except by the opt-in below.
 
@@ -734,7 +743,10 @@ German, Spanish, Italian and French, as the maintainer wants them: postponed (20
 
 ### M9 – Release v1.0
 
-- [ ] Played through on every system; release notes with the known issues; tag `v1.0.0`
+- [x] Version 1.0.0 (`VERSION`, the workspace's crates), release notes with the known issues
+      ([CHANGELOG.md](../CHANGELOG.md)), the README rewritten for players
+- [ ] Played through on every system (M4's playthrough by hand; the Windows and Android packages on devices)
+- [ ] Tag `v1.0.0` (the release workflow builds the converters with every template)
 
 ## Performance
 

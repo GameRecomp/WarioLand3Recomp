@@ -7,9 +7,9 @@ github.com/GameRecomp); TechnoMageRecomp is the template for the workspace, the 
 conventions. Start here, then read `docs/PLAN.md` (milestones, performance, decision log),
 `docs/ARCHITECTURE.md`, `docs/RESEARCH.md` and `docs/TARGETS.md`.
 
-## State (2026-12-03)
+## State (2026-12-05)
 
-M0, M3, M6b done; the rest far along (docs/PLAN.md). The interpreter with the whole CGB passes Blargg's
+Version 1.0.0 (`VERSION`, release notes in `CHANGELOG.md`; the tag `v1.0.0` not yet set). M0, M3, M6b done; the rest far along (docs/PLAN.md). The interpreter with the whole CGB passes Blargg's
 CPU and timing ROMs, `cgb-acid2` and 61 of mooneye's 67 CGB tests (`tools/test-roms`). The game's code is
 lifted to Rust, native code (Cranelift, the converter's) and WebAssembly (the browser's); each gives the
 interpreter's frames over the recorded session, and difftests hold every instruction form to it. The SDL3
