@@ -90,6 +90,32 @@ impl Default for Map {
 }
 
 impl Map {
+    /// The presets the map plays ([`crate::sf2::subset`]): each instrument's bank and program,
+    /// and the drum kit (bank 128, program 0) with the drums' keys.
+    pub fn presets(&self) -> Vec<crate::sf2::Want> {
+        let mut out: Vec<crate::sf2::Want> = Vec::new();
+        let patches =
+            self.square
+                .iter()
+                .chain([&self.bass, &self.soft, &self.hollow, &self.bright]);
+        for p in patches.chain(self.waves.values()) {
+            let w = crate::sf2::Want {
+                bank: u16::from(p.bank),
+                program: u16::from(p.program),
+                keys: None,
+            };
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+        out.push(crate::sf2::Want {
+            bank: 128,
+            program: 0,
+            keys: Some(self.drums.to_vec()),
+        });
+        out
+    }
+
     /// The map in `text` (TOML, `assets/music/warioland3.toml` explains it) over the defaults.
     pub fn parse(text: &str) -> Result<Map, String> {
         let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;

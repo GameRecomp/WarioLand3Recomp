@@ -22,6 +22,7 @@ pub mod null;
 pub mod omniscale;
 pub mod png;
 pub mod settings;
+pub mod sf2;
 pub mod text;
 pub mod tiles;
 pub mod touch;
