@@ -341,3 +341,34 @@ about 0.6 ms of CPU a frame on average over the recorded session, 15 to 20 ms on
 screen is new; with OmniScale (2026-12-03) at 15× (a 4K display) 0.85 ms and at most 27 ms, at 8× 0.6 ms and
 16 ms (`smoothing_cost`, `RC_SMOOTH_FACTOR`). About 99 000 textures are made over the session's 18 400
 frames, five a frame.
+
+## The Nintendo Switch (homebrew)
+
+Found while porting (2026-12-05; docs/PLAN.md M7 and decision log):
+
+- **std on Horizon/aarch64.** With `os = horizon`, `env = newlib`, std's Unix code builds against
+  devkitA64's newlib unchanged; linking it with libnx leaves two symbols missing, `getrandom` and
+  `sysconf` (std asks for the page size and the cores). The libc crate (0.2.191, the one std pins)
+  knows Horizon as the 32-bit 3DS only: for aarch64 it stops, and its sizes would be wrong. devkitA64's
+  headers, by sizeof and offsetof: `struct stat` 104 bytes (`st_mode` at 4, `st_size` 16, `st_atim`
+  24, `st_mtim` 40, `st_blksize` 72, `st_blocks` 80), `dev_t`/`ino_t`/`nlink_t` 2 bytes, `off_t`,
+  `blksize_t`, `blkcnt_t`, `time_t`, `clockid_t` 8; `struct dirent`'s `d_type` at 2, `d_name` at 3;
+  `pthread_t` 8, `pthread_attr_t` 24, `pthread_mutex_t` 12, `pthread_cond_t` 16 (8-aligned),
+  `pthread_condattr_t` 8, `pthread_key_t` 4; `CLOCK_REALTIME` 1, `CLOCK_MONOTONIC` 4; `O_CREAT`
+  0x200, `O_TRUNC` 0x400, `O_APPEND` 8, `O_EXCL` 0x800, `O_CLOEXEC` 0x40000; `_SC_PAGESIZE` 8,
+  `_SC_NPROCESSORS_ONLN` 10. The patched libc's Rust types match each of these (checked by
+  compile-time assertions in a scratch crate); std initialises condition variables with
+  `pthread_cond_init` on Horizon, so newlib's non-zero `PTHREAD_COND_INITIALIZER` does not matter.
+- **The SD card** (libnx's `sdmc:` devoptab) refuses `rename` onto an existing file (`EEXIST`); the save
+  removes the old file first there. `dup2` works, so stdout and stderr go to `log.txt`.
+- **sdl3-switch's pad**: its gamepad mapping makes the Switch's A SDL's south button and B the east one
+  (by label, not by position as SDL's own controllers do); no rumble, no touch, one pad.
+- **Ryubing 1.4.0** (headless) runs an `.nro` without keys or firmware, but only one with an asset
+  section (one without: "not supported"); libnx's `romfsMountSelf` finds the RomFS there. In Docker the
+  host-mapped memory modes abort the guest thread silently; `--memory-manager-mode SoftwarePageTable`
+  works. Its OpenGL backend fails under Xvfb (`SDL_GL_SetSwapInterval` unsupported), Vulkan on lavapipe
+  works. The game runs at 31 to 39 frames a second there (16 host cores); its keyboard's + is SDL's `+`
+  key, which a US layout has not unshifted (an input profile maps it to another key).
+- **(open)** The real console: the speed with smoothed tiles on three 1 GHz Cortex-A57 cores, memory in
+  applet mode (about 440 MB; the program's use not measured), how the homebrew loaders other
+  than hbloader handle the 32 MB `.nro`.

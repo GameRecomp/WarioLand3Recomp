@@ -6,7 +6,8 @@
 widescreen, smooth, sharp at any size, its music played by real instruments.</b></p>
 
 <p align="center"><b>→ <a href="https://gamerecomp.github.io/WarioLand3Recomp/">Open the converter in your browser</a> ←</b><br>
-Give it your own cartridge dump: it builds the game for Windows, Linux or Android, or plays it right there.</p>
+Give it your own cartridge dump: it builds the game for Windows, Linux, Android or the Nintendo Switch
+(homebrew), or plays it right there.</p>
 
 > Unofficial fan project, not affiliated with or endorsed by Nintendo. This repository contains **no game code
 > and no game data**: you need your own dump of the cartridge.
@@ -41,8 +42,8 @@ is checked by its checksum, no other file is accepted, and it never leaves your 
 your dump, then
 
 - **play in the browser**: the game is converted and kept in your browser, ready for the next time; or
-- **build for your system**: Windows (`.exe`), Linux (AppImage, x86-64 or ARM64) or Android (APK), one file
-  that runs as it is.
+- **build for your system**: Windows (`.exe`), Linux (AppImage, x86-64 or ARM64), Android (APK) or the
+  Nintendo Switch (homebrew `.nro`), one file that runs as it is.
 
 **On your machine**: download the converter for your system from the
 [releases](https://github.com/GameRecomp/WarioLand3Recomp/releases), unpack it and run
@@ -51,8 +52,14 @@ your dump, then
 recomp convert "WarioLand3.gbc" --system linux
 ```
 
-(or `windows`, `windows-arm64`, `linux-arm64`, `android`). The game is written to `out/`. A Linux AppImage
-starts as it is, or with `--appimage-extract-and-run` where FUSE is missing.
+(or `windows`, `windows-arm64`, `linux-arm64`, `android`, `switch`). The game is written to `out/`. A Linux
+AppImage starts as it is, or with `--appimage-extract-and-run` where FUSE is missing.
+
+**On a Nintendo Switch** that runs homebrew: copy `WarioLand3-switch.nro` to `/switch/` on the SD card and
+start it from the homebrew menu (best opened over a game, holding R, which gives it the console's full
+memory). The game's code and your dump are inside the `.nro`; nothing else is needed. The controls are the
+Switch's: the d-pad or left stick, A and B as on the Game Boy, + and − as Start and Select, − and +
+together for the settings menu, ZR held for fast forward, ZL for rewind.
 
 macOS and iOS are switched off for now.
 
@@ -81,6 +88,7 @@ explanations on the first start, in your user directory:
 | Windows | `%APPDATA%\GameRecomp\WarioLand3Recomp\` |
 | Linux | `~/.local/share/GameRecomp/WarioLand3Recomp/` |
 | Android | the app's own storage |
+| Nintendo Switch | `sdmc:/switch/WarioLand3Recomp/` on the SD card (also `log.txt`, what the program printed) |
 | Browser | the browser's storage for the page |
 
 | Setting (menu) | What it does | Default |
@@ -124,7 +132,7 @@ format: [docs/SAVES.md](docs/SAVES.md).
 
 - Checked in long scripted runs, frame for frame against the reference, and by hand; not yet played through
   from start to end on every system. The Windows and Android packages and browsers other than Firefox have
-  had the least testing.
+  had the least testing; the Switch's only in an emulator so far.
 - Music by instruments: a few sound effects that share a channel with the music can come out as
   instruments, and not every song's instruments are tuned by ear yet.
 - English and Japanese only.

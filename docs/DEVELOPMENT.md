@@ -123,6 +123,54 @@ python3 -m http.server -d build/site        # then http://localhost:8000/ (OPFS 
 converter page leaves them out and `recomp convert`/`template` refuse them. To switch one on, set it `true`
 and bring back its job in `.github/workflows/release.yml` (and `macos-latest` in `ci.yml`).
 
+### Nintendo Switch (homebrew)
+
+The Switch's shell is built inside devkitPro's Docker image, pinned by digest (as the templates workflow's
+job `switch` does); `tools/build-switch` fetches and pins the rest: SDL3 release-3.4.18 (commit `829a65d7`)
+with the Switch backend of [neomody77/sdl3-switch](https://github.com/neomody77/sdl3-switch) (commit
+`182e5112`, its `sdl3-switch.patch` checked by SHA-256 and applied with `git apply -p3`), built as a static
+library with devkitPro's `Switch.cmake`; rustup and the nightly of `switch/rust-toolchain.toml`; std built
+for `switch/aarch64-nintendo-switch-newlib.json` (`-Zbuild-std`) from a copy of its source whose libc is
+patched for aarch64 Horizon (`switch/libc-horizon-aarch64.patch`; the libc crate checked against std's lock
+file); the game program as a static library; devkitA64's gcc links it with SDL3, Mesa's EGL/GLES, libnx and
+newlib; elf2nro makes the `.nro` with the icon (the SVG rendered by the build script, feature `nro-info`)
+and the NACP (nacptool: "Wario Land 3", GameRecomp, `VERSION`).
+
+```sh
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -w /src \
+  devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282 \
+  tools/build-switch build/WarioLand3-shell.nro            # about 2 GB image; build/switch/, target/switch/
+cargo run --release -p rc-cli -- template --system switch --shell build/WarioLand3-shell.nro \
+  -o templates/template-switch.zip
+cargo run --release -p rc-cli -- convert --system switch "orig/WarioLand3.gbc"   # out/WarioLand3-switch.nro
+```
+
+The `.nro` goes to `/switch/` on the SD card and starts from the homebrew menu (launched over a game, as
+"title override", it gets the most memory). The user directory is `sdmc:/switch/WarioLand3Recomp/`; the
+program writes what it prints into `log.txt` there.
+
+**In an emulator** (no Switch here): Ryubing (a maintained Ryujinx; 1.4.0, `ryujinx-1.4.0-linux_x64.tar.gz`
+from git.ryujinx.app, SHA-256 `a1fba9f2…a19307eeb9`) runs homebrew without keys or firmware. Never give it
+Nintendo's keys or system files; none are needed. Run it in a container (Debian with Xvfb, xdotool,
+ImageMagick, Mesa's GL and Vulkan drivers), never on your own display: Vulkan on lavapipe, the software
+page table (the host-mapped memory modes abort in Docker), SDL's disk driver to capture the sound:
+
+```sh
+Xvfb :99 -screen 0 1280x800x24 &
+DISPLAY=:99 HOME=/tmp/emu SDL_AUDIO_DRIVER=disk SDL_AUDIO_DISK_OUTPUT_FILE=/tmp/sound.raw \
+  publish/Ryujinx --no-gui --memory-manager-mode SoftwarePageTable --input-profile-1 keys --input-id-1 0 \
+  out/WarioLand3-switch.nro                                # its SD card: /tmp/emu/.config/Ryujinx/sdcard/
+DISPLAY=:99 xdotool key z                                  # the keyboard: Z = A, X = B, arrows; + and -
+DISPLAY=:99 xwd -root -silent | convert xwd:- shot.png     # keep screenshots and sound out of the repository
+```
+
+Ryujinx's + is SDL's `+` key, which a US layout has only with Shift: the input profile `keys`
+(`.config/Ryujinx/profiles/keyboard/keys.json`, its default keyboard profile with `button_plus` and
+`button_minus` on other keys, say P and M) makes + and − reachable, so − and + together open the menu.
+The emulated console runs the game at 31 to 39 frames a second there (software rendering), enough to
+see that the program starts, finds the code and the dump, draws, sounds and reads the pad (the title is
+reached after about 100 s; A through the story, the temple's talk, then the map and the first level).
+
 ## VS Code (optional)
 
 `CMakeLists.txt` is a front end over cargo for IDEs (CMake Tools; nothing is compiled by CMake itself):

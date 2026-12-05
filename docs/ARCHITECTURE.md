@@ -47,7 +47,7 @@ page and conventions. What differs:
 | emit Rust | `rc-emit-rust` | Each decoded instruction as calls to `rc_abi::ops` (the interpreter's operations, cycle for cycle); functions by entry, blocks as `loop { match }`, every block start an entry; eight shard crates, the dispatch table. Deterministic. |
 | emit native | `rc-emit-native` | Cranelift: the same functions as a position-independent blob for `x86_64-sysv`, `x86_64-windows`, `arm64-linux`, `arm64-apple`, `arm64-windows`; control flow, cycles, the deadline check and the common instructions inline, the rest through the runtime's helpers (`exec` runs one instruction as the interpreter does). |
 | emit WebAssembly | `rc-emit-wasm` | wasm-encoder: a module importing the player's memory, function table and helpers; a function's blocks as `br_table` cases in a loop; the common instructions inline; the entries in the custom section `rc.entries`. |
-| convert | `rc-convert`, `rc-web` | Without a compiler (`rc_convert::code`, the manifest and seeds built in): dump → identify → discover → Cranelift → shell template + code blob as zip, AppImage, signed APK or IPA; or the WebAssembly code module. `rc-web` is the same for the page's worker, built for wasm32. |
+| convert | `rc-convert`, `rc-web` | Without a compiler (`rc_convert::code`, the manifest and seeds built in): dump → identify → discover → Cranelift → shell template + code blob as zip, AppImage, signed APK, IPA or Switch `.nro` (the code in the program's own section, the dump in its RomFS: `rc_convert::nro`); or the WebAssembly code module. `rc-web` is the same for the page's worker, built for wasm32. |
 | CLI | `rc-cli` (`recomp`) | `identify`, `info`, `discover`, `lift`, `seeds` (trace entries into `seeds.txt`), `native`, `wasm`, `template`, `convert`, `disasm`. |
 
 There is no IR between decoding and the back ends (decision log): each back end turns `rc-sm83`'s
@@ -175,6 +175,17 @@ A small API between the runtime and the host; nothing above it names SDL.
 - SDL3 is linked from the system in development and built from source, statically, for CI and the templates
   (`sdl-static`). On Android SDL's own `SDLActivity` hosts the shell's `libmain.so`; on iOS SDL's UIKit
   backend runs it, and the game's code is written into the program's `__TEXT,__rcode` section.
+- **The Switch** (homebrew, `platform/src/horizon.rs`, `tools/build-switch`): Rust's std for a target of our
+  own (`switch/aarch64-nintendo-switch-newlib.json`: aarch64, `os = horizon`, `env = newlib`, no ELF TLS,
+  panics abort), built from source by a pinned nightly over devkitA64's newlib, which libnx backs with
+  the system's threads, the SD card and clocks; std's libc patched for aarch64 Horizon; `getrandom` and
+  `sysconf` written here. The shell is a static library whose `main` libnx's start calls; SDL3 with the
+  sdl3-switch backend (GLES 2 over Mesa, libnx's audio and pad) is linked by devkitA64's gcc, elf2nro
+  makes the `.nro`. Homebrew gets no executable memory, so the game's code runs from a 16 MiB section in
+  the program's own text segment (`.text.rcode`, marked `RCSPACE`), which the converter fills
+  (`rc_convert::nro`, the same directory as iOS's); the dump and the licences are the RomFS of the
+  `.nro`'s asset section, mounted as `romfs:`. The Linux ARM64 code runs unchanged (AAPCS64, no system
+  calls in it). Saves, settings and `log.txt` (the program's output) in `sdmc:/switch/WarioLand3Recomp/`.
 
 ## Browser
 
@@ -195,7 +206,7 @@ storage (OPFS). The wider views and the tile textures are the window's only, not
 |------|---------|
 | `game.toml` | Manifest: the dump (size, hashes, header facts); discovery hints (`inline_tables`, `bank_shadow`, the seeds file). |
 | `seeds.txt` | Entry points from run traces (`recomp seeds`), addresses only: the converter's discovery needs no traces. |
-| `src/lib.rs`, `src/main.rs` | The shell: arguments, finding the dump (`orig/`, `data/` beside the program, `$RC_ROM`, Android's assets), the hash check, the code (lifted Rust built in, a native blob from `data/`, `RC_CODE` or the iOS section), the window, saves, the run. |
+| `src/lib.rs`, `src/main.rs` | The shell: arguments, finding the dump (`orig/`, `data/` beside the program, `$RC_ROM`, Android's assets, the Switch's RomFS), the hash check, the code (lifted Rust built in, a native blob from `data/`, `RC_CODE`, or the iOS or Switch section), the window, saves, the run. |
 | `src/wide.rs` | The level surroundings for the wider view (the block map in cartridge RAM, the block tables in WRAM). |
 | `build.rs`, `lifted/` | Includes `generated/` when present (eight shard crates), warns when the manifest changed since the lift. |
 | `../warioland3-web/` | The browser player's runtime module. |
@@ -211,7 +222,8 @@ The same holds for run traces (`traces/`).
 
 ```
 .github/workflows/   ci.yml (audit, fmt/clippy/test, wasm, the wasm difftest), templates.yml (every shell
-                     template), release.yml and pages.yml (both call templates.yml)
+                     template, the Switch's in devkitPro's container), release.yml and pages.yml
+                     (both call templates.yml)
 Cargo.toml           the workspace
 android/             the APK's manifest (SDL's activity, the shell as libmain.so)
 docs/                PLAN, ARCHITECTURE, DEVELOPMENT, TARGETS, RESEARCH
@@ -221,12 +233,13 @@ hw/                  PPU, APU, timer, colours, tile layer, wider view (crate rc-
 platform/            SDL3 window, null backend, settings, tiles, atlas, background smoothing and its cache,
                      OmniScale, menu, touch (rc-platform)
 platforms.json       the systems the converter builds for
+switch/              the Switch's Rust target, its pinned nightly and the libc patch (tools/build-switch)
 recomp/crates/       the recompiler, the converter and the `recomp` CLI
 runtime/             bus (memory map, MBC5, DMA, I/O), clock, machine, interpreter, dispatcher (rc-runtime)
 runtime/abi/         what lifted code links against (rc-abi)
 runtime/difftest/    every instruction form, lifted, native and WebAssembly against the interpreter
-tools/               audit.sh, hooks, test-roms, compare-runs, build-web, build-android, play-node.mjs,
-                     difftest-wasm.mjs, test-web.mjs, icons
+tools/               audit.sh, hooks, test-roms, compare-runs, build-web, build-android, build-switch,
+                     play-node.mjs, difftest-wasm.mjs, test-web.mjs, icons
 web/                 the converter page and the player
 orig/                YOUR dump (git-ignored)
 generated/           lifted code (git-ignored)

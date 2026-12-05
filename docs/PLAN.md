@@ -9,7 +9,8 @@ code, WebAssembly) and held frame for frame to the interpreter; packages for Win
 Android and the browser; widescreen, smoothing, tiles as textures, music by instruments, every one a setting,
 improved by default. Open for the milestones marked 🔶 below: a playthrough by hand with traces on every
 system (M4, M9), device runs of the Windows and Android packages (M7), telling effects from music (M6d),
-more languages (M6e, postponed). Release notes: [CHANGELOG.md](../CHANGELOG.md).
+more languages (M6e, postponed). Since 1.0.0: the Nintendo Switch as a homebrew `.nro` (M7, tried in an
+emulator; a console run open). Release notes: [CHANGELOG.md](../CHANGELOG.md).
 
 ## Goals
 
@@ -18,8 +19,8 @@ more languages (M6e, postponed). Release notes: [CHANGELOG.md](../CHANGELOG.md).
    game's code is translated ahead of time ("static recompilation") into native code; around it runs a
    replacement for the Color Game Boy's hardware. No emulator core and no interpreter on the hot path.
 2. **Platforms as TechnoMageRecomp: Windows and Linux (x86-64 and ARM64), macOS, Android, iOS and the browser.**
-   macOS and iOS are switched off for now (decision log, 2026-12-03).
-   `platforms.json` lists them; the converter (CLI and page) builds a package for each.
+   macOS and iOS are switched off for now (decision log, 2026-12-03). The Nintendo Switch (homebrew) joined
+   them (decision log, 2026-12-05). `platforms.json` lists them; the converter (CLI and page) builds a package for each.
 3. **Our code is Rust only.** The recompiler, the runtime, the hardware, the platform layer, the converter and
    the lifted game code are Rust. No C, C++, assembly or Java sources in the repository; `tools/audit.sh`
    refuses them.
@@ -702,6 +703,27 @@ German, Spanish, Italian and French, as the maintainer wants them: postponed (20
 - [x] macOS and iOS switched off (`platforms.json`: the page, the converter and `recomp` refuse them; their
       jobs in the release workflow and CI off); their code (Mach-O, the universal shell, iOS's code
       section) stays for switching them on again
+- [x] Nintendo Switch (homebrew `.nro`, decision log 2026-12-05): Rust's std for a target of our own
+      (`switch/`, aarch64 Horizon on devkitA64's newlib and libnx, a pinned nightly, std's libc patched,
+      `getrandom` and `sysconf` in `rc_platform::horizon`); SDL3 release-3.4.18 with the sdl3-switch
+      backend; `tools/build-switch` in devkitPro's pinned image; the game's code in a 16 MiB section of the
+      program's text segment, filled by the converter (`rc_convert::nro`, no JIT), the dump and the
+      licences in the `.nro`'s RomFS, the icon (the SVG, `nro-info`) and the NACP in its assets
+- [x] `recomp convert --system switch` and the page ("Nintendo Switch") make the `.nro` from the dump in
+      about 3 s (32 MB; the template 8 MB, deflated); the templates workflow's job `switch` builds the shell
+      in the container, so Pages and the release carry it. **Not run on GitHub yet**
+- [x] Tried in an emulator (Ryubing 1.4.0, headless, in Docker with Xvfb and lavapipe; no keys, no firmware):
+      the `.nro` starts, mounts its RomFS, finds the dump and runs the native code from its own section;
+      the intro, the title (16:9, smoothed tiles, the round font), the attract demo, then by keys the
+      settings menu (− and +, moved and closed), NEW GAME, the story, the temple's talk, the map and the
+      first level, Wario walking and jumping; the music heard in a capture of the emulator's sound; the
+      save written. It found two bugs: the backend reports the Switch's A as SDL's south button (A and B
+      swapped; now by the pad's labels on the Switch), and the SD card refuses to rename onto a file (the
+      save is replaced so now)
+- [ ] The Switch package on a real console (**(open)**: none here); the speed there with `tiles = smooth`
+      (the emulator runs at 31 to 39 frames a second and says nothing about it); rumble (the backend has
+      none) and the touch screen (none either); the menu's window lines (size, full screen, vsync, touch
+      pad) and PAD A/B (A and B are the pad's own there) mean nothing on the Switch and could go
 
 ### M8 – Browser
 
@@ -877,6 +899,10 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-05 | **The Windows program's icon from the SVG at build time**, not a copy of it in the repository (the maintainer's call): `games/warioland3/build/windows.rs` renders `tools/icons/warioland3.svg` with `resvg` (pure Rust, a build dependency only for `exe-info`) and writes the icon and version resources as a `.res` itself, so no resource compiler and no C tool is needed. Windowed subsystem, attaching to the parent's console when there is one. |
 | 2026-12-05 | **Rumble from the game's sound effects** (the maintainer's call: on by default, gamepads and phones): the game has no rumble of its own, but each thing that hits hard has its sound, asked for by number through one stub. Lifted and native code call it directly, so it is watched where every back end goes through the runtime: the MBC write that maps the sound engine's bank, told apart by the return addresses on the stack (`CallWatch`, general; the numbers and strengths in the game module). Reading the engine's RAM instead was tried: the request is gone by the frame's end, and a repeated effect looks the same as a held one. |
 | 2026-12-05 | **Rewind by running frames again from kept states** (the maintainer: a setting, off by default, and a touch button in the top left corner held to go back): a state at each frame's end, as VBlank begins and after the buttons for the next frame are set, is everything the next frame depends on; going back puts one back and runs a frame from it, so the frame shown is made as the game made it (the wider view, the tiles, the objects) instead of keeping pictures. Lifted code holds the host stack, so a state is only put back once the run stopped and lifted code unwound (as at a teleport), then the rest of the service it was taken in runs. The memory kept as the XOR of neighbouring frames, runs of equal bytes left out: about 1.9 KiB a frame instead of 80 KiB. |
+| 2026-12-05 | **The Nintendo Switch as a homebrew `.nro`, with SDL3** (the maintainer's call): SDL3 release-3.4.18 (commit 829a65d7) with the Switch backend of github.com/neomody77/sdl3-switch (commit 182e5112, `sdl3-switch.patch` by SHA-256, `git apply -p3`), built statically with devkitPro's `Switch.cmake` in the devkita64 image pinned by digest; its video is EGL and GLES 2 over Mesa (switch-mesa), so SDL's GLES 2 renderer draws as everywhere. **devkitPro's libnx and newlib (and Mesa, libdrm_nouveau, the GCC runtime) are the Switch's system libraries**, as the C library and the system's libraries are on the other systems: "Rust only" stays the rule for our sources, SDL3 the one C dependency we build; `LICENSES/Switch.txt` names them in the template's `LICENSES.txt`. |
+| 2026-12-05 | **std on the Switch from a target of our own, not `no_std`**: Rust has no std target for the Switch (the tier-3 `aarch64-nintendo-switch-freestanding` is `no_std`, which the runtime, the platform and every crate would have to give up). `switch/aarch64-nintendo-switch-newlib.json` is aarch64 with `os = horizon`, `env = newlib`, the `unix` family (as the 3DS's std target), PIC, no ELF TLS (std's thread locals by pthread keys) and panics that abort; std is built for it from source by a pinned nightly (`switch/rust-toolchain.toml`, only there) with `-Zbuild-std`. std's newlib code fits devkitA64's newlib, which libnx backs with the system's threads, the SD card and clocks; the libc crate knows only the 32-bit 3DS, so `tools/build-switch` patches a copy of std's source (its libc: `dev_t`/`ino_t` shorts, `off_t`/`blksize_t`/`blkcnt_t` longs, an 8-byte `pthread_condattr_t`, `O_CLOEXEC` 0x40000; each checked against the headers with sizeof and offsetof) and points cargo at it; the two functions std calls that newlib lacks, `getrandom` (libnx's `randomGet`) and `sysconf` (pages, three cores), are Rust in `rc_platform::horizon`. A `[patch]` in our workspace does not reach std's build, hence the copy. |
+| 2026-12-05 | **The Switch runs the game's code from the program's own text segment, no JIT**: homebrew gets no memory it may map executable without JIT rights (and those differ between loaders and emulators), so, as on iOS, the shell reserves a section for the code: 16 MiB in `.text.rcode`, page aligned, marked `RCSPACE` with its size so the converter finds it in the `.nro` (which has no section table), zeros else. The converter writes iOS's directory and blobs there (`rc_convert::section`) and the homebrew loader maps it executable with the rest of the text; an NRO carries no hashes of its segments, so nothing else changes. The dump and the licences go into the RomFS of the `.nro`'s asset section (libnx mounts it as `romfs:`; written by `rc_convert::nro`, looked up by libnx's hash), the icon and the NACP that `tools/build-switch` put there stay. The Linux ARM64 blob runs unchanged: the same calling convention, Cranelift leaves x18 alone, and the code calls nothing of the system's. The template keeps the shell deflated (8 MB instead of 30), so the page downloads little. |
+| 2026-12-05 | **The Switch tested in Ryubing, in Docker** (the maintainer: in an emulator, never on the desktop, no Nintendo files): Ryubing 1.4.0 (a maintained Ryujinx) loads homebrew without keys or firmware once the `.nro` has an asset section (one without is refused), headless (`--no-gui`) under Xvfb with Mesa's lavapipe for Vulkan; only the software page table works in a container (the host-mapped modes abort). It runs the game at 31 to 39 frames a second there, enough to see it start, draw, sound and take the pad (keys by xdotool, screenshots by xwd, the sound through SDL's disk driver); speed and smoothing on the real console stay to be measured. |
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
 | 2026-12-02 | **"Rust only" means our sources**: no C, C++, assembly or Java in the repository, and no C compiled for our code. SDL3 is the one C dependency, built by its crate; on Android its `SDLActivity` Java classes are compiled by CI from SDL's source into the template (SDL has no NativeActivity backend). |
 | 2026-12-02 | **No SDL in the browser**: SDL3 on the web needs Emscripten, and the converter page makes the game's code as a WebAssembly module of its own at run time. As TechnoMageRecomp: the runtime builds for `wasm32-unknown-unknown` with plain exports for `web/player.js`. |

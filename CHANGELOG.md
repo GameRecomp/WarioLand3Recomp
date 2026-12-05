@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Nintendo Switch** (homebrew): the converter (`recomp convert --system switch`, and the page) builds one
+  `.nro` with the game's native code inside the program (no JIT) and your dump in its RomFS; SDL3 with a
+  Switch backend, Rust's std built for the Switch. Saves and settings in `sdmc:/switch/WarioLand3Recomp/`.
+  Tried in an emulator only so far.
+
 ## 1.0.0 (2026-12-05)
 
 The first release: *Wario Land 3* (Game Boy Color) as a native program for Windows, Linux and Android, and in
