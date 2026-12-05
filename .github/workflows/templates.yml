@@ -2,8 +2,9 @@
 # The shell templates of every system offered, one runner per machine (called by pages.yml and
 # release.yml): the shells built without lifted code, SDL3 linked statically, each packed by
 # `recomp template` into template-SYSTEM.zip (artifact template-SYSTEM), and the converter of each
-# desktop system (artifact converter-SYSTEM). macOS and iOS are switched off (platforms.json,
-# docs/PLAN.md decision log): their jobs stay, off, for switching them on again.
+# desktop system (artifact converter-SYSTEM); the Switch's in devkitPro's container (job switch).
+# macOS and iOS are switched off (platforms.json, docs/PLAN.md decision log): their jobs stay,
+# off, for switching them on again.
 name: templates
 on:
   workflow_call:
@@ -59,6 +60,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: template-ios
+          path: build/templates
+
+  switch:
+    # The Nintendo Switch shell (a homebrew .nro) in devkitPro's devkita64 image, pinned by digest:
+    # SDL3 release-3.4.18 with its Switch backend and Rust's std built for the Switch from a
+    # pinned nightly (tools/build-switch pins those by commit and SHA-256); the actions by commit.
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Shell
+        run: |
+          tools/build-switch build/WarioLand3-shell.nro
+          echo "${CARGO_HOME:-$HOME/.cargo}/bin" >> "$GITHUB_PATH"
+      - name: Template
+        run: |
+          rustup toolchain install
+          cargo build --profile dist -p rc-cli
+          mkdir -p build/templates
+          target/dist/recomp template --system switch --shell build/WarioLand3-shell.nro \
+            -o build/templates/template-switch.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: template-switch
           path: build/templates
 
   shells:
