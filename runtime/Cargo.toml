@@ -14,8 +14,9 @@ rc-hw.workspace = true
 rc-platform.workspace = true
 rc-sm83.workspace = true
 
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-# Executable memory for the converter's native code.
+# Executable memory for the converter's native code (the Switch has none for homebrew: its code
+# runs from the program's own section).
+[target.'cfg(not(any(target_family = "wasm", target_os = "horizon")))'.dependencies]
 memmap2 = "0.9"
 
 [dev-dependencies]

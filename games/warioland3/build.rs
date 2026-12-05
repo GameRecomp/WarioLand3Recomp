@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MIT
 //! Includes the lifted code's table (`generated/warioland3/table.rs`) when `recomp lift` made it
 //! and RC_NO_GENERATED is not set; without it the shell runs the interpreter. On Windows with
-//! the feature `exe-info`, the program's icon and version information (`build/windows.rs`).
+//! the feature `exe-info`, the program's icon and version information (`build/windows.rs`); for
+//! the Switch with `nro-info`, the icon tools/build-switch puts into the .nro (`build/switch.rs`).
 use std::path::PathBuf;
 
 #[cfg(feature = "exe-info")]
 #[path = "build/windows.rs"]
 mod windows;
+
+#[cfg(feature = "nro-info")]
+#[path = "build/switch.rs"]
+mod switch;
 
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(rc_lifted)");
@@ -15,6 +20,10 @@ fn main() {
     #[cfg(feature = "exe-info")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         windows::resources(&manifest, &PathBuf::from(std::env::var("OUT_DIR").unwrap()));
+    }
+    #[cfg(feature = "nro-info")]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("horizon") {
+        switch::icon(&manifest, &PathBuf::from(std::env::var("OUT_DIR").unwrap()));
     }
     let dir = manifest.join("../../generated/warioland3");
     let table = dir.join("table.rs");

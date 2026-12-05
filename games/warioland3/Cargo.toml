@@ -17,6 +17,9 @@ sdl-static = ["window", "rc-platform/sdl-static", "exe-info"]
 # A Windows program's icon (tools/icons/warioland3.svg, rendered by the build) and version
 # information; nothing on other systems.
 exe-info = ["dep:resvg"]
+# The Switch program's icon (the same SVG as a 256 x 256 JPEG for tools/build-switch); nothing on
+# other systems.
+nro-info = ["dep:resvg", "dep:jpeg-encoder"]
 
 
 # The shell as a library (tools/build-android builds it as a cdylib, `libmain.so`) and a program.
@@ -48,6 +51,7 @@ warioland3-save = { path = "../warioland3-save" }
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
-# Only for exe-info: renders the icon's SVG when building for Windows.
+# Only for exe-info and nro-info: render the icon's SVG when building for Windows or the Switch.
 [build-dependencies]
 resvg = { version = "0.50", default-features = false, optional = true }
+jpeg-encoder = { version = "0.6", optional = true }

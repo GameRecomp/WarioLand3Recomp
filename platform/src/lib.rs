@@ -13,6 +13,9 @@
 #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
 pub mod sdl;
 
+#[cfg(target_os = "horizon")]
+pub mod horizon;
+
 pub mod atlas;
 pub mod background;
 pub mod menu;
@@ -304,16 +307,24 @@ pub const WIDE_OBJECTS: bool = true;
 pub const AUDIO_RATE: u32 = 48_000;
 
 /// Where the program keeps saves and settings: `$RC_USER_DIR`, else the system's per-user
-/// directory for applications (SDL's preference path), else `user/` here.
+/// directory for applications (SDL's preference path; on the Switch
+/// `sdmc:/switch/WarioLand3Recomp`), else `user/` here.
 pub fn user_dir() -> std::path::PathBuf {
     if let Some(d) = std::env::var_os("RC_USER_DIR") {
         return d.into();
     }
-    #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
-    if let Some(d) = sdl::user_dir() {
-        return d;
+    #[cfg(target_os = "horizon")]
+    {
+        horizon::user_dir()
     }
-    std::path::PathBuf::from("user")
+    #[cfg(not(target_os = "horizon"))]
+    {
+        #[cfg(all(feature = "sdl", not(target_family = "wasm")))]
+        if let Some(d) = sdl::user_dir() {
+            return d;
+        }
+        std::path::PathBuf::from("user")
+    }
 }
 
 /// Time between two Game Boy frames: 70224 dots at 4 194 304 Hz.

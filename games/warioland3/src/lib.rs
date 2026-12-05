@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! The Wario Land 3 shell: finds the player's cartridge image, checks it against the manifest and
 //! runs it. A library, so Android can load it as `libmain.so` (SDL's `SDLActivity` calls
-//! `SDL_main`); `main.rs` is the program elsewhere.
+//! `SDL_main`) and the Switch link it as a static library (libnx's start calls `main`);
+//! `main.rs` is the program elsewhere.
 //!
 //! It runs the native code a package carries, else the lifted Rust built in, else the interpreter.
 
@@ -47,7 +48,47 @@ struct CodeSection([u8; 16 << 20]);
 #[link_section = "__TEXT,__rcode,regular,pure_instructions"]
 static CODE_SECTION: CodeSection = CodeSection([0; 16 << 20]);
 
-/// The native code the converter put into the program itself (iOS).
+/// The Switch gives homebrew no memory it may make executable (no JIT): the converter writes the
+/// game's code into this section of the program's text segment (`rc_convert::nro`), which the
+/// homebrew loader maps executable with the rest of it. 16 MiB, page aligned; the first bytes
+/// mark it for the converter (`RCSPACE\0` and the size, `rc_convert::nro::SPACE_MAGIC`), zeros
+/// else (the game's ARM64 code is about 6.3 MB).
+#[cfg(target_os = "horizon")]
+const SWITCH_CODE: usize = 16 << 20;
+
+#[cfg(target_os = "horizon")]
+#[repr(C, align(4096))]
+struct SwitchCode {
+    mark: [u8; 16],
+    rest: [u8; SWITCH_CODE - 16],
+}
+
+#[cfg(target_os = "horizon")]
+#[used]
+#[link_section = ".text.rcode"]
+static CODE_SECTION: SwitchCode = SwitchCode {
+    mark: switch_mark(),
+    rest: [0; SWITCH_CODE - 16],
+};
+
+#[cfg(target_os = "horizon")]
+const fn switch_mark() -> [u8; 16] {
+    let mut m = [0u8; 16];
+    let magic = *b"RCSPACE\0";
+    let size = (SWITCH_CODE as u32).to_le_bytes();
+    let mut i = 0;
+    while i < 8 {
+        m[i] = magic[i];
+        i += 1;
+    }
+    while i < 12 {
+        m[i] = size[i - 8];
+        i += 1;
+    }
+    m
+}
+
+/// The native code the converter put into the program itself (iOS, the Switch).
 fn native_in_program() -> Option<rc_runtime::native::Loaded> {
     #[cfg(target_os = "ios")]
     {
@@ -60,6 +101,24 @@ fn native_in_program() -> Option<rc_runtime::native::Loaded> {
         };
         let blob = rc_runtime::native::section_blob(section, rc_runtime::native::target_name()?)?;
         return rc_runtime::native::load_in_place(blob).ok();
+    }
+    #[cfg(target_os = "horizon")]
+    {
+        // Read through a volatile pointer, as on iOS: the program file holds the converter's
+        // code where the compiler sees the empty section.
+        let section: &'static [u8] = {
+            let p = std::ptr::addr_of!(CODE_SECTION).cast::<u8>();
+            // SAFETY: the static lives for the program and is SWITCH_CODE bytes; only read.
+            unsafe { std::slice::from_raw_parts(std::ptr::read_volatile(&p), SWITCH_CODE) }
+        };
+        let blob = rc_runtime::native::section_blob(section, rc_runtime::native::target_name()?)?;
+        return match rc_runtime::native::load_in_place(blob) {
+            Ok(loaded) => Some(loaded),
+            Err(e) => {
+                eprintln!("warioland3: the code in the program: {e}");
+                None
+            }
+        };
     }
     #[allow(unreachable_code)]
     None
@@ -190,6 +249,14 @@ pub const SOUNDFONT: &[u8] = include_bytes!("../../../assets/music/GeneralUser-G
 /// The cartridge image: the argument, `$RC_ROM`, or the first file the manifest knows in
 /// `orig/` or in `data/` beside the program.
 fn find_rom(arg: Option<PathBuf>, catalog: &Catalog) -> Result<(PathBuf, Vec<u8>), String> {
+    #[cfg(target_os = "horizon")]
+    if arg.is_none() {
+        // The converter put the dump into the program's RomFS (rc_platform::horizon::start).
+        let name = "romfs:/WarioLand3.gbc";
+        if let Ok(bytes) = std::fs::read(name) {
+            return Ok((PathBuf::from(name), bytes));
+        }
+    }
     #[cfg(target_os = "android")]
     if arg.is_none() {
         // The converter put the dump into the APK's assets.
@@ -312,7 +379,15 @@ impl SaveFile {
     fn open(dir: &Path) -> Result<SaveFile, String> {
         let json = dir.join("WarioLand3.json");
         let mut extra = wl3save::json::Extra::default();
-        let loaded = match std::fs::read_to_string(&json) {
+        // A save renamed only half way (`replace`) is still whole beside it.
+        let read = std::fs::read_to_string(&json).or_else(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                std::fs::read_to_string(json.with_extension("json.tmp")).map_err(|_| e)
+            } else {
+                Err(e)
+            }
+        });
+        let loaded = match read {
             Ok(text) => {
                 // A file the game cannot read stops it here, before a save could replace it.
                 let (save, e) = wl3save::json::from_json(&text).map_err(|e| {
@@ -372,10 +447,23 @@ impl rc_runtime::Battery for SaveFile {
         }
         // Written beside and renamed, so a crash never leaves half a save.
         let tmp = self.json.with_extension("json.tmp");
-        let ok = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &self.json));
+        let ok = std::fs::write(&tmp, text).and_then(|()| replace(&tmp, &self.json));
         if let Err(e) = ok {
             eprintln!("warioland3: {}: {e}", self.json.display());
         }
+    }
+}
+
+/// `tmp` renamed to `dest`, replacing it. The Switch's SD card refuses to rename onto a file that
+/// exists, so there the old one goes first; should the program stop between the two, the next
+/// start reads the save from `tmp` ([`SaveFile::open`]).
+fn replace(tmp: &Path, dest: &Path) -> std::io::Result<()> {
+    match std::fs::rename(tmp, dest) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            std::fs::remove_file(dest)?;
+            std::fs::rename(tmp, dest)
+        }
+        r => r,
     }
 }
 
@@ -697,6 +785,24 @@ pub fn main() -> ExitCode {
         Err(e) => {
             eprintln!("warioland3: {e}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+/// The Switch: libnx's start calls `main` of the program linked from this library
+/// (`tools/build-switch`).
+#[cfg(target_os = "horizon")]
+#[export_name = "main"]
+pub extern "C" fn switch_main(
+    _argc: std::ffi::c_int,
+    _argv: *mut *mut std::ffi::c_char,
+) -> std::ffi::c_int {
+    rc_platform::horizon::start();
+    match run() {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("warioland3: {e}");
+            1
         }
     }
 }

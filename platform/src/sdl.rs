@@ -167,8 +167,8 @@ impl Window {
             }
             let mut flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
             // Android: always the whole screen (SDL hides the system bars, sticky immersive,
-            // only for a fullscreen window).
-            if set.fullscreen || cfg!(target_os = "android") {
+            // only for a fullscreen window); the Switch has nothing else.
+            if set.fullscreen || cfg!(any(target_os = "android", target_os = "horizon")) {
                 flags |= SDL_WINDOW_FULLSCREEN;
             }
             // The view's shape (wider for `view`, larger for `zoom`) at the original's scale.
@@ -982,14 +982,7 @@ impl Window {
                     if combo && (self.options.settings.menu || self.menu.is_some()) {
                         self.toggle_menu();
                     } else if self.menu.is_some() {
-                        let (a, back) = match self.options.settings.gamepad {
-                            PadLayout::Positional => {
-                                (SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH)
-                            }
-                            PadLayout::Labels => {
-                                (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST)
-                            }
-                        };
+                        let (a, back) = face_buttons(self.options.settings.gamepad);
                         let p = match b {
                             SDL_GAMEPAD_BUTTON_DPAD_UP => Some(Press::Up),
                             SDL_GAMEPAD_BUTTON_DPAD_DOWN => Some(Press::Down),
@@ -1135,7 +1128,7 @@ impl Window {
             let (vw, vh) = set.view_size(SCREEN_W as f32 / SCREEN_H as f32);
             let scale = set.scale.max(1) as i32;
             let zoom = set.zoom.clamp(50, 100) as i32;
-            let full = set.fullscreen || cfg!(target_os = "android");
+            let full = set.fullscreen || cfg!(any(target_os = "android", target_os = "horizon"));
             // SAFETY: the window is alive.
             unsafe {
                 if full != self.fullscreen {
@@ -1314,10 +1307,7 @@ impl Window {
     /// The buttons the gamepads hold, and whether a right trigger (fast forward) or a left one
     /// (rewind) is pulled.
     fn gamepad(&self) -> (u8, bool, bool) {
-        let (a, b) = match self.options.settings.gamepad {
-            PadLayout::Positional => (SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH),
-            PadLayout::Labels => (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST),
-        };
+        let (a, b) = face_buttons(self.options.settings.gamepad);
         let mut out = 0;
         let mut fast = false;
         let mut rewind = false;
@@ -1884,6 +1874,20 @@ impl Drop for Window {
             SDL_DestroyWindow(self.window);
             SDL_Quit();
         }
+    }
+}
+
+/// The gamepad buttons that are the Game Boy's A and B: by position (A the right face button, as
+/// on the Game Boy) or by an Xbox pad's labels (A the bottom one). On the Switch SDL's backend
+/// reports the Switch's own A (the right button) as the south one and B (the bottom) as the east
+/// one, and the pad's labels sit where the Game Boy's are: its A and B either way.
+fn face_buttons(layout: PadLayout) -> (SDL_GamepadButton, SDL_GamepadButton) {
+    if cfg!(target_os = "horizon") {
+        return (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST);
+    }
+    match layout {
+        PadLayout::Positional => (SDL_GAMEPAD_BUTTON_EAST, SDL_GAMEPAD_BUTTON_SOUTH),
+        PadLayout::Labels => (SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST),
     }
 }
 

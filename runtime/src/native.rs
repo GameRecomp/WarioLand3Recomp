@@ -357,7 +357,7 @@ pub fn exec(c: &mut Cpu, at: u16, bytes: [u8; 4]) {
 /// A blob in executable memory, and its block starts.
 pub struct Loaded {
     /// The executable mapping (none for code run in place).
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(not(any(target_family = "wasm", target_os = "horizon")))]
     _map: Option<memmap2::Mmap>,
     /// (bank, address, function) for every block start.
     pub entries: Vec<(u16, u16, NativeFn)>,
@@ -429,7 +429,7 @@ fn entries(
 }
 
 /// Copies a blob made for this machine into executable memory.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "horizon")))]
 pub fn load(b: &[u8]) -> Result<Loaded, String> {
     let (nf, nb, code_at, code_size) = header(b)?;
     let code = b
@@ -446,8 +446,17 @@ pub fn load(b: &[u8]) -> Result<Loaded, String> {
     })
 }
 
-/// A blob that is executable where it is, for good (iOS: in the program's own code section,
-/// signed with it): run in place, nothing copied or mapped. The code is position independent.
+/// The Switch gives homebrew no memory it may make executable: code comes only from the
+/// program's own section ([`load_in_place`]).
+#[cfg(target_os = "horizon")]
+pub fn load(b: &[u8]) -> Result<Loaded, String> {
+    header(b)?;
+    Err("no executable memory on this system: the code must be inside the program".into())
+}
+
+/// A blob that is executable where it is, for good (iOS and the Switch: in the program's own
+/// code section, signed with it or mapped executable with it): run in place, nothing copied or
+/// mapped. The code is position independent.
 pub fn load_in_place(b: &'static [u8]) -> Result<Loaded, String> {
     let (nf, nb, code_at, code_size) = header(b)?;
     if code_at.saturating_add(code_size) > b.len() {
@@ -455,14 +464,14 @@ pub fn load_in_place(b: &'static [u8]) -> Result<Loaded, String> {
     }
     let entries = entries(b, nf, nb, b[code_at..].as_ptr(), code_size)?;
     Ok(Loaded {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(not(any(target_family = "wasm", target_os = "horizon")))]
         _map: None,
         entries,
     })
 }
 
-/// The program's code section (iOS, `rc_convert::macho`): its directory names each blob by its
-/// target; the blob for `target`, if the converter put one there.
+/// The program's code section (iOS and the Switch, `rc_convert::section`): its directory names
+/// each blob by its target; the blob for `target`, if the converter put one there.
 pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8]> {
     const SECTION_MAGIC: &[u8; 8] = b"RCCODES\0";
     const ENTRY: usize = 72;
@@ -486,7 +495,7 @@ pub fn section_blob(section: &'static [u8], target: &str) -> Option<&'static [u8
 
 /// Freshly written code made visible to instruction fetch: Windows on ARM64 asks for it; Linux
 /// does it when pages become executable, and x86 keeps its caches coherent.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(not(any(target_family = "wasm", target_os = "horizon")))]
 fn flush_instruction_cache(base: *const u8, len: usize) {
     #[cfg(all(windows, target_arch = "aarch64"))]
     {
