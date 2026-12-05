@@ -39,6 +39,11 @@ pub trait Surroundings {
     fn frame_texture(&self, _shape: u64) -> bool {
         false
     }
+    /// Whether a tile is a frame texture only where a row has a run of it (eight cells or more:
+    /// the best times' checks, whose tile the map's picture also uses, a few at a time).
+    fn row_texture(&self, _shape: u64) -> bool {
+        false
+    }
     /// The game's objects to draw beyond the screen (those OAM cannot place there), front first;
     /// asked after `origin`.
     fn sprites(&self, _bus: &Bus) -> Vec<rc_hw::wide::Sprite> {
@@ -543,7 +548,12 @@ impl Ctx {
                         .as_ref()
                         .is_some_and(|s| s.frame_texture(shape))
                 };
-                ScreenFill::of(bus, &texture)
+                let row_texture = |shape: u64| {
+                    self.surroundings
+                        .as_ref()
+                        .is_some_and(|s| s.row_texture(shape))
+                };
+                ScreenFill::of(bus, &texture, &row_texture)
             }
             _ => None,
         };
@@ -580,7 +590,7 @@ impl Ctx {
                         let shape = cell_shape(bus.vram_banks(), lcdc, c);
                         self.surroundings
                             .as_ref()
-                            .is_some_and(|x| x.frame_texture(shape))
+                            .is_some_and(|x| x.frame_texture(shape) || x.row_texture(shape))
                     });
                 if still {
                     s.texture = self.fill_texture.clone();
@@ -728,12 +738,18 @@ const FIT_COLUMNS: i32 = 4;
 const FIT_SHARE: f32 = 0.8;
 /// Frames a side that fitted keeps continuing when it fits no more.
 const FIT_HOLD: u64 = 8;
-/// Cells beyond the screen's edges (in the BG map) looked at for the frame texture; with the
-/// screen's 19 × 21 cells this stays inside the map's 32 (no cell seen twice).
+/// The fewest cells of a row texture side by side that count as the texture.
+const ROW_RUN: usize = 8;
+/// Cell rows beyond the screen's top and bottom (in the BG map) looked at for the frame texture;
+/// with the screen's 19 rows this stays inside the map's 32 (no cell seen twice).
 const TEXTURE_BEYOND: i32 = 2;
 
 impl ScreenFill {
-    fn of(bus: &Bus, frame_texture: &dyn Fn(u64) -> bool) -> Option<ScreenFill> {
+    fn of(
+        bus: &Bus,
+        frame_texture: &dyn Fn(u64) -> bool,
+        row_texture: &dyn Fn(u64) -> bool,
+    ) -> Option<ScreenFill> {
         // (LCDC's bit 0 does not turn the background off on the CGB: it only gives up its
         // priority over objects.)
         let p = &bus.ppu;
@@ -788,14 +804,27 @@ impl ScreenFill {
                 .map(|(c, _)| c)
                 .unwrap_or_default()
         };
-        // The frame texture's cells on screen and just beyond it in the map: a screen scrolled
-        // to show a bar (the map's menu) may keep a single row of it, one parity of a texture
-        // that alternates by row, while the map holds the next rows below.
+        // The frame texture's cells on screen and in the map's rows just above and below it: a
+        // screen scrolled to show a bar (the map's menu) may keep a single row of it, one parity
+        // of a texture that alternates by row, while the map holds the next rows below. (Not
+        // the columns beside it: the map's columns there hold other pictures, the same tiles in
+        // other palettes.)
         let mut texture = Vec::new();
         for cy in top - TEXTURE_BEYOND..=bottom + TEXTURE_BEYOND {
-            for cx in left - TEXTURE_BEYOND..=right + TEXTURE_BEYOND {
-                let c = ring(vram, map, cx, cy);
-                if frame_texture(cell_shape(vram, p.lcdc, c)) {
+            let row: Vec<(u8, u8)> = (left..=right).map(|cx| ring(vram, map, cx, cy)).collect();
+            let shapes: Vec<u64> = row.iter().map(|&c| cell_shape(vram, p.lcdc, c)).collect();
+            // A row texture's cells in runs of at least `ROW_RUN`.
+            let mut in_run = vec![false; shapes.len()];
+            let mut i = 0;
+            while i < shapes.len() {
+                let n = shapes[i..].iter().take_while(|&&s| row_texture(s)).count();
+                if n >= ROW_RUN {
+                    in_run[i..i + n].fill(true);
+                }
+                i += n.max(1);
+            }
+            for (((cx, c), s), run) in (left..=right).zip(row).zip(shapes).zip(in_run) {
+                if frame_texture(s) || run {
                     texture.push(((cx, cy), c));
                 }
             }

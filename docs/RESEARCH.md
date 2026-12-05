@@ -67,7 +67,8 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      between them on black; the map beside the screen is tile 0 throughout.
      The time attack's best times (START on the map once the game is beaten) lie on two blues
      in checks: one tile in palettes 1 and 3 alternating by row and column (ae5c0427abc31345),
-     only in the map's rows below the list (30–31), which the list's scrolling then writes over.
+     only in the map's rows below the list (30–31, ten cells side by side), which the list's
+     scrolling then writes over. The map's pictures use the same check tile, two at a time.
    - **The map's level names** (2026-12-03) are not set from a font: each is a picture of 2 rows of 16
      tiles (0x200 bytes) in bank 37 from 0x4000 (26 English names and empty blocks), copied into VRAM as
      the cursor moves. Their letters are proportional, 4–5 pixels wide and 10 high with descenders, often

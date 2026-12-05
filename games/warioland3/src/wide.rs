@@ -376,16 +376,19 @@ const STORY: u8 = 19;
 
 /// The frame textures of screens without a map (their tiles' shapes, `TileKey::shape_hash`): the
 /// orange checks around the map and the level names, the green ones around the attract demo's
-/// lesson, the red and green ones around the pause menu (one tile in two palettes), the two blues
-/// of the time attack's best times (one tile in two palettes, in the map's rows below the list).
-/// The tiles at the picture's edge carry its border line, so the texture comes from these.
-const FRAME_TEXTURES: [u64; 5] = [
+/// lesson, the red and green ones around the pause menu (one tile in two palettes). The tiles at
+/// the picture's edge carry its border line, so the texture comes from these.
+const FRAME_TEXTURES: [u64; 4] = [
     0x4c8c_2d06_23b7_90d5,
     0xd519_a355_a976_1bad,
     0x8463_251c_d857_f4dd,
     0x83f0_d668_e6d7_fcd3,
-    0xae5c_0427_abc3_1345,
 ];
+
+/// Frame textures only in runs along a row: the two blues of the time attack's best times (one
+/// tile in two palettes, in the map's rows below the list), a check the map's picture uses too
+/// (its mountain), where it is no frame.
+const ROW_TEXTURES: [u64; 1] = [0xae5c_0427_abc3_1345];
 
 impl Surroundings for Levels {
     fn edit(&mut self, bus: &mut Bus, edit: rc_platform::DevEdit) {
@@ -406,6 +409,10 @@ impl Surroundings for Levels {
 
     fn frame_texture(&self, shape: u64) -> bool {
         FRAME_TEXTURES.contains(&shape)
+    }
+
+    fn row_texture(&self, shape: u64) -> bool {
+        ROW_TEXTURES.contains(&shape)
     }
 
     fn origin(&mut self, bus: &Bus) -> Option<(i32, i32)> {
