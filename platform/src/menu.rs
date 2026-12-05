@@ -206,10 +206,7 @@ impl Item {
             Item::Colors => s.colors.to_uppercase(),
             Item::FrameBlend => b(s.frame_blend),
             Item::SpriteLimit => b(s.sprite_limit),
-            Item::Language => crate::settings::LANGUAGES
-                .iter()
-                .find(|l| l.0 == s.language)
-                .map_or_else(|| s.language.to_uppercase(), |l| l.2.to_string()),
+            Item::Language => s.language.to_uppercase(),
             Item::Volume => format!("{}%", s.volume),
             Item::Music => s.music.to_uppercase(),
             Item::Gamepad => match s.gamepad {
@@ -276,9 +273,7 @@ impl Item {
                 Effect::Live
             }
             Item::Language => {
-                let mut all = vec!["game", "english", "japanese"];
-                all.extend(crate::settings::LANGUAGES.iter().map(|l| l.0));
-                s.language = cycle_str(&all, &s.language, step);
+                s.language = cycle_str(&["game", "english", "japanese"], &s.language, step);
                 Effect::Live
             }
             Item::Volume => {

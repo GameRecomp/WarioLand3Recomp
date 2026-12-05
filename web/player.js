@@ -251,37 +251,6 @@ soundFontInput.addEventListener('change', async () => {
     ? `SoundFont "${f.name}" added: choose MUSIC INSTRUMENTS in the settings (F1).`
     : `"${f.name}" is no SoundFont 2 file the player can read.`);
 });
-// Translations: text files of the player's (de.txt, es.txt, it.txt, fr.txt; none come with the
-// player), kept in this browser's storage (lang/), drawn over the game's text when the settings'
-// LANGUAGE names one.
-const LANGS = ['de', 'es', 'it', 'fr'];
-const langDir = await dir.getDirectoryHandle('lang', { create: true });
-async function loadTranslations() {
-  for (const code of LANGS) {
-    try {
-      const text = await (await (await langDir.getFileHandle(`${code}.txt`)).getFile()).text();
-      if (rt.wl3_translation(...textIn(code), ...textIn(text))) message(`${code}.txt: not a translation file`);
-    } catch { /* none */ }
-  }
-}
-await loadTranslations();
-const langInput = document.getElementById('lang-input');
-document.getElementById('lang-add').onclick = () => langInput.click();
-langInput.addEventListener('change', async () => {
-  const added = [];
-  for (const f of langInput.files) {
-    const code = f.name.replace(/\.txt$/i, '').toLowerCase();
-    if (!LANGS.includes(code)) continue;
-    const w = await (await langDir.getFileHandle(`${code}.txt`, { create: true })).createWritable();
-    await w.write(await f.arrayBuffer());
-    await w.close();
-    added.push(code);
-  }
-  await loadTranslations();
-  message(added.length ? `Translation ${added.join(', ')} added: choose it in the settings (F1, LANGUAGE).`
-    : 'Translations are files named de.txt, es.txt, it.txt or fr.txt.');
-  langInput.value = '';
-});
 
 // Input.
 let keys = 0;

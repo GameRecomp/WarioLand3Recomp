@@ -89,9 +89,6 @@ struct Shell {
     instruments: Option<rc_platform::music::Instruments>,
     /// The built-in SoundFont was tried (once, when the setting asks and the page gave none).
     builtin_tried: bool,
-    /// The game's messages (from the cartridge) with the translations the page gave
-    /// (`wl3_translation`), for the `language` setting's translations.
-    captions: Option<std::sync::Arc<rc_platform::captions::Captions>>,
     out: Out,
 }
 
@@ -153,7 +150,6 @@ impl Shell {
             if font {
                 t.use_outline_font();
             }
-            t.set_captions(self.captions.clone());
             t
         });
     }
@@ -275,51 +271,6 @@ pub fn view_margin() -> usize {
 /// The levels' names, read from the cartridge, for the developer menu.
 pub fn set_level_names(names: Vec<String>) {
     SHELL.with(|s| s.borrow_mut().level_names = names);
-}
-
-/// The game's messages, read from the cartridge (the translations the page gave kept).
-pub fn set_messages(messages: Vec<rc_platform::captions::Message>) {
-    SHELL.with(|s| {
-        let s = &mut *s.borrow_mut();
-        let languages = s
-            .captions
-            .as_ref()
-            .map(|c| c.languages.clone())
-            .unwrap_or_default();
-        s.captions = Some(std::sync::Arc::new(rc_platform::captions::Captions {
-            messages,
-            languages,
-        }));
-        if let Some(t) = &mut s.textures {
-            t.set_captions(s.captions.clone());
-        }
-    });
-}
-
-/// A translation file (`id = text` lines) for the language `code` (`de`, `es`, `it`, `fr`),
-/// from the page's storage (`lang/<code>.txt`): 0, or 1 when it cannot be read.
-#[no_mangle]
-pub extern "C" fn wl3_translation(
-    code: *const u8,
-    code_len: usize,
-    text: *const u8,
-    text_len: usize,
-) -> u32 {
-    let code = text_of(code, code_len);
-    let Ok(t) = rc_platform::captions::Translation::parse(&text_of(text, text_len)) else {
-        return 1;
-    };
-    SHELL.with(|s| {
-        let s = &mut *s.borrow_mut();
-        let mut c = s.captions.as_deref().cloned().unwrap_or_default();
-        c.languages.retain(|(l, _)| *l != code);
-        c.languages.push((code, t));
-        s.captions = Some(std::sync::Arc::new(c));
-        if let Some(t) = &mut s.textures {
-            t.set_captions(s.captions.clone());
-        }
-    });
-    0
 }
 
 pub fn english() -> Option<bool> {
@@ -720,7 +671,6 @@ pub extern "C" fn wl3_present(t: f32, ow: f32, oh: f32) -> usize {
             // most 8: the page smooths on one thread, and a new screen at 15 (4K) would stall it
             // for a few hundred milliseconds; the GPU enlarges the rest.
             textures.set_factor(Textures::factor_for(at[2] / f.width as f32).min(BROWSER_FACTOR));
-            textures.set_language(s.settings.translation());
             // Once a frame: its quads and the textures they lack.
             let key = (s.frames, textures.slot(), wide_layer);
             if s.prepared_for != Some(key) {

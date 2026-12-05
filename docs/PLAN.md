@@ -82,7 +82,7 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
 | M6b | Tiles as textures | ✅ | The PPU's tile layer and the SDL texture renderer; a frame drawn from textures equals the plain picture pixel for pixel at 1×; texture packs, the scaler and outline-font text work at any size. |
 | M6c | Wider views | 🔶 | Widescreen (16:9, 21:9, the window's shape) and an optional zoom-out showing more of the level around the original picture, and optional frame interpolation for displays above 60 Hz; all off by default, the original 160 × 144 picture unchanged inside. |
 | M6d | Music by instruments | 🔶 | Optionally the game's music played by a SoundFont's instruments from the notes the game plays (the APU's register writes and the sound engine's state); effects, voice and whatever is not understood stay the chip's; on by default with a built-in SoundFont (GeneralUser GS's instruments the map needs). |
-| M6e | More languages | 🔶 | German, Spanish, Italian, French: the game's messages read from the cartridge, found on the screen and drawn over in a translation with the outline font, typed out with the game; the translations not in the project (the player's files for now). |
+| M6e | More languages | ⬜ | German, Spanish, Italian, French: postponed (the maintainer, 2026-12-05). How: the game's messages read from the cartridge, found on the screen and drawn over with the outline font (built once, taken out again: see the section); from where the translations come is open (nothing of them, nor of the game's text, in the repository). |
 | M7 | Converter and native platforms | 🔶 | `rc-emit-native` (Cranelift); `recomp convert --system <s>` and the shell templates for Windows, Linux (x86-64, ARM64), Android (macOS and iOS switched off), SDL3 linked statically; each package starts and plays. |
 | M8 | Browser | 🔶 | `rc-emit-wasm`, the player (`warioland3-web`, `web/player.js`), the converter page (the player's file, every system of `platforms.json`); plays in Chrome and Firefox. |
 | M9 | Release v1.0 | ⬜ | Played through on every system; release notes; tag. |
@@ -608,51 +608,26 @@ vibrato, slides and the wave channel's own timbres may sound flat as General MID
 wave channel must be recognised and left alone; a SoundFont costs memory (tens of MB) and CPU on a phone;
 how good it sounds is a matter of taste, so the original stays the default.
 
-### M6e – More languages: translations drawn over the game's text
+### M6e – More languages (postponed)
 
-The game has English and Japanese. German, Spanish, Italian and French are translations of our own, drawn
-over the English game's text with the outline font (decision log, 2026-12-05): no fan patch, nothing of
-the cartridge changed, the game's code and frames the same. The game has no message engine: each text is a
-screen layout (tile numbers row by row) packed by the run-length coding the game uses everywhere
-(docs/RESEARCH.md, "The game's text"), so a text's place in the cartridge names it. The game's text in its
-own languages is never in the project; the translations are not either (the maintainer's call, the same
-day): for now the player's own files, and a later step brings them in another way.
+German, Spanish, Italian and French, as the maintainer wants them: postponed (2026-12-05). What is known:
 
-- [x] The game's messages read from the player's cartridge at the start, in memory only
-      (`games/warioland3/src/messages.rs`): the talks' pages (the temple's talk after a new game starts, the one
-      before the last fight, the ending's), the temple's hint (the line before the level's name, the 25
-      names), the time-trial box and the language menu, each a grid of the text font's tile shapes;
-      and the map's 26 name pictures (`names::pictures`). Ids: `bb:aaaa#n` (the layout's bank and
-      address, the page or the box's first row), the level's code (`N1` … `E7`) or `temple`. 70 ids.
-- [x] Found on the screen each frame (`rc_platform::captions`): a message's first tile looked up by
-      shape, the rest compared in place, also while the game types it (a beginning of it, the rest
-      blank); of several that begin alike the one there before or the page after it, else blanks until
-      it is clear; a shorter one inside a longer one gives way.
-- [x] Drawn over its part of the screen from the outline font that comes with the program (now with
-      Latin-1 and a few signs: accented letters straight from the font): the talks as lines on the
-      box's rows (wrapped to its width, smaller when they need more rows than it has), typed out as far
-      as the game has typed the original; the map's names as one line in the name's place (narrowed
-      when too wide). Each tile a `TileText` for the atlas, as the map's names are; a character
-      reaching into the next tile is drawn there too.
-- [x] The setting `language` gains `german`, `spanish`, `italian`, `french` (menu: DEUTSCH, ESPANOL,
-      ITALIANO, FRANCAIS): the game runs in English (0xCA46 = 1) and the translation is drawn over it;
-      tiles turn on (plain) as with the round font. In the window and the browser.
-- [x] The translations' format and loader: `id = text` lines (`\n` a line break, `#` comments),
-      `rc_platform::captions::Translation`; behind `messages::Source` (`fn translation(code) ->
-      Option<Translation>`). Today `messages::Dir`: `lang/<code>.txt` in the user directory or
-      `RC_LANG_DIR`; the browser's "Add translation" keeps such files in its storage (`lang/`).
-- [x] Seen headless in the window (SDL's offscreen driver): the temple's talk, the hint and the map's
-      names in all four languages.
-- [ ] Where the translations come from (the maintainer is deciding): (a) shipped encrypted, keyed by the
-      player's cartridge (the repository holding only ciphertext by message id; the converter decrypts
-      them with the dump), or (b) machine translation of the cartridge's text while converting. A
-      `Source` either way; the converter would then put them into the private package.
-- [ ] The ending and the last fight's talk, the time-trial box and the language menu seen on screen
-      **(open)**: their messages are read, not yet seen drawn (the time-trial box's tiles are assumed to
-      be the text font's).
-- [ ] Words drawn as pictures stay the game's **(open)**: the title's options, the save message, the
-      pause and level-clear screens, the credits (their own table of characters in bank 0x58; names
-      and roles, left as they are). The developer menu's level names stay the cartridge's.
+- **No patches**: fan translations exist as patches of our dump (a French, an Italian, a Spanish one);
+  the maintainer decided against applying them (and their text is their translators' work). The Italian
+  one also changes code (nine operands in bank 0x2B naming moved text).
+- **Drawn over the game's text** (built, then taken out again while the source of the translations is
+  open: commits 24477db, 89f1cad and 37be5ea, reverted): the game has no message engine (its text blocks
+  are compressed screen layouts unpacked by the decoder at 00:0909, each named once by the scene code), so
+  the messages are read from the cartridge at the start (in memory only, ids by their place:
+  `bank:address#page`, the levels by code), found on the screen by the outline font's shapes (also a page
+  still typing), and the translation drawn over the box with the TrueType font, reflowed, typed out with
+  the game; the map's name pictures by the level's code. The game runs in English under it.
+- **(open)**: from where the translations come. Never in the repository: neither the game's English or
+  Japanese text nor a translation of it (the maintainer). Looked at: shipped encrypted with a key from the
+  player's cartridge; machine translation while converting (pure Rust, candle: OPUS-MT's tiny models,
+  51 MB a language, the whole text in about 3 s also as WebAssembly, a usable draft but no more; a small
+  LLM in the browser being tried); files the player adds. Words drawn as pictures (title, pause, clear
+  screens) and the credits are further open points.
 
 ### M7 – Converter and native platforms
 
@@ -859,8 +834,6 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 
 | Date | Decision |
 |------|----------|
-| 2026-12-05 | **More languages by translations of our own, drawn over the game's text** (the maintainer's call, replacing the plan to apply fan patches): German, Spanish, Italian and French, translated by us, no fan patch used or applied; the game runs in English and each of its messages, found on the screen by its tiles, is drawn over in the translation with the outline font. Ids are places in the cartridge and the levels' codes; the game's own text is never in the project. |
-| 2026-12-05 | **The translations not in the repository either** (the maintainer, the same day): not as plain text. They are the player's files for now (`lang/<code>.txt` in the user directory, `RC_LANG_DIR`, the browser's "Add translation"), read behind a small interface (`messages::Source`), so that a later step can bring them another way: shipped encrypted with a key from the player's cartridge, or translated by machine from the cartridge's text while converting (undecided). |
 | 2026-12-02 | The project follows TechnoMageRecomp: MIT license, the workspace and crate layout, the manifest, the converter with CLI and browser page, the shell templates, CI and packaging, the conventions (`CLAUDE.md`, `CONTRIBUTING.md`). Platforms as `platforms.json` there: Windows, Windows ARM64, Linux, Linux ARM64, macOS, Android, iOS, the browser. |
 | 2026-12-05 | **Music by instruments: notes read as the APU is written, the mute per note** (M6d): the decoder runs inside the APU on each register write while `music = instruments` (nothing when off), so a channel is muted on the chip from the very write that starts a note the instruments play, and unmuted from the one that starts a note they cannot (the sweep at work, a key out of range, a wave rewritten while it plays, a channel an effect holds); notes reach the host each frame placed on their samples by their dots. `rustysynth` (pure Rust, MIT; its crate carries no licence file, so its text is in `LICENSES/` for `recomp licenses`) plays them; the SoundFont is the player's (`music/*.sf2`), none ships. The noise channel stays the chip's by default (the game's effects share it). |
 | 2026-12-02 | **SDL3 is the platform** (the maintainer's call), unlike TechnoMageRecomp's Bevy: a 160×144 picture needs no 3D API, and SDL3 brings window, renderer (Vulkan, Direct3D 12, Metal, OpenGL), gamepads with their mapping database, touch, audio streams and the mobile systems in one tested library. Called through `sdl3-sys` (the C API) behind `rc-platform`; nothing above it names SDL. Development links the system's SDL3; CI and the templates build it from source and link it statically (`sdl-static`), so packages carry nothing beside the program. |
@@ -900,6 +873,7 @@ Tracked with answers in [RESEARCH.md](RESEARCH.md):
 | 2026-12-04 | **Android: asked for 120 Hz again and again, not a game** (the maintainer: still 60 Hz on a 120 Hz phone): the request is repeated every ten seconds (one made before the window shows may be lost), the manifest no longer says `appCategory="game"` (systems cap games' frame rate: a default of 60 for games, a maker's game service), and with `show_fps` a second line showed the display's measured rate and what the system answered (dropped again the same day: the maintainer wants one line, the game's frames a second and the display's Hz; the answer goes to the log). Untested on a phone. |
 | 2026-12-04 | **Wide view: an object's place far from its world position is not drawn** (the maintainer: an enemy still shows wrong tiles now and then beyond the screen): besides a slot taken since the frame before, an object beyond the game's window is left out while its place (0x0D/0x0E) lies more than 16 pixels from its world position less the camera's (at most 8 for every object drawn in the 25 level runs; a slot's stale first frame lies further off). The view hashes of the demo and the first level are unchanged. |
 | 2026-12-04 | **Smoothing: the objects' textures first** (the maintainer: Wario shown unsmoothed while climbing a ladder): the 2 ms a frame smooth the objects' missing textures before the background's, which a scrolling view brings by the row. Without the time limit the picture is the same (`tiles_cost`'s new picture hash, wherever the textures lie in the atlas). |
+| 2026-12-05 | **More languages postponed** (the maintainer): the translations drawn over the game's text (German, Spanish, Italian, French) taken out again until it is settled from where their text comes; the way it worked is in M6e. |
 | 2026-12-05 | **A SoundFont in the repository, music by instruments on by default** (the maintainer: in the repository): the instruments the game's map plays (7 programs, the drum kit's 4 keys) cut out of GeneralUser GS v2.0.3 (32 MB → 5 MB; its licence allows using it in software and changing it, and asks not to link its download files, so the converter and the page fetch nothing: the cut file is ours, built into the game module), by our `sf2-subset` (`rc_platform::sf2`); the audit holds it to its SHA-256 and refuses any other SoundFont. A SoundFont of the player's still takes its place. **(open)**: halving it (its samples at 22 kHz); effects told from music (layer 3). |
 | 2026-12-05 | **The best times' blue checks continued in a wider view** (the maintainer): its tile is a frame texture where eight or more lie side by side in a row (the map's picture uses the same check a few at a time in its mountain, which a plain frame texture continued as purple bars beside the map: the maintainer's regression report); as the list scrolls over the rows that held it, the view keeps the texture last seen in rows of both parities while its cells still have its shape (dropped on a screen with the map, a blank one, or when the tile changes). |
 | 2026-12-05 | **`view = window` follows a window taller than the screen too** (the maintainer: the shape adapted on resizing): the view grows in height at the screen's width instead of keeping 160 × 144 between bars, more of the level above and below; not while the touch pad is shown (a phone held upright keeps the room under the picture for it). A wider window was followed already, each frame. `RC_WINDOW_RESIZE` resizes the window in a scripted run to check it. |

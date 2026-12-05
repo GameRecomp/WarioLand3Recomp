@@ -108,22 +108,6 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      courses (a course 50 coins; B leaves it), 0x0C game over. The map's step is 8 and above once it
      shows. The level names' pictures carry their codes (N1 … E7), so they are found by reading them
      (all 25 read with the outline font's table).
-   - **The game's text** (2026-12-05): there is no message engine. Every text is a screen layout, tile
-     numbers row by row, packed by the run-length coding of 00:0909 (a count byte: 0 ends, with bit 7
-     that many bytes follow as they are, else the next byte that many times), the same as the title's
-     and the map's layouts; scene code names each by bank and address. The talks unpack to WRAM 0xDC00,
-     16 columns, pages of 4 rows (up to 3 of text; page 0 the speaker; 0x7E and 0x7F blank, 0x5D the
-     arrow that waits for a button), and are typed into the box at the screen's bottom a character at a
-     time (the speaker at column 1, the text from column 2, rows 14–17). Talks: 2c:77f9 (the temple
-     after a new game starts), 2c:6424 (before the last fight), 57:6225 (the ending); 2c:611a the temple's hint:
-     row 0 the speaker, row 1 the line before the name, from row 4 the 28 places of the names, 2 rows
-     each in the map's order (N, W, S, E, 7 places each; the seventh of N, W and S empty). Boxes of 32
-     columns: 01:73e6 (the time-trial box, a frame of tiles from VRAM bank 1 around the text), 7c:7650
-     (the language menu after the title). The text font is unpacked from 7c:5d5d to VRAM 0x8000 and drawn
-     with 0x8800 addressing: tile numbers below 0x80 show tiles 0x100 on (letters, digits, signs), the
-     rest kana. The credits are raw text in bank 0x58 with a table of their own. **(open)**: whether the
-     time-trial box uses the same font (assumed); where the save message, the title's options and the
-     pause screens' words come from (pictures).
    - **The scene state** (2026-12-03): WRAM 0xC09C counts the steps of the running scene (0–3 as one
      begins, the title 4–7, the language menu 17–18, the map 8–11 and 24–33); it is 19 exactly while the
      story after "New Game" plays, from the forest to the end of the temple's talk (frames 2461–8932 of

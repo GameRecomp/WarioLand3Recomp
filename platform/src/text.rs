@@ -60,9 +60,6 @@ pub struct TileText {
     pub background: u32,
     pub ink: u32,
     pub pieces: Vec<(String, [f32; 4])>,
-    /// A translation's text (`crate::captions`): drawn from the outline font that comes with
-    /// the program, which has the accented letters, whatever font a pack brings.
-    pub translated: bool,
 }
 
 impl TileText {
@@ -76,7 +73,6 @@ impl TileText {
         };
         eat(&self.background.to_le_bytes());
         eat(&self.ink.to_le_bytes());
-        eat(&[u8::from(self.translated)]);
         for (s, b) in &self.pieces {
             eat(s.as_bytes());
             eat(&[0xff]);
@@ -264,7 +260,6 @@ pub fn find(frame: &TileFrame, table: &LineTable) -> HashMap<Place, TileText> {
                         background,
                         ink,
                         pieces: mine,
-                        translated: false,
                     },
                 );
             }

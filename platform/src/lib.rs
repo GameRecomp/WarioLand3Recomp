@@ -15,7 +15,6 @@ pub mod sdl;
 
 pub mod atlas;
 pub mod background;
-pub mod captions;
 pub mod menu;
 pub mod music;
 pub mod null;
@@ -164,9 +163,6 @@ pub struct Options {
     /// The game's built-in SoundFont for `music = instruments` when the player has none (the
     /// map's instruments cut out of a General MIDI bank, `sf2-subset`); empty: none.
     pub soundfont: &'static [u8],
-    /// The game's messages and their translations (`captions`), for the `language` setting's
-    /// translations.
-    pub captions: Option<std::sync::Arc<captions::Captions>>,
 }
 
 impl Default for Options {
@@ -180,7 +176,6 @@ impl Default for Options {
             level_names: Vec::new(),
             music_map: "",
             soundfont: &[],
-            captions: None,
         }
     }
 }
