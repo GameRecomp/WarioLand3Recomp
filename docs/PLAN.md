@@ -258,8 +258,10 @@ Status: ✅ done · 🔶 in progress · ⬜ not started
       for (`rc_runtime::bus::CallWatch`: the MBC write that maps the sound engine's bank, with the stub's
       return address on the stack; seen the same by the interpreter, lifted Rust and native code over a
       session) and rumbles on those that hit hard (`games/warioland3/src/rumble.rs`: a ground pound
-      landing, an attack hitting an enemy, Wario hurt or knocked back, a block smashed, a jump onto an
-      enemy, a music coin); a gamepad's two motors (SDL, the browser's `vibrationActuator`), else on a touch
+      landing, an attack hitting an enemy, Wario hurt, stung or shocked, a block smashed, a jump onto an
+      enemy, a music coin; not a charge's start, only what it hits); pulses from Wario's state in WRAM
+      while he burns (two a quarter second), is stung (a buzz) or flashes from a shock (a twitch each),
+      a jolt as his form changes and a light one as he is himself again; a gamepad's two motors (SDL, the browser's `vibrationActuator`), else on a touch
       screen the phone's vibrator (SDL's haptics, `navigator.vibrate`); not while fast forward runs or the
       menu is open
 - [ ] Gamepads, touch, rumble, vsync pacing and the sound's rate control tried by hand on devices (none here)

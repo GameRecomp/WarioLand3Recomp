@@ -142,6 +142,12 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      holds in 98.5 % of the frames to the pixel, the rest a pixel or two of bobbing). His 6–8 OAM
      entries (palette 0, bank 0) are written in an order that changes with his animation frame, and an
      effect (dust) put before them moves them all one index on.
+   - **Wario's state** (2026-12-05, bytes that keep one value through the first level's ordinary frames
+     and another through a burning and a sting, in a session; the rumble reads them): 0xCA94 his form
+     (0 himself, 1 stung: blue with sparks, about two seconds; 2 burning: some thirteen seconds), 0xCA8E
+     flags with it (0xC1 burning, 0x85 stung); 0xC1A1 and 0xCA7B 4 normally, 9 while transformed or
+     rolling; 0xC04D–0xC04F a copy of his colours, 0xFF/0xFF/0x7F on the frames a shock (a charge into a
+     spear) flashes him white, every 8 frames for about a second. **(open)**: the other forms' numbers.
    - **A slot's first frame** (2026-12-04): a slot just taken can hold the screen place (0x0D/0x0E) and
      frame of the object before it for one frame (seen with thrown objects, flags 0xC1, then 0xCB); the
      game does not draw it then (bit 1 clear) and its code puts both right in the next frame. Objects
@@ -222,8 +228,8 @@ correct. MBC5 has a ninth bank bit (`0x3000`), which a 128-bank cartridge leaves
      number in BC through `00:3f0c`, which calls `3f62` and goes on in bank 0x0C at 0x41B8; `3f62` holds a lock (bit 7 of 0xD000: busy,
      then it returns past its caller), pushes AF and calls `3f4e`, which maps bank 0x0C (written to
      0x2000 with `0x3f6f`, AF and `0x3f0f` on the stack). Seen in the first level: 0x0101 a jump, 0x0104
-     a step, 0x0103 a charge starts, 0x0105 a block smashed, 0x0107 Wario knocked back by an enemy (again
-     every 7 frames while he bounces), 0x0109 a coin, 0x010a/0x010b rolling, 0x010c crouching, 0x0112 perhaps a
+     a step, 0x0103 a charge starts (not always), 0x0105 a block smashed, 0x0107 the charge's steps (two
+     frames after B, again every 7 frames while it runs), 0x0109 a coin, 0x010a/0x010b rolling, 0x010c crouching, 0x0112 perhaps a
      door, 0x0113 a charge into a spear, 0x0114 a jump onto an enemy, 0x0117 an attack (charge, roll)
      hitting an enemy, 0x0118/0x011e/0x011f/0x0122/0x0173 Wario on fire, 0x011a Wario hurt, 0x0131 a
      music coin, 0x0140/0x0141 a spider's sting and its end, 0x014a a ground pound landing, 0x0000 the

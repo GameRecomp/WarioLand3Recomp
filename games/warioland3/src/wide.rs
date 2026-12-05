@@ -399,10 +399,12 @@ impl Surroundings for Levels {
 
     fn rumble(
         &mut self,
-        _bus: &Bus,
+        bus: &Bus,
         calls: &[rc_runtime::bus::WatchedCall],
     ) -> Option<rc_platform::Rumble> {
-        self.rumbler.frame(calls)
+        // Wario's state only where a level's place is found.
+        let wario = self.find(bus).map(|_| crate::rumble::wario(bus));
+        self.rumbler.frame(calls, wario)
     }
 
     fn edit(&mut self, bus: &mut Bus, edit: rc_platform::DevEdit) {

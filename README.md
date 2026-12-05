@@ -72,7 +72,7 @@ menu, F1); switched off, the picture is the original's 160 × 144 again:
 | `developer` (menu: DEVELOPER, ENABLED) | the menu's developer page shows its tools: GO TO any level (N1–E7, with its name) by day or night, the mini-golf or a boss fight; SET COINS; 100% SAVE | off |
 | `menu` | the settings menu over the game (F1; Back + Start on a gamepad; the on-screen pad's menu button or Start + Select; Android's back button) | on |
 | `touch` | the on-screen pad on touch screens | auto (when touched) |
-| `rumble` | rumble when an attack lands, a ground pound hits, a block breaks or Wario is hurt: a gamepad's motors, else the phone's vibration (window and browser) | on |
+| `rumble` | rumble when an attack lands, a ground pound hits, a block breaks or Wario is hurt, and pulses while he burns, is stung or shocked (not as a charge starts): a gamepad's motors, else the phone's vibration (window and browser) | on |
 
 The browser player has the same settings and the same menu (F1, or its Settings button), all but the window's
 size and vsync, kept by the browser: widescreen and zoom, enemies made for the wider view, smoothed scrolling,
