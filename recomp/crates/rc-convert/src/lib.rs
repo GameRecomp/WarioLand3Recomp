@@ -8,7 +8,8 @@
 //! - [`package`]: the template's files, `data/code-<target>.bin` for each target and the dump as
 //!   `data/WarioLand3.gbc`: one `.exe` with the files appended (Windows, [`bundle`]), a zip
 //!   (macOS's app bundle), an AppImage (Linux: one file holding everything), an APK (Android,
-//!   signed) or an IPA (iOS: the code inside the program, [`macho`]).
+//!   signed), an IPA (iOS: the code inside the program, [`macho`]) or a homebrew program (the
+//!   Switch: the code inside the program, the dump in its RomFS, [`nro`]).
 //!
 //! Nothing here touches the file system: the caller reads and writes, so the crate also runs on
 //! the converter page in the browser. The zip, APK, SquashFS and Mach-O writers are
@@ -18,6 +19,8 @@ pub mod apk;
 pub mod bundle;
 pub mod code;
 pub mod macho;
+pub mod nro;
+pub mod section;
 pub mod squashfs;
 pub mod zip;
 
@@ -63,6 +66,9 @@ pub fn default_targets(system: &str) -> Option<&'static [&'static str]> {
         "macos" => Some(&["arm64-apple", "x86_64-sysv"]),
         "ios" => Some(&["arm64-apple"]),
         "android" => Some(&["arm64-linux", "x86_64-sysv"]),
+        // The Switch's AArch64 has Linux's calling convention, and the code calls nothing of the
+        // system's: the Linux code runs as it is.
+        "switch" => Some(&["arm64-linux"]),
         _ => None,
     }
 }
@@ -84,7 +90,8 @@ pub const LICENSES_NAME: &str = "LICENSES.txt";
 /// A template: the shell `shell_name` (its bytes), the targets it runs and `licenses` (as
 /// [`LICENSES_NAME`] beside the program, in the app bundle, or in the APK's assets). With
 /// `appimage` (Linux) the package becomes an AppImage; an Android shell is an APK already, an
-/// iOS shell a Mach-O program with its code section.
+/// iOS shell a Mach-O program with its code section, a Switch shell an `.nro` with its code
+/// section (kept deflated in the template: the empty section is 16 MiB of zeros).
 pub fn make_template(
     system: &str,
     shell_name: &str,
@@ -134,6 +141,16 @@ pub fn make_template(
         z.file(&format!("{root}{id}.desktop"), 0o644, desktop.as_bytes())
             .map_err(io)?;
         z.file(&format!("{root}{id}.svg"), 0o644, a.icon_svg)
+            .map_err(io)?;
+        z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
+            .map_err(io)?;
+    } else if system == "switch" {
+        nro::code_space(shell)?;
+        if !shell_name.ends_with(".nro") {
+            return Err(format!("{shell_name}: a Switch shell is a .nro"));
+        }
+        z.dir(&root).map_err(io)?;
+        z.file_deflated(&format!("{root}{shell_name}"), 0o644, shell)
             .map_err(io)?;
         z.file(&format!("{root}{LICENSES_NAME}"), 0o644, licenses)
             .map_err(io)?;
@@ -293,6 +310,8 @@ pub struct Template<'a> {
     pub ios: bool,
     /// A Windows template: the package is its program with the files appended ([`bundle`]).
     pub exe: bool,
+    /// A Switch template: the package is its program, the code and the dump inside ([`nro`]).
+    pub nro: bool,
 }
 
 pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
@@ -316,7 +335,8 @@ pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
     let apk = entries.iter().any(|e| e.name == "AndroidManifest.xml");
     let appimage = entries.iter().any(|e| e.name == APPIMAGE_RUNTIME);
     let ios = data.starts_with("Payload/") && data.ends_with(".app/data/");
-    let exe = !apk && !appimage && !ios && exe_program(&entries, &data).is_some();
+    let nro = !apk && !appimage && !ios && nro_program(&entries, &data).is_some();
+    let exe = !apk && !appimage && !ios && !nro && exe_program(&entries, &data).is_some();
     Ok(Template {
         entries,
         data,
@@ -325,6 +345,20 @@ pub fn template(bytes: &[u8]) -> Result<Template<'_>, Error> {
         appimage,
         ios,
         exe,
+        nro,
+    })
+}
+
+/// A template's Switch program: the `.nro` beside its `data/`.
+fn nro_program<'e, 'a>(
+    entries: &'e [zip::StoredEntry<'a>],
+    data: &str,
+) -> Option<&'e zip::StoredEntry<'a>> {
+    let root = data.strip_suffix("data/")?;
+    entries.iter().find(|e| {
+        !e.is_dir
+            && e.name.strip_prefix(root).is_some_and(|n| !n.contains('/'))
+            && e.name.to_ascii_lowercase().ends_with(".nro")
     })
 }
 
@@ -364,6 +398,24 @@ pub fn package(
     }
     if tpl.exe {
         return exe(tpl, &files);
+    }
+    if tpl.nro {
+        check_enabled("switch")?;
+        let program = nro_program(&tpl.entries, &tpl.data).ok_or("Switch template: no program")?;
+        let root = tpl.data.strip_suffix("data/").unwrap_or_default();
+        let blobs_named: Vec<(String, &[u8])> = blobs
+            .iter()
+            .map(|(t, b)| (t.name().to_string(), &b[..]))
+            .collect();
+        // The RomFS: the dump and the licences, by their names beside the program.
+        let mut inside: Vec<(&str, &[u8])> = vec![(ROM_NAME, rom)];
+        for e in &tpl.entries {
+            let name = e.name.strip_prefix(root).unwrap_or(&e.name);
+            if !e.is_dir && e.name != program.name && !e.name.starts_with(&tpl.data) {
+                inside.push((name, &e.data[..]));
+            }
+        }
+        return nro::fill(&program.data, &blobs_named, &inside);
     }
     if tpl.ios {
         // The code goes into the program's own section (iOS runs only signed code).
@@ -539,6 +591,7 @@ mod tests {
             "linux-arm64",
             "android",
             "web",
+            "switch",
         ] {
             assert!(enabled(on), "{on}");
         }
@@ -597,5 +650,36 @@ mod tests {
         assert_eq!(get("data/WarioLand3.gbc"), Some(&b"ROM"[..]));
         assert_eq!(get("LICENSES.txt"), Some(&b"the licences"[..]));
         assert_eq!(files.len(), 3);
+    }
+
+    #[test]
+    fn a_switch_package_is_one_program_with_everything_inside() {
+        let shell = nro::tests::program(0x4000, 0x2000);
+        assert!(make_template("switch", "warioland3", &shell, None, &[], b"x").is_err());
+        let tpl_bytes = make_template(
+            "switch",
+            "warioland3.nro",
+            &shell,
+            None,
+            &[],
+            b"the licences",
+        )
+        .unwrap();
+        let tpl = template(&tpl_bytes).unwrap();
+        assert!(tpl.nro && !tpl.exe);
+        assert_eq!(tpl.targets, vec![Target::Arm64Linux]);
+        let pkg = package(&tpl, &[(Target::Arm64Linux, vec![1, 2, 3])], b"ROM").unwrap();
+        let (at, size) = nro::code_space(&shell).unwrap();
+        let section = &pkg[at..at + size];
+        assert_eq!(&section[..8], section::MAGIC);
+        assert_eq!(&section[12..23], b"arm64-linux");
+        let fs = nro::romfs_of(&pkg).unwrap();
+        assert_eq!(nro::romfs_file(fs, ROM_NAME), Some(&b"ROM"[..]));
+        assert_eq!(
+            nro::romfs_file(fs, LICENSES_NAME),
+            Some(&b"the licences"[..])
+        );
+        // Not a Switch shell.
+        assert!(make_template("switch", "warioland3.nro", b"MZ", None, &[], b"").is_err());
     }
 }

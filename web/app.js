@@ -3,9 +3,9 @@
 // offered as a download, or the game is stored in this browser (OPFS) and played on play.html.
 const NAMES = {
   windows: 'Windows', 'windows-arm64': 'Windows (ARM64)', linux: 'Linux', 'linux-arm64': 'Linux (ARM64)',
-  macos: 'macOS', android: 'Android', ios: 'iOS', web: 'Play in this browser',
+  macos: 'macOS', android: 'Android', ios: 'iOS', switch: 'Nintendo Switch', web: 'Play in this browser',
 };
-const EXT = { android: 'apk', ios: 'ipa' };
+const EXT = { android: 'apk', ios: 'ipa', switch: 'nro' };
 // A Linux package is an AppImage when the template carries the AppImage runtime (an ELF program),
 // a Windows package one program with everything inside (MZ), else a zip.
 const extension = (system, pkg) => {

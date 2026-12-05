@@ -38,7 +38,7 @@ USAGE:
     recomp convert [--games DIR] --system SYSTEM [--templates DIR | --template FILE] [-o FILE] ROM
                                             the game for SYSTEM from your dump: native code
                                             (Cranelift) into the shell template, as a zip,
-                                            AppImage, .exe, APK or IPA (default: out/)
+                                            AppImage, .exe, APK, IPA or .nro (default: out/)
     recomp wasm [--games DIR] [-o FILE] ROM  the code as a WebAssembly module for the browser
                                             player (as the converter page makes it; default:
                                             generated/<game>/code.wasm)
@@ -587,8 +587,12 @@ fn template(args: &[String]) -> Result<ExitCode, String> {
         }
         None => None,
     };
-    // The licences of what the shell is made of go with it (run in the repository).
-    let licenses = licenses::text(&["warioland3"])?;
+    // The licences of what the shell is made of go with it (run in the repository); the Switch's
+    // program also holds its system libraries.
+    let mut licenses = licenses::text(&["warioland3"])?;
+    if system == "switch" {
+        licenses.push_str(&licenses::switch());
+    }
     let bytes = rc_convert::make_template(
         &system,
         &shell_name,
@@ -677,6 +681,8 @@ fn convert(args: &[String]) -> Result<ExitCode, String> {
     let pkg = rc_convert::package(&tpl, &blobs, &bytes)?;
     let ext = if tpl.apk {
         "apk"
+    } else if tpl.nro {
+        "nro"
     } else if tpl.ios {
         "ipa"
     } else if tpl.appimage {
