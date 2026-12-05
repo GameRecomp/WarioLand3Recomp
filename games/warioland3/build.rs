@@ -2,7 +2,8 @@
 //! Includes the lifted code's table (`generated/warioland3/table.rs`) when `recomp lift` made it
 //! and RC_NO_GENERATED is not set; without it the shell runs the interpreter. On Windows with
 //! the feature `exe-info`, the program's icon and version information (`build/windows.rs`); for
-//! the Switch with `nro-info`, the icon tools/build-switch puts into the .nro (`build/switch.rs`).
+//! the Switch with `nro-info`, the icon tools/build-switch puts into the .nro (`build/switch.rs`);
+//! on iOS and macOS clang's runtime library for SDL3 ([`apple_runtime`]).
 use std::path::PathBuf;
 
 #[cfg(feature = "exe-info")]
@@ -25,6 +26,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("horizon") {
         switch::icon(&manifest, &PathBuf::from(std::env::var("OUT_DIR").unwrap()));
     }
+    apple_runtime();
     let dir = manifest.join("../../generated/warioland3");
     let table = dir.join("table.rs");
     println!("cargo::rerun-if-changed={}", table.display());
@@ -45,6 +47,32 @@ fn main() {
                 "cargo::warning=generated/warioland3 was lifted with another game.toml: run `recomp lift` again"
             );
         }
+    }
+}
+
+/// iOS and macOS: clang's runtime library (`libclang_rt.ios.a` / `osx.a`), which Rust links
+/// without (`-nodefaultlibs`) but SDL3's Objective-C needs for its `@available` checks
+/// (`___isPlatformVersionAtLeast`). Found beside the compiler (`clang --print-resource-dir`).
+fn apple_runtime() {
+    let lib = match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("ios") => "clang_rt.ios",
+        Ok("macos") => "clang_rt.osx",
+        _ => return,
+    };
+    let file = ["xcrun", "clang"].iter().find_map(|tool| {
+        let mut cmd = std::process::Command::new(tool);
+        if *tool == "xcrun" {
+            cmd.arg("clang");
+        }
+        let out = cmd.arg("--print-resource-dir").output().ok()?;
+        let dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
+        let file = dir.join(format!("lib/darwin/lib{lib}.a"));
+        file.is_file().then_some(file)
+    });
+    match file {
+        // The program's link only (the library's rlib does not carry it).
+        Some(file) => println!("cargo::rustc-link-arg-bins={}", file.display()),
+        None => println!("cargo::warning=lib{lib}.a not found beside clang: SDL3 may not link"),
     }
 }
 
